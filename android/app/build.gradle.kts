@@ -52,8 +52,9 @@ android {
         // TokiUI Android target is Android 16+ (minSdk 36), same as TokiStudio.
         minSdk = 36
         targetSdk = 36
-        versionCode = 61213
-        versionName = "61213"
+        // Test 代号 = YYMMNN（年后两位 + 月份 + 本月第 NN 个测试版）。
+        versionCode = 261201
+        versionName = "261201"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或

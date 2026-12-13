@@ -125,7 +125,7 @@ private sealed interface SourceConfirm {
 }
 
 /** 与 windows/build.gradle.kts 的 version 同步（关于 / 检查更新用）。 */
-internal const val APP_VERSION = "0.1.30-beta1"
+internal const val APP_VERSION = "261201"
 private const val TOKIUI_VERSION = "0.2.0-beta1"
 
 /** Android components/NeteaseBadgeBackground（源图标品牌色 #FF5757）。 */

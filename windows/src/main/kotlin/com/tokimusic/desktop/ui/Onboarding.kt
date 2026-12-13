@@ -35,10 +35,10 @@ import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
  * 启动教程（2026-12-11 大改版第 10 项；Android ui/Onboarding.kt
  * 移植）：4 页（欢迎→音源→外观→完成），可跳过，只弹一次。
  * 新装「欢迎使用」、升级「欢迎回到」，判定口径与 Android 一致。
- * Windows 内部版本号以 packageVersion 0.1.33 对应的 33 为准
+ * Windows 内部版本号与 Test 代号 261201（YYMMNN）一致
  * （与 Android versionCode 同为单调整数，判定函数逐字移植）。
  */
-const val ONBOARDING_CURRENT_VERSION = 33
+const val ONBOARDING_CURRENT_VERSION = 261201
 
 enum class OnboardingKind { None, Welcome, WelcomeBack }
 
