@@ -803,8 +803,8 @@ fun TokiMusicApp(
                         // pass，左缘 32dp 内横向主导过 slop 才接管消费——
                         // 内容点击/竖滚不受影响。跟手 (0.85,0.08) 平滑，
                         // 松手投影判定（swipeBackShouldPop，系数 0.099）。
-                        val swipeBackGesture = if (isSecondLevel && !showPlayer && onBack != null && !systemEdgeGesture && !theme.reduceMotion) {
-                            Modifier.pointerInput(pageKey) {
+                        val swipeBackGesture = if (isSecondLevel && !showPlayer && onBack != null && !systemEdgeGesture) {
+                            Modifier.pointerInput(pageKey, theme.reduceMotion) {
                                 val edgePx = 32.dp.toPx()
                                 val widthPx = size.width.toFloat()
                                 awaitPointerEventScope {
@@ -850,9 +850,11 @@ fun TokiMusicApp(
                                                 }
                                                 if (tracking) {
                                                     change.consume()
-                                                    val target = dx.coerceIn(0f, widthPx)
-                                                    swipeScope.launch {
-                                                        swipeOffset.animateTo(target, TokiMotion.follow())
+                                                    if (!theme.reduceMotion) {
+                                                        val target = dx.coerceIn(0f, widthPx)
+                                                        swipeScope.launch {
+                                                            swipeOffset.animateTo(target, TokiMotion.follow())
+                                                        }
                                                     }
                                                 }
                                             }
@@ -864,7 +866,10 @@ fun TokiMusicApp(
                                                 velocityDpPerSec = velocityPx / this@pointerInput.density,
                                                 screenWidthDp = widthPx / this@pointerInput.density,
                                             )
-                                            if (shouldPop) {
+                                            if (theme.reduceMotion) {
+                                                // Keep edge-back available without its motion preview.
+                                                if (shouldPop) currentOnBack?.invoke()
+                                            } else if (shouldPop) {
                                                 swipeScope.launch {
                                                     swipeOffset.animateTo(
                                                         widthPx,
