@@ -51,6 +51,7 @@ import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.DetailPlayControls
 import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
+import com.tokimusic.desktop.ui.components.DownloadStatusDialog
 import com.tokimusic.desktop.ui.components.DetailTitle
 import com.tokimusic.desktop.ui.components.TokiDialog
 import com.tokimusic.desktop.ui.components.TokiText
@@ -58,6 +59,8 @@ import com.tokimusic.desktop.ui.components.formatTotalDurationMs
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.theme.CoverColors
+import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlinx.coroutines.Dispatchers
@@ -156,6 +159,9 @@ fun ArtistScreen(
         )
     }
     val coverColors = rememberCoverColors(a?.picUrl ?: "")
+    val detailTheme = detailCoverThemeOrNull(coverColors, a?.picUrl ?: "", lightMode = !LocalDarkTheme.current)
+    LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
+    var showDownloadStatus by remember(artistId) { mutableStateOf(false) }
     val playMode = state.playMode
     val artistPageKey = "artist:$artistId"
     val detailButtonState = detailPlayButtonState(
@@ -227,7 +233,7 @@ fun ArtistScreen(
             }
         },
         titleBlock = {
-            DetailTitle(a?.name ?: "加载中…", coverColors.onCoverText())
+            DetailTitle(a?.name ?: "加载中…", detailTheme?.title ?: coverColors.onCoverText())
             val counts = a?.let {
                 listOf(
                     if (it.musicSize > 0) "${it.musicSize} 首歌曲" else "",
@@ -262,7 +268,7 @@ fun ArtistScreen(
                     TokiText(
                         desc,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = coverColors.onCoverTextDim(),
+                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                         maxLines = if (expanded) Int.MAX_VALUE else 3,
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { if (it.hasVisualOverflow) overflow = true },
@@ -272,7 +278,7 @@ fun ArtistScreen(
                         TokiText(
                             if (expanded) "收起" else "展开",
                             style = MaterialTheme.typography.bodySmall,
-                            color = coverColors.onCoverTextDim(),
+                            color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                         )
                     }
                 }
@@ -297,13 +303,15 @@ fun ArtistScreen(
                             }
                         },
                         onToggleMode = { state.playMode = nextModeAfterSingleButtonTap(playMode) },
+                            onDownload = { showDownloadStatus = true },
+                            theme = detailTheme,
                     )
                     Spacer(Modifier.width(16.dp))
                 }
                 TokiText(
                     "${allSongs.size} 首 · ${formatTotalDurationMs(totalMs)}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = coverColors.onCoverTextDim(),
+                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -318,6 +326,7 @@ fun ArtistScreen(
                     DetailSongRow(
                         song, i, allSongs.size,
                         rowBackground = coverColors.onCoverButtonBg(),
+                        theme = detailTheme,
                         onOpenArtist = { id -> state.openArtist(id) },
                         onLongPress = { state.openSongActions(it) },
                         onClick = { state.playSongs(allSongs, i, artistPageKey, a?.name) },
@@ -329,7 +338,7 @@ fun ArtistScreen(
                             "暂无歌曲",
                             Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = coverColors.onCoverTextDim(),
+                            color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                         )
                     }
                 }
@@ -353,12 +362,15 @@ fun ArtistScreen(
                         "暂无专辑",
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = coverColors.onCoverTextDim(),
+                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                     )
                 }
             }
         },
     )
+    if (showDownloadStatus) {
+        DownloadStatusDialog(a?.name ?: "歌手", allSongs.size) { showDownloadStatus = false }
+    }
 }
 
 @Composable

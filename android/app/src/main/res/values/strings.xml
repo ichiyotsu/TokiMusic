@@ -3,10 +3,19 @@
      values-zh-rTW / values-en / values-ja 为其余三语。
      新增文案必须四份同步补齐，缺译会回退到本文件（简体中文）。 -->
 <resources>
-    <string name="app_name">TokiMusic</string>
+    <string name="app_name">TokiMusicTest</string>
     <string name="nav_home">Home</string>
     <string name="nav_library">Library</string>
     <string name="nav_search">搜索</string>
+    <string name="nav_media_library">媒体库</string>
+    <string name="nav_explore">探索</string>
+    <string name="home_mix_title">Mix 推荐</string>
+    <string name="home_mix_frequent">常听 Mix</string>
+    <string name="home_mix_recent">最近 Mix</string>
+    <string name="home_mix_liked">喜欢 Mix</string>
+    <string name="home_mix_empty">播放记录还不够，多听几首后这里会生成你的 Mix</string>
+    <string name="home_music_memory">音乐回忆</string>
+    <string name="explore_no_recent">暂无最近添加的歌单</string>
 
     <!-- 通用 -->
     <string name="common_cancel">取消</string>
@@ -45,15 +54,12 @@
     <string name="settings_save">保存</string>
     <string name="settings_qr_login">二维码登录</string>
     <string name="settings_logged_in">已登录</string>
-    <string name="settings_no_login_needed">无需登录</string>
     <string name="settings_logout">退出登录</string>
     <string name="settings_login">登录</string>
 
     <!-- 设置 · 成就 -->
     <string name="settings_companion_toki_title">TokiMusic 陪伴</string>
     <string name="settings_companion_toki_desc">从第一次在 TokiMusic 登录起计算的陪伴天数。</string>
-    <string name="settings_companion_netease_title">NeteaseMusic 陪伴</string>
-    <string name="settings_companion_netease_desc">注册天数，由 NeteaseMusic 返回。</string>
     <string name="settings_joined_days">已加入 %1$d 天</string>
     <string name="achievement_joined_label">已加入天数</string>
     <string name="achievement_day_unit">天</string>
@@ -236,7 +242,6 @@
     <string name="library_imported_tap_scan">已导入 %1$d 首 · 点按扫描导入</string>
     <string name="library_music_level">音乐等级</string>
     <string name="library_listening_time">听歌时长</string>
-    <string name="library_estimate_badge">估算</string>
 
     <!-- 音乐等级 -->
     <string name="level_max_suffix">Lv.%1$d · 满级</string>
@@ -304,7 +309,6 @@
     <string name="player_play_next">下一首播放</string>
     <string name="player_lyric_translation">翻译</string>
     <string name="player_lyric_romaji">罗马音</string>
-    <string name="player_lyric_karaoke">逐字高亮</string>
     <string name="player_lyric_blur">歌词模糊</string>
     <string name="player_lyric_timing">逐字时序</string>
     <string name="player_lyric_timing_hint">正值让逐字高亮延后、负值提前；0 为跟随原时间轴。</string>
@@ -341,6 +345,10 @@
     <string name="playlist_downloaded">已下载 %1$d 首</string>
     <string name="playlist_downloaded_continue">已下载 %1$d/%2$d 首 · 继续下载</string>
     <string name="playlist_download">下载歌单</string>
+    <string name="detail_download_status">下载状态</string>
+    <string name="detail_download_partial">已下载 %1$d/%2$d 首，失败 %3$d 首</string>
+    <string name="detail_download_complete">下载完成：%1$d 首</string>
+    <string name="detail_download_failed_count">失败 %1$d 首</string>
     <string name="playlist_no_imported">暂无导入歌曲</string>
     <string name="playlist_no_cached">暂无本地缓存曲目</string>
 
@@ -381,8 +389,6 @@
     <string name="stats_no_records">暂无播放记录</string>
     <string name="stats_no_records_hint">暂无记录，播放后开始统计</string>
     <string name="stats_play_times">%1$d 次</string>
-    <string name="stats_estimate_note">按播放次数 × 时长估算</string>
-    <string name="stats_estimate_coverage">接口只返回听歌排行前 %1$d 首，网易云累计听歌 %2$d 首，总时长仅为这部分歌曲的估算，实际更长。</string>
     <string name="stats_month_day">%1$d月%2$d日</string>
     <string name="stats_day_of_month">%1$d日</string>
     <string name="stats_month_only">%1$d月</string>
@@ -419,8 +425,6 @@
     <string name="app_now_playing">正在播放</string>
     <string name="app_listening_time">听歌时长</string>
     <string name="app_music_level">音乐等级</string>
-    <string name="app_listen_report">收听报告</string>
-    <string name="app_view_netease_estimate">查看 NeteaseMusic 统计估算</string>
     <string name="app_unfavorite_playlist">取消收藏</string>
     <string name="app_favorite_playlist">收藏歌单</string>
     <string name="app_unfollow">取消关注</string>
@@ -476,7 +480,6 @@
     <string name="msg_qq_login_expired">QQ 登录已过期，请重新登录 QQMusic</string>
     <string name="msg_no_play_url">这首歌暂无播放地址（可能无版权或需 VIP）</string>
     <string name="msg_no_play_url_retry">无法获取播放地址，请重试</string>
-    <string name="msg_yt_no_play_url">YouTubeMusic 暂无播放地址（%1$s）</string>
     <string name="msg_trial_only">这首歌仅提供试听，暂无完整播放地址</string>
     <string name="msg_like_failed">喜欢失败，请重试</string>
     <string name="msg_added_to_playlist">已添加到「%1$s」</string>
@@ -524,8 +527,6 @@
     <string name="err_qq_lyric_failed">QQ 歌词获取失败</string>
     <string name="err_qq_playlist_empty">QQ 歌单详情为空</string>
     <string name="err_qq_request_failed">QQ 请求失败</string>
-    <string name="err_yt_no_stream">无可用音频流</string>
-    <string name="err_yt_network">网络错误</string>
     <string name="err_drive_list">Drive 列表失败 HTTP %1$d</string>
     <string name="err_drive_download">Drive 下载失败 HTTP %1$d</string>
     <string name="err_drive_upload">Drive 上传失败 HTTP %1$d</string>
@@ -567,11 +568,22 @@
     <string name="err_qq_missing_req">QQ 响应缺少 req_0</string>
     <string name="err_qq_session_no_data">QQ GetSession 未返回 data</string>
     <string name="err_qq_session_no_session">QQ GetSession 未返回 session</string>
-    <string name="err_yt_empty_id">videoId 为空</string>
-    <string name="err_yt_vr_failed">ANDROID_VR 失败</string>
     <string name="err_unknown">未知错误</string>
     <string name="msg_retrospective_name">%1$d年%2$d月回顾</string>
     <string name="err_network">网络错误</string>
-    <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">继续播放</string>
+    <string name="onboarding_welcome">欢迎使用</string>
+    <string name="onboarding_welcome_back">欢迎回到</string>
+    <string name="onboarding_welcome_desc">TokiMusic 把网易云、QQ 音乐与本地音乐收进一个播放器。花一分钟完成设置。</string>
+    <string name="onboarding_sources">选择音源</string>
+    <string name="onboarding_sources_desc">开启你使用的在线音源，本地音乐始终可用。之后可在设置中调整。</string>
+    <string name="onboarding_appearance">外观</string>
+    <string name="onboarding_appearance_desc">深色为默认外观，也可以切换到浅色。</string>
+    <string name="onboarding_light_mode">浅色模式</string>
+    <string name="onboarding_done">一切就绪</string>
+    <string name="onboarding_done_desc">登录后即可同步歌单与喜欢，开始听歌吧。</string>
+    <string name="onboarding_skip">跳过</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_start">开始使用</string>
+    <string name="msg_source_removed">该来源已移除，无法播放</string>
 </resources>

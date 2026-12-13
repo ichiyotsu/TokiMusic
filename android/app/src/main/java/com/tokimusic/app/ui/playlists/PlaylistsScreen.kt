@@ -32,9 +32,12 @@ import com.tokimusic.app.ui.components.COLLAPSING_COVER_FRACTION
 import com.tokimusic.app.ui.components.DetailPlayControls
 import com.tokimusic.app.ui.components.DetailScaffold
 import com.tokimusic.app.ui.components.DetailSongRow
+import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.DetailTitle
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.detailCoverThemeOrNull
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.TokiText
 
@@ -58,34 +61,6 @@ import com.tokimusic.app.ui.components.TokiText
  *   随机播放（右）；收藏星星移到顶栏右侧（onFavoriteAction 上报）。
  * - 0.1.13 第 12 项：歌曲行底色改莫奈色系（按歌单 id 稳定取色）。
  */
-/**
- * 歌单页大标题（0.1.20 第 10 项）：与 [DetailTitle] 同排版；文本溢出
- * （被省略号截断）时可点——点一下展开全文（不限行数），再点收回
- * 单行。不溢出时点按无反应；没有任何提示文字、图标或引导元素。
- */
-@Composable
-private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graphics.Color) {
-    var expanded by remember(text) { mutableStateOf(false) }
-    var overflowed by remember(text) { mutableStateOf(false) }
-    TokiText(
-        text, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(text),
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-        color = color,
-        maxLines = if (expanded) Int.MAX_VALUE else 1,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (!expanded) overflowed = it.hasVisualOverflow },
-        modifier = if (overflowed || expanded) {
-            Modifier.clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-            ) { expanded = !expanded }
-        } else {
-            Modifier
-        },
-    )
-}
-
 @Composable fun PlaylistDetailScreen(
     vm: AppViewModel,
     playlistId: Long,
@@ -107,6 +82,9 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
     padInfoWeight: Float = 4f,
     padListWeight: Float = 6f,
     padInfoTopAction: (@Composable () -> Unit)? = null,
+    // 2026-12-11 第 1 项：向根层上报本页封面取色（顶栏返回/收藏钮与
+    // MiniPlayer 的主题色）；无封面/取色回退时上报 null。
+    onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
 ) {
     var detail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -175,6 +153,21 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
     val isOwnPlaylist = pl.creatorId != 0L && pl.creatorId == profile?.uid && !pl.name.contains("喜欢的音乐")
     LaunchedEffect(pl.name) { onTitle(pl.name) }
     val coverColors = rememberCoverColors(playlistId, pl.coverUrl)
+    // 2026-12-11 第 1 项：封面主题色板（无封面/取色回退为 null，
+    // 各元素回退现状）；同时上报根层供顶栏与 MiniPlayer 使用。
+    val lightMode = !LocalDarkTheme.current
+    val detailTheme = detailCoverThemeOrNull(coverColors, pl.coverUrl, lightMode)
+    LaunchedEffect(coverColors, pl.coverUrl) {
+        onCoverColors(if (detailTheme != null) coverColors else null)
+    }
+    // 2026-12-11 第 2 项：长按行内展开（单开一首；滚动/点行收起）。
+    var expandedIndex by remember(tracks) { mutableStateOf<Int?>(null) }
+    // 2026-12-13 第 6 项：下载状态查看弹窗开关。
+    var showDownloadStatus by remember { mutableStateOf(false) }
+    val downloadProgressMap by vm.downloadProgress.collectAsState()
+    val downloadResultMap by vm.downloadResults.collectAsState()
+    val downloadedEntries by vm.downloadedPlaylists.collectAsState()
+    val likedIds by vm.likedIds.collectAsState()
     val totalMs = tracks.sumOf { it.durationMs }
     val count = if (tracks.isNotEmpty()) tracks.size else pl.trackCount
     // 0.1.12：收藏态与播放模式（控制行用）。
@@ -220,6 +213,7 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
+        onListScrolling = { expandedIndex = null },
         loadError = loadError && detail == null,
         errorContent = {
             Column(
@@ -240,15 +234,15 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
                     pl.creatorName,
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.creatorName),
-                    color = coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            // 0.1.20 第 10 项：歌单标题过长被截断时，点标题展开全文，
-            // 再点收起——不加任何提示文字/图标，纯点按行为。
-            ExpandableDetailTitle(pl.name, coverColors.onCoverTextAt(titleFraction))
+            // 2026-12-11 第 3 项：歌单名固定完整显示（换行呈现，
+            // 不再截断、不需要二次点击）；颜色走封面主题色。
+            DetailTitle(pl.name, detailTheme?.title ?: coverColors.onCoverTextAt(titleFraction))
             Spacer(Modifier.height(16.dp))
             // 0.1.14 第 6/7 项的播放控制组（56dp 白 pill + 顺序/随机单
             // 按钮，单按钮只切模式不开始播放）已抽到共用的
@@ -269,8 +263,10 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
             if (tracks.isNotEmpty()) {
                 DetailPlayControls(
                     playMode = playMode,
-                    modeButtonBg = coverColors.onCoverButtonBg(),
-                    modeIconTint = coverColors.onCoverTextAt(titleFraction),
+                    modeButtonBg = detailTheme?.container ?: coverColors.onCoverButtonBg(),
+                    modeIconTint = detailTheme?.onContainer ?: coverColors.onCoverTextAt(titleFraction),
+                    playButtonBg = detailTheme?.accent,
+                    playIconTint = detailTheme?.accentOn,
                     buttonState = detailButtonState,
                     onPlayAll = {
                         if (detailButtonState == DetailPlayButtonState.Play) {
@@ -281,7 +277,16 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
                     },
                     onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
                     onDownload = if (canDownloadPlaylist) {
-                        { vm.downloadPlaylist(pl, tracks) }
+                        {
+                            // 第 6 项：未在下载且未下完才启动下载；
+                            // 无论哪种状态都打开状态查看。
+                            if (dlProgress == null &&
+                                dlState != com.tokimusic.app.data.local.PlaylistDownloadState.DOWNLOADED
+                            ) {
+                                vm.downloadPlaylist(pl, tracks)
+                            }
+                            showDownloadStatus = true
+                        }
                     } else {
                         null
                     },
@@ -298,7 +303,7 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
             TokiText(
                 stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
                 style = MaterialTheme.typography.bodyMedium,
-                color = coverColors.onCoverTextDimAt(titleFraction),
+                color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -308,7 +313,7 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
                     pl.description,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.description),
-                    color = coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -337,15 +342,48 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
                     song, i, tracks.size,
                     rowBackground = coverColors.onCoverButtonBg(),
                     onOpenArtist = openArtistForRows,
-                    onLongPress = { vm.openSongActions(it, playlistId, isOwnPlaylist) },
+                    // 2026-12-11 第 2 项：长按行内展开三按钮，不再直弹面板。
+                    onLongPress = { expandedIndex = if (expandedIndex == i) null else i },
                     dimmed = blockedLabels[i] != null,
                     dimmedLabel = blockedLabels[i],
+                    expanded = expandedIndex == i,
+                    liked = song.id in likedIds,
+                    isCurrent = song.isCurrentOf(playerState.current),
+                    isPlaying = playerState.isPlaying,
+                    theme = detailTheme,
+                    onPlayNext = { vm.playNext(song); expandedIndex = null },
+                    onToggleLike = { vm.toggleLike(song.id) },
+                    onMore = { expandedIndex = null; vm.openSongActions(song, playlistId, isOwnPlaylist) },
                     onClick = {
-                        val playableIndex = playableTracks.indexOf(song)
-                        if (playableIndex >= 0) vm.play(playableTracks, playableIndex, pl.name, sourceKey = "playlist:$playlistId")
+                        if (expandedIndex == i) {
+                            expandedIndex = null
+                        } else {
+                            expandedIndex = null
+                            val playableIndex = playableTracks.indexOf(song)
+                            if (playableIndex >= 0) vm.play(playableTracks, playableIndex, pl.name, sourceKey = "playlist:$playlistId")
+                        }
                     },
                 )
             }
         },
     )
+
+    // 2026-12-13 第 6 项：下载状态查看（实时进度/终局结果/已有首数）。
+    if (showDownloadStatus) {
+        @Suppress("UNUSED_EXPRESSION")
+        downloadedEntries
+        val key = vm.downloadProgressKey(pl)
+        val progress = downloadProgressMap[key]
+        val result = downloadResultMap[key]
+        val entry = vm.downloadedEntryFor(pl)
+        com.tokimusic.app.ui.components.DownloadStatusDialog(
+            playlistName = pl.name,
+            downloading = progress != null,
+            done = progress?.done ?: result?.done ?: 0,
+            total = progress?.total ?: result?.total ?: tracks.size,
+            failed = progress?.failed ?: result?.failed ?: 0,
+            downloadedCount = entry?.trackUris?.size ?: 0,
+            onDismiss = { showDownloadStatus = false },
+        )
+    }
 }

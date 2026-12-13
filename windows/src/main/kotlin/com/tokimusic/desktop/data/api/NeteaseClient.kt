@@ -492,13 +492,6 @@ class NeteaseClient(
         if (code != 200) throw ApiException(ApiErrorKind.Unknown, message = "从歌单移除失败（code $code）")
     }
 
-    // 第 7 项：音乐等级。上游 4.32.0 user_level：POST /api/user/level
-    //（weapi，空 body），返回 {"code":200,"data":{"level":N,...}}。
-    override suspend fun userLevel(): Int {
-        val body = post("/api/user/level", obj(), Crypto.WEAPI).body
-        val inData = body.optJSONObject("data")?.optInt("level", -1) ?: -1
-        return if (inData >= 0) inData else body.optInt("level")
-    }
 
     override suspend fun userRecord(uid: Long, weekly: Boolean): List<RecordItem> {
         val o = post("/api/v1/play/record", obj("uid" to uid, "type" to if (weekly) 1 else 0), Crypto.WEAPI).body

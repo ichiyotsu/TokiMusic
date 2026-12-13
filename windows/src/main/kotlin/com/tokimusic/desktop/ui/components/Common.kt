@@ -505,8 +505,12 @@ fun SongRow(
     onLongPress: ((Song) -> Unit)? = null,
     horizontalPadding: Dp = 24.dp,
     titleTrailing: (@Composable () -> Unit)? = null,
+    /** 详情页主题色（DetailCoverTheme.onContainer）；null = 中性色。 */
+    themedContentColor: Color? = null,
     onClick: () -> Unit,
 ) {
+    val titleColor = themedContentColor ?: MaterialTheme.colorScheme.onSurface
+    val subColor = themedContentColor?.copy(alpha = 0.66f) ?: MaterialTheme.colorScheme.onSurfaceVariant
     val subtitle = remember(song) {
         buildAnnotatedString {
             song.artists.forEachIndexed { i, artist ->
@@ -528,7 +532,7 @@ fun SongRow(
     }
     Row(rowModifier.padding(horizontal = horizontalPadding, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (index != null) {
-            TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(28.dp))
+            TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = subColor, modifier = Modifier.width(28.dp))
         }
         Box(Modifier.size(48.dp)) {
             AsyncCover(song.picUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)))
@@ -536,7 +540,7 @@ fun SongRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TokiText(song.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontFamily = fontFamilyForText(song.name), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(song.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontFamily = fontFamilyForText(song.name), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (titleTrailing != null) {
                     Spacer(Modifier.width(6.dp))
                     titleTrailing()
@@ -545,7 +549,7 @@ fun SongRow(
             if (onOpenArtist != null) {
                 ClickableText(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = fontFamilyForText(subtitle.text)),
+                    style = MaterialTheme.typography.bodySmall.copy(color = subColor, fontFamily = fontFamilyForText(subtitle.text)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     onClick = { offset ->
@@ -554,13 +558,13 @@ fun SongRow(
                     },
                 )
             } else {
-                TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (trailingText != null) {
-            TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = subColor)
         } else if (song.durationMs > 0) {
-            TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = subColor)
         }
         if (trailingAction != null) {
             Spacer(Modifier.width(12.dp))
@@ -663,4 +667,34 @@ fun TokiSheetContainer(
             content = content,
         )
     }
+}
+
+/**
+ * 显式配色开关（2026-12-11 大改版第 7 项；Android 同口径）：开态
+ * 轨道 primary + thumb onPrimary + 边框 primary；关态 thumb
+ * onSurfaceVariant、轨道 surfaceContainerHighest、边框 outline。
+ * 不用 Material 默认色，开/关一眼可辨。全局开关统一走这里。
+ */
+@Composable
+fun TokiSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        colors = androidx.compose.material3.SwitchDefaults.colors(
+            checkedThumbColor = scheme.onPrimary,
+            checkedTrackColor = scheme.primary,
+            checkedBorderColor = scheme.primary,
+            uncheckedThumbColor = scheme.onSurfaceVariant,
+            uncheckedTrackColor = scheme.surfaceContainerHighest,
+            uncheckedBorderColor = scheme.outline,
+        ),
+    )
 }

@@ -11,12 +11,15 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.tokimusic.app.ui.pressDim
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,7 +86,9 @@ import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.data.AppStrings
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.tokimusic.app.R
@@ -94,8 +100,11 @@ import com.tokimusic.app.ui.GridCellBounds
 import com.tokimusic.app.ui.gridCellWidthDp
 import com.tokimusic.app.ui.homeRecommendGridHeightDp
 import com.tokimusic.app.ui.homeRecommendPlaylistVisibleCount
+import com.tokimusic.app.ui.theme.FredokaFamily
+import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.fontFamilyForText
 import com.tokimusic.app.ui.components.PlaylistCard
+import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SmallRoundPlayButton
 import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.SourceBadge
@@ -139,10 +148,6 @@ fun HomeScreen(
     onOpenArtist: (Long) -> Unit = {},
     // 0.1.15 第 2 项：QQ 歌曲的歌手按 mid 进 QQ 歌手页。
     onOpenQqArtist: (String) -> Unit = {},
-    // Round 3 item 20: reports the section whose in-page title has scrolled
-    // under the top bar ("主页" / "推荐歌单" / "推荐新歌"); TokiMusicApp swaps
-    // the floating title chip to match.
-    onSectionTitle: (String) -> Unit = {},
     // 本轮（0130）第 2 条：Pad 时推荐块改固定卡宽（四块一排全放下
     // 的尺寸），不再随权重撑满行宽。
     pad: Boolean = false,
@@ -150,43 +155,26 @@ fun HomeScreen(
     val home by vm.home.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
-    val youtubeEnabled by vm.youtubeEnabled.collectAsState()
     // 0.1.21：算法推荐分区与开关已撤除（画像改为常开基础设施，在
     // VM 的 loadHome 里直接重排推荐流），主页不再有独立推荐区。
     val localTracks by vm.localTracks.collectAsState()
     // 本轮（0124）第 19 项：徽标显示条件从「双源都开」放宽为「≥2 个在线源开启」。
-    val bothEnabled = listOf(neteaseEnabled, qqEnabled, youtubeEnabled).count { it } >= 2
+    val bothEnabled = listOf(neteaseEnabled, qqEnabled).count { it } >= 2
     var entered by remember { mutableStateOf(false) }
-    // 0.1.18 第 6 项：进场淡入走 effects spec（之前手写 tween(300)）。
-    val enterAlpha by animateFloatAsState(if (entered) 1f else 0f, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "homeEnter")
+    // 进场淡入：透明度 tween200（Cirro 位移弹簧/透明度 tween 分工）。
+    val enterAlpha by animateFloatAsState(if (entered) 1f else 0f, animationSpec = TokiMotion.fade(), label = "homeEnter")
     LaunchedEffect(Unit) { entered = true }
-    // Round 3 item 20: track the section titles' top edges; the last one
-    // at or above the top bar's bottom edge owns the floating title.
-    val density = LocalDensity.current
-    var playlistsTitleY by remember { mutableStateOf(Float.MAX_VALUE) }
-    var newSongsTitleY by remember { mutableStateOf(Float.MAX_VALUE) }
     // 本轮（0124）第 23 项：主页推荐块顺序（LazyColumn 作用域不是
     // Composable，状态必须提到这里）。
     var blockOrder by remember { mutableStateOf(HomeBlockOrder.apply(vm.store.homeBlockOrder)) }
-    val topBarBottomPx = with(density) { topPadding.toPx() }
-    // 0127 第 9 条：标题文案先在组合作用域解析（derivedStateOf
-    // 的 lambda 不是组合作用域，不能直接调 stringResource）。
-    val sectionTitleNewSongs = stringResource(R.string.home_recommend_songs)
-    val sectionTitlePlaylists = stringResource(R.string.home_recommend_playlists)
-    val sectionTitleHome = stringResource(R.string.home_title)
-    val activeSection by remember {
-        derivedStateOf {
-            when {
-                newSongsTitleY <= topBarBottomPx -> sectionTitleNewSongs
-                playlistsTitleY <= topBarBottomPx -> sectionTitlePlaylists
-                else -> sectionTitleHome
-            }
-        }
-    }
-    LaunchedEffect(activeSection) { onSectionTitle(activeSection) }
+    // 2026-12-11 第 5 项：回顾与 QQ 每日/雷达也算内容——此前漏了，
+    // 只剩回顾有数据时加载/错误态会整页提前返回、回顾区被挡住。
+    // 大改版 Phase A：推荐歌单/推荐新歌已迁探索页，主页内容判定
+    // 只看主页自己的区块（四板块 / Mix / 音乐回忆 / 本地模式）。
     val hasContent = home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
-        home.playlists.isNotEmpty() || home.newSongs.isNotEmpty() ||
-        home.qqPlaylists.isNotEmpty() || home.qqNewSongs.isNotEmpty() ||
+        home.qqDaily.isNotEmpty() || home.qqRadar.isNotEmpty() ||
+        home.mixes.isNotEmpty() ||
+        home.retrospectives.isNotEmpty() ||
         home.localMode
     val pullState = rememberPullToRefreshState()
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
@@ -226,8 +214,8 @@ fun HomeScreen(
         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 页内大标题已删（第二轮第 3 项）：标题走 TokiUI 悬浮模糊标题，
-        // 头像入口在标题行右侧（见 TokiMusicApp）。
+        // 2026-12-11：五页固定悬浮标题——主页标题即顶栏固定 chip
+        // 「TokiMusic」，页内 44sp 大标题撤除不双标题。
         if (home.loading && !hasContent) {
             item {
                 Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
@@ -334,14 +322,21 @@ fun HomeScreen(
             item {
                 // 本轮（0130）第 2 条：Pad 下卡宽固定为「网易云 + QQ
                 // 四块一排全放下」的尺寸——内容宽（屏宽 − 48 页边距）
-                // 减 3 个 16dp 间距后四等分；块数不足时尺寸不变、左
-                // 对齐、右侧留空，不再被 weight 撑大。手机仍 2 列权重格。
+                // 减 3 个 16dp 间距后四等分；块数不足时尺寸不变。
+                // 2026-12-12 第 3 项：手机四块一行后每日推荐太小，
+                // 按用户要求放大回之前的大小——手机恢复 2×2 大卡
+                // （列宽约 164dp、200/260 版式、非紧凑内边距/字号，
+                // 与改版前逐值一致），私人雷达/Daily 30/For You 同
+                // 尺寸协调排布；长按拖动重排保留。Pad 仍四块一行、
+                // 卡宽封顶 200dp 并居中。
                 val recommendContentWidthDp = LocalConfiguration.current.screenWidthDp - 48
                 ReorderableBlockGrid(
                     keys = visibleBlocks,
                     columns = if (pad) PAD_RECOMMEND_COLUMNS else 2,
+                    spacing = 16.dp,
                     fixedCellWidth = if (pad) {
-                        recommendCardWidthDp(recommendContentWidthDp.toFloat(), PAD_RECOMMEND_COLUMNS).dp
+                        recommendCardWidthDp(recommendContentWidthDp.toFloat(), PAD_RECOMMEND_COLUMNS)
+                            .coerceAtMost(200f).dp
                     } else {
                         null
                     },
@@ -360,6 +355,7 @@ fun HomeScreen(
                             onOpen = { onOpenPlaylist(-1L) },
                             hazeState = hazeState,
                             showSourceBadge = bothEnabled,
+                            compact = false,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         HomeBlockOrder.RADAR -> RecommendCard(
@@ -370,6 +366,7 @@ fun HomeScreen(
                             onOpen = { onOpenPlaylist(-2L) },
                             hazeState = hazeState,
                             showSourceBadge = bothEnabled,
+                            compact = false,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         HomeBlockOrder.QQ_DAILY -> RecommendCard(
@@ -381,6 +378,7 @@ fun HomeScreen(
                             hazeState = hazeState,
                             showSourceBadge = true,
                             source = MusicSource.QQ,
+                            compact = false,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         else -> RecommendCard(
@@ -392,6 +390,7 @@ fun HomeScreen(
                             hazeState = hazeState,
                             showSourceBadge = true,
                             source = MusicSource.QQ,
+                            compact = false,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -402,92 +401,6 @@ fun HomeScreen(
         // 第 22 项的本机 PlayEventLog 横排卡）。资料库「歌曲」页的
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
-        // Sixth round, batch 2, item 33 (overrides item 8's 2 rows):
-        // recommended playlists in a 3-row horizontal grid, each card
-        // badged with its source when both are on. 0.1.18 第 14 项：
-        // 两源歌单 round-robin 交错进同一网格，不再网易云一块、QQ 一块。
-        val allPlaylists = interleavePlaylists(home.playlists, home.qqPlaylists)
-        if (allPlaylists.isNotEmpty()) {
-            item {
-                TokiText(
-                    stringResource(R.string.home_recommend_playlists),
-                    Modifier.padding(horizontal = 24.dp)
-                        .onGloballyPositioned { playlistsTitleY = it.positionInRoot().y },
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Spacer(Modifier.height(8.dp))
-                // 本轮（0132）第 8 条：Pad 上一屏可见数量按宽度适配；
-                // 本轮（0134）第 5 条修正口径：列数按封面最小尺寸
-                // 128dp 反推（能放多少放多少），卡宽 = 内容宽按列数
-                // 均分并钳制在 128–200dp；数据源用全池 playlistsFull
-                // 与 QQ 全表交错（窗口版 playlists 只有 12 张，Pad 上
-                // 一行会被截在 6 列）。手机取全部（横滑、卡宽 140）。
-                val recommendContentWidthDp = LocalConfiguration.current.screenWidthDp - 48
-                val padCellWidthDp = if (pad) {
-                    gridCellWidthDp(recommendContentWidthDp.toFloat(), GridCellBounds.COVER_MIN_DP, GridCellBounds.COVER_MAX_DP)
-                } else {
-                    GridCellBounds.PLAYLIST_CARD_DP
-                }
-                val visiblePlaylists = if (pad) {
-                    interleavePlaylists(
-                        home.playlistsFull.ifEmpty { home.playlists },
-                        home.qqPlaylists,
-                    ).take(homeRecommendPlaylistVisibleCount(recommendContentWidthDp.toFloat()))
-                } else {
-                    allPlaylists
-                }
-                LazyHorizontalGrid(
-                    // 本轮（0124）第 12 项：推荐歌单改 2 行（行高与 3 行时
-                    // 同口径：(644 − 2×16) / 3 = 204/行 → 2 行 = 424dp）。
-                    // 本轮（0132）第 13 条：424 给每行 204dp，但 PlaylistCard
-                    // 实际高 216dp（封面 140 + 间距 8 + 标题 2 行 48 + 计数
-                    // 行 20），计数行被格子底边裁掉约半行——总高改
-                    // 2×216 + 16 = 448dp。本轮（0134）第 5 条：总高改按
-                    // 实际卡宽由 homeRecommendGridHeightDp 算（卡宽 140
-                    // 时仍是 448，手机不变）。
-                    rows = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxWidth().height(homeRecommendGridHeightDp(padCellWidthDp).dp),
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(visiblePlaylists, key = { it.id }) { playlist ->
-                        PlaylistCard(
-                            playlist, showSourceBadge = bothEnabled, cardWidth = padCellWidthDp.dp,
-                            heroSharedScope = heroSharedScope, heroVisibilityScope = heroVisibilityScope,
-                        ) { onOpenPlaylist(playlist.id) }
-                    }
-                }
-            }
-        }
-        // Sixth round, batch 2, items 8 + 21: recommended new songs.
-        // 0.1.18 第 2 项：改回多列横向网格（Fixed(6) 混源一网格）。
-        // 0.1.19 第 1 项：分两个板块——先网易云、后 QQ，各带源小标题，
-        // 每块 3 行网格（NewSongsGrid Fixed(3)）；某源无歌（未启用时 VM
-        // 返回空）整块隐藏；大节标题与顶栏标题追踪（newSongsTitleY）不变。
-        if (home.newSongs.isNotEmpty() || home.qqNewSongs.isNotEmpty()) {
-            item {
-                TokiText(
-                    stringResource(R.string.home_recommend_songs),
-                    Modifier.padding(horizontal = 24.dp)
-                        .onGloballyPositioned { newSongsTitleY = it.positionInRoot().y },
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                if (home.newSongs.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    // 0.1.20 第 3 项：源小标题改英文原名（Netease Music / QQ Music）。
-                    NewSongsSourceLabel("NeteaseMusic")
-                    Spacer(Modifier.height(8.dp))
-                    NewSongsGrid(home.newSongs, vm, onOpenArtist, onOpenQqArtist)
-                }
-                if (home.qqNewSongs.isNotEmpty()) {
-                    Spacer(Modifier.height(if (home.newSongs.isNotEmpty()) 20.dp else 8.dp))
-                    NewSongsSourceLabel("QQMusic")
-                    Spacer(Modifier.height(8.dp))
-                    NewSongsGrid(home.qqNewSongs, vm, onOpenArtist, onOpenQqArtist)
-                }
-            }
-        }
         // 0.1.20 第 6 项：回顾歌单——过去月份的月度回顾（数据来自
         // PlayEventLog，与算法推荐共用同一批事件；每月不同歌曲 ≥10
         // 才生成，VM 已过滤）。卡片与每日推荐同版式（200/260）：封面
@@ -495,13 +408,38 @@ fun HomeScreen(
         // OCT'26 + 副标「回顾 · M月」），点开走虚拟歌单详情。
         // 本轮（0137）：本区曾于 0134 被误删、0137 按用户纠正恢复
         // （删的是音乐记忆的当前月卡，不是本区）。
-        if (home.retrospectives.isNotEmpty()) {
-            item {
-                TokiText(stringResource(R.string.home_retrospective), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
+        // 大改版 Phase A：Mix 推荐组合（PixelMusic Your Mix/Daily
+        // Mix 横幅卡排版）——本地生成（常听/最近/喜欢，见 VM
+        // buildMixes），点卡直接以该组队列播放；数据不够时诚实
+        // 显示空态说明，不造假歌单。本地模式同样显示（纯本地数据）。
+        item {
+            TokiText(stringResource(R.string.home_mix_title), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(14.dp))
+            if (home.mixes.isEmpty()) {
+                TokiText(
+                    stringResource(R.string.home_mix_empty),
+                    Modifier.padding(horizontal = 24.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(home.mixes, key = { it.kind }) { mix ->
+                        MixCard(mix, pad) { name -> vm.play(mix.songs, 0, name) }
+                    }
+                }
+            }
+        }
+        if (home.retrospectives.isNotEmpty()) {
+            item {
+                TokiText(stringResource(R.string.home_music_memory), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(14.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(home.retrospectives, key = { it.first }) { (monthKey, songs) ->
                         RetrospectiveCard(monthKey, songs) {
@@ -530,7 +468,7 @@ fun HomeScreen(
 /** 推荐新歌分源小标题（0.1.19 第 1 项；0.1.20 第 3 项改英文原名
  * "Netease Music" / "QQ Music"）。 */
 @Composable
-private fun NewSongsSourceLabel(text: String) {
+internal fun NewSongsSourceLabel(text: String) {
     TokiText(
         text,
         Modifier.padding(horizontal = 24.dp),
@@ -546,10 +484,11 @@ private fun NewSongsSourceLabel(text: String) {
  * 槽），边长 = 歌名行高（titleMedium lineHeight，与歌名等高）；尾部
  * 只留圆形播放钮。 */
 @Composable
-private fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Long) -> Unit, onOpenQqArtist: (String) -> Unit = {}) {
+internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Long) -> Unit, onOpenQqArtist: (String) -> Unit = {}) {
     // 0.1.15 第 2 项：QQ 新歌的歌手名按 mid 进 QQ 歌手页（按行所在
     // 列表分流——0.1.19 起每块是单源列表，逻辑不变）。
     val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(songs, id, onOpenArtist, onOpenQqArtist) }
+    val playerState by vm.player.state.collectAsState()
     // 0127 第 9 条：播放上下文文案在组合作用域先解析（点击 lambda 里不能调 stringResource）。
     val recommendPlayContext = stringResource(R.string.home_recommend_songs)
     // 本轮（0132）第 10 条：行宽走全局行格钳制（280–520dp）——手机
@@ -586,6 +525,8 @@ private fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lon
                     onOpenArtist = openArtistForRows,
                     onLongPress = { vm.openSongActions(it) },
                     horizontalPadding = 0.dp,
+                    isCurrent = song.isCurrentOf(playerState.current),
+                    isPlaying = playerState.isPlaying,
                     titleTrailing = { SourceIcon(song.source, size = titleIconSize) },
                     trailingAction = { SmallRoundPlayButton { vm.play(songs, index, recommendPlayContext) } },
                 ) { vm.play(songs, index, recommendPlayContext) }
@@ -653,6 +594,9 @@ private fun RecommendCard(
     // 大排查 B2：徽标按卡片来源画——QQ 每日/雷达传 QQ，之前这里写死
     // 网易云，QQ 卡片顶着网易云徽标。
     source: MusicSource = MusicSource.NETEASE,
+    // 2026-12-11 第 4 项：手机四块一行时的紧凑版式——内边距、字号、
+    // 徽标与底部淡出高按窄卡等比收小，标题一行、歌手行一行省略。
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val hasCover = loggedIn && songs.isNotEmpty()
@@ -707,13 +651,22 @@ private fun RecommendCard(
                         },
                     ),
                 )
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TokiText(title, style = MaterialTheme.typography.titleLarge, color = textColor)
+                Column(
+                    Modifier.padding(if (compact) 10.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                ) {
+                    TokiText(
+                        title,
+                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     TokiText(
                         artistLine(songs),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                         color = dimColor,
-                        maxLines = 2,
+                        maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -722,15 +675,25 @@ private fun RecommendCard(
                     Icon(
                         Icons.Rounded.MusicNote,
                         contentDescription = null,
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(if (compact) 32.dp else 56.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     )
                 }
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TokiText(title, style = MaterialTheme.typography.titleLarge)
+                Column(
+                    Modifier.padding(if (compact) 10.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                ) {
+                    TokiText(
+                        title,
+                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     TokiText(
                         stringResource(R.string.home_login_to_view),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        maxLines = if (compact) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -739,7 +702,7 @@ private fun RecommendCard(
             // 0.1.16 第 1 项起徽标底色是品牌色（网易云 #ff5757、QQ #879101），
             // 不再是莫奈色系；来源由 source 参数定（B2）。
             if (showSourceBadge) {
-                SourceBadge(source, size = 28, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
+                SourceBadge(source, size = if (compact) 20 else 28, modifier = Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 12.dp))
             }
         }
     }
@@ -945,8 +908,11 @@ fun HomeMasterPane(
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         items(playlists, key = { it.id }) { playlist ->
+            val rowInteraction = remember { MutableInteractionSource() }
             Row(
-                Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist.id) }
+                Modifier.fillMaxWidth()
+                    .clickable(interactionSource = rowInteraction, indication = null) { onOpenPlaylist(playlist.id) }
+                    .pressDim(rowInteraction)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1033,6 +999,7 @@ private fun ReorderableBlockGrid(
     // 按 columns 泛化，columns = 2 时与原写死 2 列逐值一致。
     columns: Int = 2,
     fixedCellWidth: androidx.compose.ui.unit.Dp? = null,
+    spacing: androidx.compose.ui.unit.Dp = 16.dp,
     cellContent: @Composable (String) -> Unit,
 ) {
     var order by remember { mutableStateOf(keys) }
@@ -1042,7 +1009,7 @@ private fun ReorderableBlockGrid(
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var cellSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val spacingPx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.toPx() }
+    val spacingPx = with(androidx.compose.ui.platform.LocalDensity.current) { spacing.toPx() }
     val scope = rememberCoroutineScope()
     // 每块一个 FLIP 偏移动画（仅非拖动块用；拖动块走 dragOffset 跟手）。
     val shifts = remember { mutableStateMapOf<String, Animatable<androidx.compose.ui.geometry.Offset, AnimationVector2D>>() }
@@ -1054,10 +1021,19 @@ private fun ReorderableBlockGrid(
         androidx.compose.ui.geometry.Offset((index % columns) * stepX, (index / columns) * stepY)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing),
     ) {
         for (rowKeys in order.chunked(columns)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                // 定宽（Pad）时整行居中，卡宽封顶后两侧留白对称；
+                // 权重格（手机）靠 spacer 占位保持单卡等宽。
+                horizontalArrangement = if (fixedCellWidth != null) {
+                    Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
+                } else {
+                    Arrangement.spacedBy(spacing)
+                },
+            ) {
                 for (key in rowKeys) {
                     val isDragging = draggingKey == key
                     val shift = shiftFor(key)
@@ -1123,10 +1099,10 @@ private fun ReorderableBlockGrid(
                                                                 anim.snapTo(anim.value + delta)
                                                                 anim.animateTo(
                                                                     androidx.compose.ui.geometry.Offset.Zero,
-                                                                    spring(
-                                                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                                                        stiffness = Spring.StiffnessMediumLow,
-                                                                    ),
+                                                                    // FLIP 让位：临界阻尼
+                                                                    // 314/0（原 NoBouncy +
+                                                                    // StiffnessMediumLow 等值）。
+                                                                    TokiMotion.cirroSpring(314, 0f),
                                                                 )
                                                             }
                                                         }
@@ -1146,7 +1122,154 @@ private fun ReorderableBlockGrid(
                         cellContent(key)
                     }
                 }
-                if (rowKeys.size < columns) Spacer(Modifier.weight(1f))
+                if (rowKeys.size < columns && fixedCellWidth == null) Spacer(Modifier.weight((columns - rowKeys.size).toFloat()))
+            }
+        }
+    }
+}
+
+/**
+ * Mix 卡（2026-12-12 第 4 项，按用户草图重排）：三个封面单独拿
+ * 出来放大作主体——左侧大斜置椭圆封面、右上方方形封面叠压、
+ * 下方椭圆封面叠压，播放按钮独立在右下（与封面分离的白色圆
+ * 钮）；Mix 名/歌手/曲数在左上。点卡或点播放钮都以整组队列从
+ * 第一首播放。草图为手绘示意，比例按图意取整。
+ */
+@Composable
+private fun MixCard(
+    mix: com.tokimusic.app.ui.MixPlaylist,
+    pad: Boolean,
+    onPlay: (String) -> Unit,
+) {
+    val title = stringResource(
+        when (mix.kind) {
+            com.tokimusic.app.ui.MixKind.Frequent -> R.string.home_mix_frequent
+            com.tokimusic.app.ui.MixKind.Recent -> R.string.home_mix_recent
+            com.tokimusic.app.ui.MixKind.Liked -> R.string.home_mix_liked
+        },
+    )
+    val first = mix.songs.firstOrNull()
+    val coverColors = if (first != null) {
+        com.tokimusic.app.ui.theme.rememberCoverColors(first.id, first.picUrl)
+    } else {
+        null
+    }
+    val textColor = coverColors?.onCoverText() ?: Color.White
+    val dimColor = coverColors?.onCoverTextDim() ?: Color.White.copy(alpha = 0.8f)
+    val thumbs = mix.songs.filter { it.picUrl.isNotBlank() }.take(3)
+    val cardWidth = if (pad) 352.dp else 312.dp
+    val cardHeight = if (pad) 256.dp else 236.dp
+    Card(
+        onClick = { onPlay(title) },
+        modifier = Modifier.width(cardWidth).height(cardHeight),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.matchParentSize().background(
+                    if (coverColors != null) {
+                        Brush.linearGradient(listOf(coverColors.top, coverColors.bottom))
+                    } else {
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                        )
+                    },
+                ),
+            )
+            // 三封面放大叠压（草图排布）：大斜椭圆在左、方形在
+            // 右上、椭圆在下方；2dp 表面色描边分层。
+            val ellipseShape = androidx.compose.foundation.shape.GenericShape { size, _ ->
+                addOval(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+            }
+            // 大斜椭圆（主体）。
+            Box(
+                Modifier.offset(x = 64.dp, y = 52.dp)
+                    .size(width = 196.dp, height = 152.dp)
+                    .graphicsLayer { rotationZ = -32f }
+                    .clip(ellipseShape)
+                    .border(2.dp, MaterialTheme.colorScheme.surface, ellipseShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                val song = thumbs.getOrNull(0)
+                if (song != null) {
+                    AsyncImage(song.picUrl, title, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(48.dp), tint = dimColor)
+                }
+            }
+            // 右上方方形封面。
+            Box(
+                Modifier.offset(x = cardWidth - 128.dp, y = 18.dp)
+                    .size(112.dp)
+                    .graphicsLayer { rotationZ = 4f }
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                val song = thumbs.getOrNull(1)
+                if (song != null) {
+                    AsyncImage(song.picUrl, title, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(36.dp), tint = dimColor)
+                }
+            }
+            // 下方椭圆封面。
+            Box(
+                Modifier.offset(x = 92.dp, y = cardHeight - 98.dp)
+                    .size(width = 140.dp, height = 96.dp)
+                    .graphicsLayer { rotationZ = -14f }
+                    .clip(ellipseShape)
+                    .border(2.dp, MaterialTheme.colorScheme.surface, ellipseShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                val song = thumbs.getOrNull(2)
+                if (song != null) {
+                    AsyncImage(song.picUrl, title, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(36.dp), tint = dimColor)
+                }
+            }
+            // Mix 名 / 歌手 / 曲数（左上，不压封面主体）。
+            Column(
+                Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 16.dp, end = 150.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TokiText(title, style = MaterialTheme.typography.titleLarge, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(
+                    artistLine(mix.songs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = dimColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TokiText(
+                    stringResource(R.string.common_song_count, mix.songs.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = dimColor,
+                    maxLines = 1,
+                )
+            }
+            // 独立播放按钮（右下，与封面分离；点按同整卡播放）。
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
+                    .size(58.dp).clip(RoundedCornerShape(percent = 50))
+                    .background(Color.White)
+                    .clickable { onPlay(title) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = title,
+                    tint = Color(0xFF1C1C1E),
+                    modifier = Modifier.size(30.dp),
+                )
             }
         }
     }

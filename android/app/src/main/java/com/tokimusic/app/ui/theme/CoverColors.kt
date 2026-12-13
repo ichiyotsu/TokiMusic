@@ -126,11 +126,11 @@ fun detailGradientColorAt(top: Color, bottom: Color, gradientBottom: Color, frac
 /**
  * 播放页「更多」面板的玻璃底色（本轮第 9 条，纯函数，可单测）。
  *
- * 口径（用户定稿）：模糊本体与 MiniPlayer 同款（85dp，见
+ * 口径（用户定稿）：模糊本体与底栏同款（32dp 全局配方，见
  * tokiContentGlassMiniPlayer）；底色不用 MiniPlayer 的亮度动态底，
  * 改为**取色自播放器主题色**——即播放页按封面取的那套 CoverColors
  * 渐变（top/bottom 中点色），再按深/浅模式分深浅：深色模式向黑
- * 压深、浅色模式向白提亮，alpha 同取 0.78（底色主导、仍留两成
+ * 压深、浅色模式向白提亮，alpha 同取全局 veil 强度 0.45（与底栏同口径，
  * 模糊透出，保毛玻璃质感）。面板内文字仍走应用主题色：深色模式
  * 浅字落在压深的封面底上、浅色模式深字落在提亮的封面底上，都
  * 可读。
@@ -138,9 +138,9 @@ fun detailGradientColorAt(top: Color, bottom: Color, gradientBottom: Color, frac
 fun moreSheetGlassVeil(top: Color, bottom: Color, lightMode: Boolean): Color {
     val base = lerp(top, bottom, 0.5f)
     return if (lightMode) {
-        lerp(base, Color.White, 0.62f).copy(alpha = 0.78f)
+        lerp(base, Color.White, 0.62f).copy(alpha = TokiGlassParams.veilAlpha)
     } else {
-        lerp(base, Color.Black, 0.45f).copy(alpha = 0.78f)
+        lerp(base, Color.Black, 0.45f).copy(alpha = TokiGlassParams.veilAlpha)
     }
 }
 
@@ -160,10 +160,10 @@ fun glassFallbackColor(veil: Color, base: Color): Color {
 
 /**
  * 「更多」面板动画期间的实色回退（本轮 0136 第 3 条，纯函数，可
- * 单测）：面板入场/退场动画期间若挂 85dp 实时模糊，面板节点每帧
+ * 单测）：面板入场/退场动画期间若挂实时模糊，面板节点每帧
  * 位移、Haze 要对整块面板面积逐帧重采样重模糊（背板又是随歌词
  * 进度常变的 haze 源），是弹出卡顿的主因。动画期间改用这块实色：
- * settled 玻璃的观感 ≈ veil（α0.78）压在被糊化的封面色背板上，
+ * settled 玻璃的观感 ≈ veil（α0.45）压在被糊化的封面色背板上，
  * 背板的主导色就是渐变中点色，故回退色 = veil 合成到中点色上，
  * 与落位后的玻璃在色相/明度上几乎无差，切换不跳色。落位后换回
  * 实时玻璃（见 PlayerScreen 两处形态的 blurLive 门控）。
@@ -203,16 +203,133 @@ fun settingsSheetGlassVeil(coverColors: CoverColors?, lightMode: Boolean): Color
     // 的深灰，与纯黑底拉开一档明度差，分隔清楚但仍克制（不发亮、不发灰白）。
     val mid = lerp(c.top, c.bottom, 0.5f)
     val darkened = lerp(mid, Color.Black, 0.2f)
-    return lerp(darkened, Color(0xFF2C2C2E), 0.5f).copy(alpha = 0.78f)
+    return lerp(darkened, Color(0xFF2C2C2E), 0.5f).copy(alpha = TokiGlassParams.veilAlpha)
 }
 
 val CoverColorsFallback: CoverColors = CoverColors(TokiWarmTop, TokiWarmBottom)
 
 /**
+ * 详情页封面主题色板（2026-12-11 用户要求，纯函数，可单测）：歌单 /
+ * 歌手 / 专辑详情页的返回、关注/收藏、播放行按钮、标题文本与
+ * MiniPlayer 底色统一取当前页封面主题色。颜色先「中和」：封面渐变
+ * 中点色向同亮度灰混 35% 降饱和，再按模式分系——
+ * - 浅色模式走淡色系：容器向白混 78%（强档 58%），容器上文字/图标
+ *   向黑混 72%（带封面色相的深字，压在淡底上对比充足）；
+ * - 深色模式走暗色系：容器向黑混 52%（强档 30%，更饱和一档），
+ *   容器上文字/图标向白混 82%（带色相的浅字）。
+ * [title] 是压在封面渐变背景上的页标题色：渐变上端最亮通道已被取色
+ * 压到 0.45、整体偏暗，故两模式标题都取浅色相字，浅色模式更淡
+ * （向白 86%）、深色模式更沉（向白 64%），保证可读且与模式呼应。
+ * [accent]/[accentOn] 是主播放钮：比容器强一档（浅色向白 42%、
+ * 深色向黑 12% 的饱和中调），图标与之反色。
+ */
+data class DetailCoverTheme(
+    val container: Color,
+    val containerStrong: Color,
+    val onContainer: Color,
+    val title: Color,
+    val titleDim: Color,
+    val accent: Color,
+    val accentOn: Color,
+)
+
+fun detailCoverTheme(top: Color, bottom: Color, lightMode: Boolean): DetailCoverTheme {
+    // 莫奈取色（2026-12-11 第 11 项）：封面种子色 → CIELCh 色相/
+    // 色度 → 按 Material 色调体系在固定明度档（tone = L*）生成
+    // 角色色，色度按角色封顶（容器克制、accent 放开），与 HCT
+    // tonal palette 同口径（LCh 近似 HCT，纯函数可单测）。
+    val seed = lerp(top, bottom, 0.5f)
+    val (hue, chroma) = seedHueChroma(seed)
+    fun tone(t: Float, chromaCap: Float): Color =
+        lchToColor(t, minOf(chroma, chromaCap), hue)
+    // 2026-12-12 第 7 项：主题色加强——各角色色度上限整体
+    // 上调（容器 36→54、强档 40/42→62、accent 72/64→90、
+    // 标题 24/28→44），容器明度档向中间收（浅 90→86/80→74、
+    // 深 30→34/38→44），色相存在感明显提升；on 色保持高对比。
+    return if (lightMode) {
+        DetailCoverTheme(
+            container = tone(86f, 54f),
+            containerStrong = tone(74f, 62f),
+            onContainer = tone(12f, 48f),
+            title = tone(94f, 44f),
+            titleDim = tone(94f, 44f).copy(alpha = 0.78f),
+            accent = tone(40f, 90f),
+            accentOn = tone(100f, 8f),
+        )
+    } else {
+        DetailCoverTheme(
+            container = tone(34f, 54f),
+            containerStrong = tone(44f, 62f),
+            onContainer = tone(92f, 44f),
+            title = tone(90f, 44f),
+            titleDim = tone(90f, 44f).copy(alpha = 0.78f),
+            accent = tone(80f, 90f),
+            accentOn = tone(18f, 56f),
+        )
+    }
+}
+
+/** sRGB → CIELCh 色相（度）与色度（D65）。 */
+internal fun seedHueChroma(color: Color): Pair<Float, Float> {
+    fun lin(v: Float): Float = if (v <= 0.04045f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+    val r = lin(color.red); val g = lin(color.green); val b = lin(color.blue)
+    val x = (0.4124f * r + 0.3576f * g + 0.1805f * b) / 0.95047f
+    val y = 0.2126f * r + 0.7152f * g + 0.0722f * b
+    val z = (0.0193f * r + 0.1192f * g + 0.9505f * b) / 1.08883f
+    fun f(t: Float): Float = if (t > 0.008856f) Math.cbrt(t.toDouble()).toFloat() else 7.787f * t + 16f / 116f
+    val fx = f(x); val fy = f(y); val fz = f(z)
+    val l = 116f * fy - 16f
+    val a = 500f * (fx - fy)
+    val bb = 200f * (fy - fz)
+    val chroma = kotlin.math.sqrt(a * a + bb * bb)
+    var hue = Math.toDegrees(kotlin.math.atan2(bb.toDouble(), a.toDouble())).toFloat()
+    if (hue < 0f) hue += 360f
+    // 灰度种子色度近 0：色相无意义，色度直接归零走中性色调。
+    return hue to if (l < 2f || l > 98f) 0f else chroma
+}
+
+/** CIELCh（tone=L*、色度、色相）→ sRGB，越界通道钳制。 */
+internal fun lchToColor(tone: Float, chroma: Float, hueDeg: Float): Color {
+    val hRad = Math.toRadians(hueDeg.toDouble())
+    val a = (chroma * kotlin.math.cos(hRad)).toFloat()
+    val b = (chroma * kotlin.math.sin(hRad)).toFloat()
+    val fy = (tone + 16f) / 116f
+    val fx = fy + a / 500f
+    val fz = fy - b / 200f
+    fun inv(f: Float): Float {
+        val cube = f * f * f
+        return if (cube > 0.008856f) cube else (f - 16f / 116f) / 7.787f
+    }
+    val x = inv(fx) * 0.95047f
+    val y = if (tone > 903.3f * 0.008856f) Math.pow((tone + 16.0) / 116.0, 3.0).toFloat() else tone / 903.3f
+    val z = inv(fz) * 1.08883f
+    val rLin = 3.2406f * x - 1.5372f * y - 0.4986f * z
+    val gLin = -0.9689f * x + 1.8758f * y + 0.0415f * z
+    val bLin = 0.0557f * x - 0.2040f * y + 1.0570f * z
+    fun enc(v: Float): Float {
+        val c = v.coerceIn(0f, 1f)
+        return if (c <= 0.0031308f) 12.92f * c else 1.055f * Math.pow(c.toDouble(), 1.0 / 2.4).toFloat() - 0.055f
+    }
+    return Color(enc(rLin), enc(gLin), enc(bLin))
+}
+
+/**
+ * 详情页主题色是否可用（纯函数）：无封面（coverUrl 空）或取色仍停在
+ * 回退暖棕（未取到 / 取色失败 / 灰度封面无可用色相）时返回 null，
+ * 调用方回退现状，不硬套无关颜色。
+ */
+fun detailCoverThemeOrNull(coverColors: CoverColors, coverUrl: String, lightMode: Boolean): DetailCoverTheme? =
+    if (coverUrl.isBlank() || coverColors == CoverColorsFallback) {
+        null
+    } else {
+        detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
+    }
+
+/**
  * 从封面像素算渐变（纯函数，可单测，不依赖 Android Bitmap）。
  *
  * 做法：取不透明像素的平均色；灰度/白/黑封面（饱和度过低或过暗）回退暖棕；
- * 其余把最亮通道缩放到 0.45 左右（保证白字对比度），下端再压暗 55%。
+ * 其余先饱和外推 1.35 倍、最亮通道缩放到 0.58 左右（保证白字对比度），下端再压暗 48%（2026-12-12 第 7 项加强）。
  * 返回 packed ARGB（top, bottom）。
  */
 fun coverGradientFromPixels(pixels: IntArray): Pair<Int, Int> {
@@ -229,15 +346,23 @@ fun coverGradientFromPixels(pixels: IntArray): Pair<Int, Int> {
     val max = maxOf(r, g, b); val min = minOf(r, g, b)
     // Near-grey / near-white / near-black: no usable hue — warm fallback.
     if (max - min < 0.05 || max < 0.03) return fallbackPair()
-    val scale = (0.45 / max).coerceIn(0.5, 3.0)
+    // 2026-12-12 第 7 项：播放器主题色加强——平均色先做饱和
+    // 提升（各通道绕均值外推 1.35 倍，钳制 0..1），最亮通道
+    // 目标从 0.45 提到 0.58，下端压暗系数 0.45→0.52：背景
+    // 渐变色相更浓、更亮一档，但仍保证白字可读、不刺眼。
+    val mean = (r + g + b) / 3.0
+    fun sat(v: Double): Double = (mean + (v - mean) * 1.35).coerceIn(0.0, 1.0)
+    val rs = sat(r); val gs = sat(g); val bs = sat(b)
+    val maxS = maxOf(rs, gs, bs)
+    val scale = (0.58 / maxS).coerceIn(0.5, 3.0)
     fun pack(rv: Double, gv: Double, bv: Double): Int {
         val ri = (rv * 255.0).toInt().coerceIn(0, 255)
         val gi = (gv * 255.0).toInt().coerceIn(0, 255)
         val bi = (bv * 255.0).toInt().coerceIn(0, 255)
         return (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
     }
-    val top = pack(r * scale, g * scale, b * scale)
-    val bottom = pack(r * scale * 0.45, g * scale * 0.45, b * scale * 0.45)
+    val top = pack(rs * scale, gs * scale, bs * scale)
+    val bottom = pack(rs * scale * 0.52, gs * scale * 0.52, bs * scale * 0.52)
     return top to bottom
 }
 

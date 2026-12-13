@@ -110,8 +110,8 @@ class DesktopApiSettings(
 
     // --- Lyrics (Android SettingsStore keys, same defaults; 0141 node 3:
     // the player/MiniPlayer Pro read these instead of node 2's literals).
-    // show_translation=true, show_romaji=false, karaoke_highlight=true,
-    // lyric_distance_blur=true, lyric_timing_offset_ms=0 (clamped ±500). ---
+    // show_translation=true, show_romaji=false, lyric_distance_blur=true.
+    // 逐字高亮与逐字时序偏移已随整句歌词删除（2026-12-11 第 5/8 项）。 ---
     var showTranslation: Boolean
         get() = bool("showTranslation", true)
         set(v) = putBool("showTranslation", v)
@@ -120,20 +120,9 @@ class DesktopApiSettings(
         get() = bool("showRomaji", false)
         set(v) = putBool("showRomaji", v)
 
-    var karaokeHighlight: Boolean
-        get() = bool("karaokeHighlight", true)
-        set(v) = putBool("karaokeHighlight", v)
-
     var lyricDistanceBlur: Boolean
         get() = bool("lyricDistanceBlur", true)
         set(v) = putBool("lyricDistanceBlur", v)
-
-    var lyricTimingOffsetMs: Int
-        get() = (props.getProperty("lyricTimingOffsetMs")?.toIntOrNull() ?: 0).coerceIn(-500, 500)
-        set(v) {
-            props.setProperty("lyricTimingOffsetMs", v.coerceIn(-500, 500).toString())
-            persist()
-        }
 
     // --- General / audio / design (Android SettingsStore + ThemePreferences). ---
     var scrobbleEnabled: Boolean
@@ -173,20 +162,10 @@ class DesktopApiSettings(
         get() = bool("qqEnabled", false)
         set(v) = putBool("qqEnabled", v)
 
-    /** YouTubeMusic source enable switch (Android setSourceEnabled(YOUTUBEMUSIC)). */
-    var youtubeEnabled: Boolean
-        get() = bool("youtubeEnabled", false)
-        set(v) = putBool("youtubeEnabled", v)
-
     /** QQ login cookie blob (JSON of the musickey etc.; same plaintext trust model as [cookie]). */
     var qqCookie: String
         get() = string("qqCookie")
         set(v) = putString("qqCookie", v)
-
-    /** YouTubeMusic anonymous visitorData (cacheable session state, not a credential). */
-    var ytVisitorData: String
-        get() = string("ytVisitorData")
-        set(v) = putString("ytVisitorData", v)
 
     /** Last PlayEventLog monthly-compaction run (epoch ms; 0 = never). */
     var lastCompactMs: Long
@@ -218,6 +197,19 @@ class DesktopApiSettings(
             props.setProperty("firstLoginMs", v.toString())
             persist()
         }
+
+    // --- 启动教程（2026-12-11 第 10 项；Android SettingsStore 同键）---
+    var onboardingShownVersion: Int
+        get() = rawInt("onboardingShownVersion", 0)
+        set(v) = putRawInt("onboardingShownVersion", v)
+
+    var lastLaunchedVersionCode: Int
+        get() = rawInt("lastLaunchedVersionCode", 0)
+        set(v) = putRawInt("lastLaunchedVersionCode", v)
+
+    /** 是否已有使用痕迹（教程新装/升级判定，Android 同口径）。 */
+    fun hasExistingData(): Boolean =
+        firstLoginMs > 0L || cookie.isNotBlank() || qqCookie.isNotBlank()
 
     // --- Artist follow times (Android SettingsStore artistFollowTimeMs /
     // artistFollowSeeded, same key shapes): NetEase has no follow-time

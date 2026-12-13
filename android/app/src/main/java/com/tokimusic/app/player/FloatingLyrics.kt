@@ -211,48 +211,10 @@ class FloatingLyricsController(
         appliedMaxWidthPx = null
     }
 
-    // 本轮（0133）第 2 条：包内字体（原生 Typeface，按资源 id 缓存）。
-    private val typefaceCache = mutableMapOf<Int, Typeface>()
+    // 2026-12-11 第 7 项：悬浮歌词用系统当前字体粗体。
+    private fun baseTypefaceFor(line: String): Typeface = Typeface.DEFAULT_BOLD
 
-    private fun bundledTypeface(resId: Int): Typeface = typefaceCache.getOrPut(resId) {
-        runCatching { ResourcesCompat.getFont(appContext, resId) }.getOrNull() ?: Typeface.DEFAULT_BOLD
-    }
-
-    /** Inter 的 wght 700 实例：包内 inter.ttf 是可变字体，
-     * ResourcesCompat 取到的是默认轴（400）——悬浮歌词全文粗体口径下
-     * 数字段不能独瘦，改走 Typeface.Builder + variation settings；
-     * 失败时回落 ResourcesCompat 的默认实例。 */
-    private val interBoldTypeface: Typeface by lazy {
-        runCatching {
-            appContext.resources.openRawResourceFd(R.font.inter).use { fd ->
-                Typeface.Builder(fd.fileDescriptor)
-                    .setFontVariationSettings("'wght' 700")
-                    .build()
-            }
-        }.getOrNull() ?: bundledTypeface(R.font.inter)
-    }
-
-    private fun baseTypefaceFor(line: String): Typeface = when (textFontKind(line)) {
-        TextFontKind.JP -> bundledTypeface(R.font.noto_sans_jp_bold)
-        TextFontKind.KR -> bundledTypeface(R.font.noto_sans_kr)
-        TextFontKind.CN -> bundledTypeface(R.font.pingfang_bold)
-        TextFontKind.DEFAULT -> interBoldTypeface
-    }
-
-    /** 数字/标点段叠 Inter（0132 第 11 条的原生版）：底字体已是
-     * Inter（DEFAULT 行）或无 Inter 段时原样返回纯文本。 */
-    private fun styledLine(line: String): CharSequence {
-        if (textFontKind(line) == TextFontKind.DEFAULT) return line
-        val runs = segmentTextRuns(line)
-        if (runs.none { it.inter }) return line
-        val spanned = SpannableString(line)
-        for (run in runs) {
-            if (run.inter) {
-                spanned.setSpan(TypefaceSpan(interBoldTypeface), run.start, run.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-        return spanned
-    }
+    private fun styledLine(line: String): CharSequence = line
 
     private fun createView(): TextView {
         val tv = TextView(appContext).apply {

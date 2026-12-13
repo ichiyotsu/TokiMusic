@@ -103,8 +103,6 @@ fun LyricsView(
     showTranslation: Boolean = true,
     // 第五轮第 26 项：罗马音显示（默认关；有 romalrc 的行才显示）。
     showRomaji: Boolean = false,
-    // 0.1.12：卡拉 OK 逐字高亮开关。关时当前行整行实色，不逐字扫过。
-    karaokeHighlight: Boolean = true,
     // 0124 第 17 项：歌词距离模糊开关。关时只关模糊，alpha 淡化/逐字
     // 扫光/平滑滚动不受影响（0128 第 7 条：关 = 歌词区无任何模糊）。
     distanceBlurEnabled: Boolean = true,
@@ -128,8 +126,6 @@ fun LyricsView(
     focusButtonBottom: Dp? = null,
     // 0.1.13 第 3 项（发热）：暂停时逐字轮询降频用。
     isPlaying: Boolean = true,
-    // 0.1.15 第 6 项：逐字时序偏移（毫秒），0 = 跟随原时间轴。
-    timingOffsetMs: Int = 0,
 ) {
     val textColor = coverColors?.onCoverText() ?: Color.White
     val dimColor = coverColors?.onCoverTextDim() ?: Color.White.copy(alpha = 0.7f)
@@ -145,7 +141,7 @@ fun LyricsView(
     LaunchedEffect(isPlaying) {
         while (true) {
             posState.longValue = positionProvider()
-            delay(if (isPlaying) 50 else 1000)
+            delay(if (isPlaying) 200 else 1000)
         }
     }
     // 第三轮第 8 项：切页入场窗口只在切入后约 700ms 内打开。
@@ -156,9 +152,8 @@ fun LyricsView(
         delay(700)
         entranceWindow = false
     }
-    // 0.1.15 第 6 项：偏移后的位置（行进度与当前行判定共用）。
-    val effPosState = remember(timingOffsetMs) { derivedStateOf { posState.longValue + timingOffsetMs } }
-    val active by remember(lines) { derivedStateOf { YrcParser.activeLineIndex(lines, effPosState.value) } }
+    // 整句定位（大改版第 5/8 项）：只判定当前行，不做逐字扫过。
+    val active by remember(lines) { derivedStateOf { YrcParser.activeLineIndex(lines, posState.longValue) } }
     val listState = rememberLazyListState()
     var viewportH by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -224,7 +219,8 @@ fun LyricsView(
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().onSizeChanged { viewportH = it.height },
+            modifier = Modifier.fillMaxSize().onSizeChanged { viewportH = it.height }
+                .fadingEdges(vertical = true, edge = 72.dp),
             contentPadding = PaddingValues(
                 top = if (viewportH > 0) with(density) { anchorPx.toDp() } else 120.dp,
                 bottom = if (viewportH > 0) with(density) { (viewportH * 0.6f).toInt().toDp() } else 240.dp,
@@ -237,10 +233,9 @@ fun LyricsView(
                 val distance = lyricLineDistance(i, active, lines.size)
                 val rawFade = rowFade[i] ?: (0f to 1f)
                 LyricLineRow(
-                    line, isActive, distance, effPosState, showTranslation, showRomaji, textColor, dimColor,
+                    line, isActive, distance, posState, showTranslation, showRomaji, textColor, dimColor,
                     // 0.1.21：原词行逐行按语言选字体。
                     fontFamily = fontFamilyForText(line.text, fontFamily) ?: fontFamily,
-                    karaokeHighlight = karaokeHighlight,
                     // 0.1.15 第 1 项：已播放过的行透明度 75%，未播放 0.85，当前行 1.0。
                     isPlayed = active >= 0 && i < active,
                     entranceWindow = entranceWindow,
@@ -259,21 +254,6 @@ fun LyricsView(
                     onSeek = onSeek,
                 )
             }
-        }
-        if (coverColors != null) {
-            // 上下淡出到封面渐变的上下端色；淡出层不处理触摸，不挡滚动。
-            // （Android 另有上下两段 Haze 玻璃磨砂带，桌面无背景采样，
-            // 省略——见文件头平台差异。）
-            Box(
-                Modifier.fillMaxWidth().height(64.dp).align(Alignment.TopCenter).background(
-                    Brush.verticalGradient(listOf(coverColors.top, Color.Transparent)),
-                ),
-            )
-            Box(
-                Modifier.fillMaxWidth().height(96.dp).align(Alignment.BottomCenter).background(
-                    Brush.verticalGradient(listOf(Color.Transparent, bottomFadeColor ?: coverColors.bottom)),
-                ),
-            )
         }
         // 第五轮第 7 项：手动翻看后暂停跟随，右下角出“回到当前行”按钮。
         // 第六轮第 17 项：48dp 圆形图标钮——当前行在可视区上方用上箭头、
@@ -368,26 +348,6 @@ fun visualLineProgresses(sungChars: Float, segments: List<VisualLineSegment>): L
         ((sungChars - seg.startChar) / len).coerceIn(0f, 1f)
     }
 
-/** 一段视觉行的进度（0.1.21 第 5 项，字数口径，纯函数）：段内每字进度的平均。无像素量测时的回退口径。 */
-fun segmentCharProgress(charProgresses: List<Float>, segment: VisualLineSegment): Float {
-    val len = (segment.endChar - segment.startChar).coerceAtLeast(1)
-    var sum = 0f
-    for (i in segment.startChar until segment.endChar) sum += charProgresses.getOrElse(i) { 0f }
-    return (sum / len).coerceIn(0f, 1f)
-}
-
-/** 一段视觉行的进度（0.1.21 第 5 项，像素口径，纯函数）：扫动边界 = Σ（每字进度 × 该字像素宽）/ 段总宽。 */
-fun segmentPixelProgress(charProgresses: List<Float>, charWidthsPx: List<Float>, segment: VisualLineSegment): Float {
-    var edge = 0f
-    var total = 0f
-    for (i in segment.startChar until segment.endChar) {
-        val w = charWidthsPx.getOrElse(i) { 0f }
-        edge += charProgresses.getOrElse(i) { 0f } * w
-        total += w
-    }
-    return if (total <= 0f) segmentCharProgress(charProgresses, segment) else (edge / total).coerceIn(0f, 1f)
-}
-
 /** 单行歌词（Android LyricLineRow）：只有当前行订阅位置状态（50ms tick 只重组这一行）。 */
 @Composable
 private fun LyricLineRow(
@@ -400,8 +360,6 @@ private fun LyricLineRow(
     textColor: Color,
     dimColor: Color,
     fontFamily: FontFamily = InterFamily,
-    // 0.1.12：卡拉 OK 逐字高亮开关（关时当前行整行实色）。
-    karaokeHighlight: Boolean = true,
     // 0.1.15 第 1 项：是否已播放过的行——非当前行时透明度 0.75（未播放 0.85）。
     isPlayed: Boolean = false,
     entranceWindow: Boolean = false,
@@ -464,72 +422,17 @@ private fun LyricLineRow(
     ) {
         Column(Modifier.fillMaxWidth()) {
             if (isActive) {
-                // 第五轮第 18 项：当前行双层逐字高亮——底层整行 45% 透明 +
-                // 顶层实色，顶层用横向渐变 Brush 做连续扫过的遮罩，边界随
-                // 词时间轴像素级流动。非当前行仍是单层 dim 色。
-                val activeStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    val widthPx = with(density) { maxWidth.toPx() }
-                    // 第六轮第 31 项：折行按视觉行分段扫过——用 TextMeasurer
-                    // 按 28sp 样式量出每段的字符范围，每段独立算进度、独立画
-                    // 双层；不折行时只有一段，与原来完全一致。
-                    val measurer = rememberTextMeasurer()
-                    // 0.1.15 第 6 项：逐字扫过宽度用每段实测的文本宽做渐变宽，
-                    // 扫过边界落在文本末端；同一量测顺带给出各段字符范围。
-                    // 0136 第 2 条：量测与渲染同口径——量测改量分段（withInterRuns）
-                    // 后的 AnnotatedString。
-                    val measured: Pair<List<Pair<VisualLineSegment, Float>>, TextLayoutResult?> = remember(line.text, widthPx, fontFamily) {
-                        if (widthPx <= 0f || line.text.isEmpty()) {
-                            listOf(VisualLineSegment(0, line.text.length) to widthPx) to null
-                        } else {
-                            val result = measurer.measure(
-                                text = AnnotatedString(line.text).withInterRuns(),
-                                style = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily),
-                                constraints = Constraints(maxWidth = widthPx.toInt()),
-                            )
-                            val mapped: List<Pair<VisualLineSegment, Float>> = (0 until result.lineCount).map { k ->
-                                VisualLineSegment(result.getLineStart(k), result.getLineEnd(k)) to (result.getLineRight(k) - result.getLineLeft(k))
-                            }.filter { it.first.endChar > it.first.startChar }
-                            (if (mapped.isEmpty()) listOf(VisualLineSegment(0, line.text.length) to widthPx) else mapped) to result
-                        }
-                    }
-                    val segmentsWithWidths = measured.first
-                    val segments = segmentsWithWidths.map { it.first }
-                    val segmentWidths = segmentsWithWidths.map { it.second }
-                    // 0.1.21 第 5 项：逐字进度——段进度 = Σ（字进度 × 字像素宽）
-                    // / 段宽（segmentPixelProgress）；无量测时退字数口径；LRC 行
-                    // charProgresses 为空，继续 lineProgress 行级回退。
-                    // 第六轮第 16 项：弹簧期间进度保持 0；0.1.12：话筒关时整行实色。
-                    val progresses: List<Float> = when {
-                        freezeProgress -> visualLineProgresses(0f, segments)
-                        !karaokeHighlight -> visualLineProgresses(line.text.length.toFloat(), segments)
-                        else -> {
-                            val charProgs = YrcParser.charProgresses(line, pos)
-                            val layout = measured.second
-                            when {
-                                charProgs.isEmpty() -> visualLineProgresses(YrcParser.lineProgress(line, pos) * line.text.length, segments)
-                                layout == null -> segments.map { seg -> segmentCharProgress(charProgs, seg) }
-                                else -> {
-                                    val charWidthsPx = (0 until line.text.length).map { ci ->
-                                        (layout.getHorizontalPosition(ci + 1, true) - layout.getHorizontalPosition(ci, true)).coerceAtLeast(0f)
-                                    }
-                                    segments.map { seg -> segmentPixelProgress(charProgs, charWidthsPx, seg) }
-                                }
-                            }
-                        }
-                    }
-                    // 第 27 项的文本实宽取最长视觉行的宽。
-                    val onSegmentLayout: (TextLayoutResult) -> Unit = { textWidthPx = maxOf(textWidthPx, it.size.width) }
-                    Column(Modifier.fillMaxWidth()) {
-                        segments.forEachIndexed { k, seg ->
-                            SungSegmentText(
-                                line.text.substring(seg.startChar, seg.endChar),
-                                progresses[k], segmentWidths[k], activeStyle, fontFamily, textColor,
-                                onTextLayout = onSegmentLayout,
-                            )
-                        }
-                    }
-                }
+                // 整句定位：当前行整行实色（逐字扫过已删除）。
+                TokiText(
+                    line.text,
+                    textAlign = TextAlign.Start,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily,
+                    color = textColor,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    onTextLayout = { textWidthPx = it.size.width },
+                )
             } else {
                 // 0.1.14 第 11 条：非当前行也按 28sp 排版（与当前行同高），
                 // 视觉缩小只靠外层 graphicsLayer 的 0.8 缩放。
@@ -589,44 +492,5 @@ private fun LyricLineRow(
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSeek(lyricSeekTargetMs(line)) },
             )
         }
-    }
-}
-
-/**
- * 一段视觉行的双层逐字高亮（第六轮第 31 项）：底层整段 45% 透明 + 顶层
- * 实色，顶层用横向渐变 Brush 做连续扫过的遮罩。翻译/罗马音行不走这里。
- */
-@Composable
-private fun SungSegmentText(
-    text: String,
-    progress: Float,
-    widthPx: Float,
-    style: TextStyle,
-    fontFamily: FontFamily,
-    textColor: Color,
-    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
-) {
-    val density = LocalDensity.current
-    // 0.1.15 第 6 项：渐变范围按文本实宽（调用方传入的 widthPx 已是该段
-    // 实测文本宽）——扫过边界落在文本末端；宽 ≤0 时（未量到）全透明。
-    val sungBrush = if (widthPx <= 0f) {
-        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-    } else {
-        val fadePx = with(density) { 2.dp.toPx() }
-        val w = (widthPx * progress).coerceIn(0f, widthPx)
-        val fadeStart = ((w - fadePx).coerceAtLeast(0f) / widthPx).coerceIn(0f, 1f)
-        val fadeEnd = (w / widthPx).coerceIn(0f, 1f)
-        Brush.horizontalGradient(
-            0f to textColor,
-            fadeStart to textColor,
-            fadeEnd to textColor.copy(alpha = 0f),
-            1f to textColor.copy(alpha = 0f),
-            startX = 0f,
-            endX = widthPx,
-        )
-    }
-    Box(Modifier.fillMaxWidth()) {
-        TokiText(text, textAlign = TextAlign.Start, style = style, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = textColor.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth(), onTextLayout = onTextLayout)
-        TokiText(text, textAlign = TextAlign.Start, style = style.copy(brush = sungBrush), fontWeight = FontWeight.Bold, fontFamily = fontFamily, modifier = Modifier.fillMaxWidth())
     }
 }

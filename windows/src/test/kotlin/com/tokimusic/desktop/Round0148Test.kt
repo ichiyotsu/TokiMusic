@@ -2,16 +2,11 @@ package com.tokimusic.desktop
 
 import com.tokimusic.desktop.data.api.QqQimei
 import com.tokimusic.desktop.data.api.QqSettings
-import com.tokimusic.desktop.data.api.YtAudioFormat
-import com.tokimusic.desktop.data.api.parseYtDurationMs
-import com.tokimusic.desktop.data.api.parseYtSearchResponse
-import com.tokimusic.desktop.data.api.selectYtAudioFormat
 import com.tokimusic.desktop.data.local.LocalLibraryStore
 import com.tokimusic.desktop.data.local.LocalScanner
 import com.tokimusic.desktop.data.local.LocalTrack
 import com.tokimusic.desktop.data.localSongId
 import com.tokimusic.desktop.data.qqSongId
-import com.tokimusic.desktop.data.ytSongId
 import com.tokimusic.desktop.player.MonthlySongAgg
 import com.tokimusic.desktop.player.PlayEvent
 import com.tokimusic.desktop.player.PlayEventLog
@@ -29,7 +24,7 @@ import java.util.Calendar
 
 /**
  * 0148 任务 3 的新纯函数/存储测试：多源合成 id、回顾聚合与瘦身、
- * 本地时长探测、YT 选流/解析、QIMEI 缓存新鲜度。网络行为不在此测
+ * 本地时长探测、QIMEI 缓存新鲜度。网络行为不在此测
  * （与 Android 侧同口径：协议纯函数可测，真实接口靠真机验证）。
  */
 class Round0148Test {
@@ -39,7 +34,7 @@ class Round0148Test {
     @Test
     fun syntheticIdsAreStableAndDisjoint() {
         assertEquals(qqSongId("004Z8Ihr0JIu5s"), qqSongId("004Z8Ihr0JIu5s"))
-        assertNotEquals(qqSongId("004Z8Ihr0JIu5s"), ytSongId("004Z8Ihr0JIu5s"))
+        assertNotEquals(qqSongId("004Z8Ihr0JIu5s"), localSongId("004Z8Ihr0JIu5s"))
         assertNotEquals(qqSongId("x"), localSongId("x"))
         // FNV-1a 的符号不保证（哈希铺满 Long 全域）：身份口径是
         // (source, id) 对——缓存/事件/导航都按源区分，与 Android
@@ -208,57 +203,6 @@ class Round0148Test {
         out.write(ByteArray(dataSize))
         f.writeBytes(out.toByteArray())
         assertEquals(45_000L, LocalScanner.probeDurationMs(f))
-    }
-
-    // ---- YouTubeMusic 纯函数 ----
-
-    @Test
-    fun ytSelectFormatPrefers251Then140ThenBitrate() {
-        val formats = listOf(
-            YtAudioFormat(140, "u140", 128_000, "audio/mp4"),
-            YtAudioFormat(251, "u251", 160_000, "audio/webm"),
-            YtAudioFormat(249, "u249", 50_000, "audio/webm"),
-        )
-        assertEquals("u251", selectYtAudioFormat(formats)?.url)
-        assertEquals("u140", selectYtAudioFormat(formats.filter { it.itag != 251 })?.url)
-        assertEquals("u249", selectYtAudioFormat(listOf(YtAudioFormat(249, "u249", 50_000, "audio/webm")))?.url)
-        // 无直链（signatureCipher）与非音频一律不选。
-        assertNull(selectYtAudioFormat(listOf(YtAudioFormat(251, "", 160_000, "audio/webm"))))
-        assertNull(selectYtAudioFormat(listOf(YtAudioFormat(137, "v", 1_000_000, "video/mp4"))))
-    }
-
-    @Test
-    fun ytDurationParsing() {
-        assertEquals(187_000L, parseYtDurationMs("3:07"))
-        assertEquals(3_723_000L, parseYtDurationMs("1:02:03"))
-        assertEquals(0L, parseYtDurationMs("abc"))
-        assertEquals(0L, parseYtDurationMs(""))
-    }
-
-    @Test
-    fun ytSearchParsingMapsRenderer() {
-        val json = """
-        {"contents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"contents":[
-          {"musicResponsiveListItemRenderer":{
-            "playlistItemData":{"videoId":"abc123XYZ"},
-            "flexColumns":[
-              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"歌名"}]}}},
-              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
-                {"text":"歌手"},{"text":" • "},{"text":"专辑"},{"text":" • "},{"text":"3:07"}]}}}
-            ],
-            "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/x/default.jpg?w60-h60"}]}}}
-          }}
-        ]}}]}}}
-        """.trimIndent()
-        val songs = parseYtSearchResponse(JSONObject(json))
-        assertEquals(1, songs.size)
-        val s = songs[0]
-        assertEquals("歌名", s.name)
-        assertEquals("歌手", s.artistText)
-        assertEquals("专辑", s.albumName)
-        assertEquals(187_000L, s.durationMs)
-        assertEquals("abc123XYZ", s.sourceId)
-        assertEquals(ytSongId("abc123XYZ"), s.id)
     }
 
     // ---- QIMEI 缓存新鲜度（0145 口径） ----

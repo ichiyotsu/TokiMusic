@@ -64,12 +64,12 @@ import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.theme.TokiSpace
 import com.tokimusic.desktop.ui.screens.AlbumDetailScreen
 import com.tokimusic.desktop.ui.screens.ArtistScreen
+import com.tokimusic.desktop.ui.screens.ExploreScreen
 import com.tokimusic.desktop.ui.screens.HomeScreen
 import com.tokimusic.desktop.ui.screens.LibraryScreen
 import com.tokimusic.desktop.ui.screens.MinePanelOverlay
 import com.tokimusic.desktop.ui.screens.PlayerScreen
 import com.tokimusic.desktop.ui.screens.PlaylistDetailRoute
-import com.tokimusic.desktop.ui.theme.FredokaFamily
 import com.tokimusic.desktop.ui.theme.TokiMusicTheme
 import com.tokimusic.desktop.ui.theme.tokiPageColor
 
@@ -212,7 +212,7 @@ private fun FrameWindowScope.AppShell(
         val page = state.page
         val isSecondLevel = page is Page.PlaylistDetail || page is Page.ArtistDetail ||
             page is Page.AlbumDetail || page == Page.LevelDetail ||
-            page == Page.Search || page == Page.ListeningStats || page == Page.NeteaseReport ||
+            page == Page.Search || page == Page.ListeningStats ||
             page is Page.QqArtistDetail
         // Android: an open Library section is also second level (nav
         // capsule hidden, back closes the section, avatar leaves the
@@ -223,26 +223,23 @@ private fun FrameWindowScope.AppShell(
         // Android (player replaces everything; settings is a full-screen
         // overlay with its own header; achievements live inside Mine as
         // a settings sub-page since 0141 node 4).
-        val chromeVisible = page == Page.Home || page == Page.Library || isSecondLevel
+        val chromeVisible = page == Page.Home || page == Page.Explore || page == Page.Library || isSecondLevel
         var topBarHeight by remember { mutableStateOf(0.dp) }
         var measuredChrome by remember { mutableStateOf(0.dp) }
         val density = LocalDensity.current
         // 0148: the shell header is two rows now (56 brand + 64 title);
         // the pre-measure default matches its composed height.
-        val topPadding = if (topBarHeight > 0.dp) topBarHeight else 120.dp
+        val topPadding = if (topBarHeight > 0.dp) topBarHeight else 72.dp
         val bottomPadding = measuredChrome + 16.dp
-        // Home's floating title follows its sections (Android round 3 item 20).
-        var homeSectionTitle by remember { mutableStateOf("Home") }
-        LaunchedEffect(page) { if (page != Page.Home) homeSectionTitle = "Home" }
-        // Library's floating title follows 最近添加/听歌排行 (Android
-        // LibraryScreen onSectionTitle); a section open overrides it with
-        // the section name (Android's section header title).
-        var libraryTitle by remember { mutableStateOf("Library") }
-        LaunchedEffect(page) { if (page != Page.Library) libraryTitle = "Library" }
         // Detail pages: the title chip fades in only once the in-page title
         // scrolls off (wired by the detail screens; reset on entry).
         var detailHeaderVisible by remember { mutableStateOf(false) }
-        LaunchedEffect(page) { detailHeaderVisible = false }
+        LaunchedEffect(page) {
+            detailHeaderVisible = false
+            if (page !is Page.PlaylistDetail && page !is Page.ArtistDetail && page !is Page.AlbumDetail) {
+                state.detailHeaderTheme = null
+            }
+        }
         // Detail pages report their loaded title up (Android onTitle); the
         // header shows it instead of guessing from the loaded lists.
         var detailTitle by remember { mutableStateOf("") }
@@ -285,14 +282,18 @@ private fun FrameWindowScope.AppShell(
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                     pad = pad,
-                    onSectionTitle = { homeSectionTitle = it },
+                )
+                Page.Explore -> ExploreScreen(
+                    state,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                    pad = pad,
                 )
                 Page.Library -> LibraryScreen(
                     state,
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                     pad = pad,
-                    onSectionTitle = { libraryTitle = it },
                 )
                 Page.LevelDetail -> com.tokimusic.desktop.ui.screens.LevelDetailScreen(
                     state,
@@ -334,11 +335,6 @@ private fun FrameWindowScope.AppShell(
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                 )
-                Page.NeteaseReport -> com.tokimusic.desktop.ui.screens.NeteaseReportScreen(
-                    state,
-                    topPadding = topPadding,
-                    bottomPadding = bottomPadding,
-                )
                 is Page.QqArtistDetail -> com.tokimusic.desktop.ui.screens.QqArtistScreen(
                     state, page.mid,
                     topPadding = topPadding,
@@ -363,21 +359,23 @@ private fun FrameWindowScope.AppShell(
 
             // ---- floating title header ----
             if (chromeVisible) {
-                val isTabPage = page == Page.Home || page == Page.Library
+                val isTabPage = page == Page.Home || page == Page.Explore || page == Page.Library
+                // 五页固定悬浮标题（大改版第 2 项）：主页 TokiMusic /
+                // 探索 / 媒体库 / 搜索 / 我的（我的在面板内）；分区与
+                // 详情显示各自标题。
                 val pageTitle = when (page) {
-                    Page.Home -> homeSectionTitle
-                    Page.Library -> state.librarySection?.title ?: libraryTitle
+                    Page.Home -> "TokiMusic"
+                    Page.Explore -> "探索"
+                    Page.Library -> state.librarySection?.title ?: "媒体库"
                     Page.LevelDetail -> "音乐等级"
                     Page.Search -> "搜索"
                     Page.ListeningStats -> "听歌统计"
-                    Page.NeteaseReport -> "听歌报告"
                     is Page.PlaylistDetail -> detailTitle
                     is Page.ArtistDetail -> detailTitle
                     is Page.AlbumDetail -> detailTitle
                     is Page.QqArtistDetail -> detailTitle
                     else -> ""
                 }
-                val pageNameTitle = isTabPage && (pageTitle == "Home" || pageTitle == "Library")
                 // The brand row's own trailing action (avatar / favourite
                 // star / follow); the bare window controls (0148) sit
                 // immediately to its right in the same row. The avatar
@@ -399,7 +397,8 @@ private fun FrameWindowScope.AppShell(
                             TokiGlassIconButton(
                                 icon = if (favAction.first) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                 label = if (favAction.first) "取消收藏" else "收藏",
-                                strong = true,
+                                themedVeilColor = state.detailHeaderTheme?.containerStrong,
+                                themedContentColor = state.detailHeaderTheme?.onContainer,
                                 onClick = favAction.second,
                             )
                         }
@@ -418,7 +417,6 @@ private fun FrameWindowScope.AppShell(
                                     val label = when (source) {
                                         com.tokimusic.desktop.data.MusicSource.NETEASE -> "网易云"
                                         com.tokimusic.desktop.data.MusicSource.QQ -> "QQ"
-                                        com.tokimusic.desktop.data.MusicSource.YOUTUBEMUSIC -> "YouTube"
                                         com.tokimusic.desktop.data.MusicSource.LOCAL -> "本地"
                                     }
                                     Box(
@@ -454,7 +452,8 @@ private fun FrameWindowScope.AppShell(
                             TokiGlassIconButton(
                                 icon = if (followAction.first) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
                                 label = if (followAction.first) "取消关注" else "关注",
-                                strong = true,
+                                themedVeilColor = state.detailHeaderTheme?.containerStrong,
+                                themedContentColor = state.detailHeaderTheme?.onContainer,
                                 onClick = followAction.second,
                             )
                         }
@@ -471,7 +470,8 @@ private fun FrameWindowScope.AppShell(
                                 state.page = when (page) {
                                     is Page.PlaylistDetail -> when (page.origin) {
                                         PlaylistOrigin.Home -> Page.Home
-                                        PlaylistOrigin.Library, PlaylistOrigin.LibraryRecent -> Page.Library
+                                        PlaylistOrigin.Library -> Page.Library
+                                        PlaylistOrigin.LibraryRecent -> Page.Explore
                                         PlaylistOrigin.Other -> Page.Home
                                     }
                                     // Artist/album details return to the
@@ -483,7 +483,6 @@ private fun FrameWindowScope.AppShell(
                                     Page.LevelDetail -> Page.Library
                                     Page.Search -> state.searchReturnPage
                                     Page.ListeningStats -> Page.Library
-                                    Page.NeteaseReport -> Page.Library
                                     else -> Page.Home
                                 }
                             }
@@ -495,9 +494,9 @@ private fun FrameWindowScope.AppShell(
                     titleAlpha = if (isSecondLevel && !detailHeaderVisible) 0f else 1f,
                     titleOffsetY = if (isSecondLevel && !detailHeaderVisible) -8f else 0f,
                     titleSolidColor = if (headerSecondLevel) tokiPageColor() else null,
-                    titleFontFamily = if (pageNameTitle) FredokaFamily else null,
-                    titleFontWeight = if (pageNameTitle) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                     titleBadge = if (page == Page.LevelDetail) "beta" else null,
+                    themedVeilColor = state.detailHeaderTheme?.containerStrong,
+                    themedContentColor = state.detailHeaderTheme?.title,
                     trailing = headerAction,
                     windowControls = {
                         WindowControlsBare(
@@ -514,7 +513,7 @@ private fun FrameWindowScope.AppShell(
                 BottomChrome(
                     state = state,
                     pad = pad,
-                    navVisible = !headerSecondLevel,
+                    navVisible = !headerSecondLevel || page == Page.Search,
                     coverColors = playerCoverColors,
                     onHeight = { measuredChrome = it },
                     onProTrigger = { showMiniPro = true },
@@ -587,6 +586,38 @@ private fun FrameWindowScope.AppShell(
                         ctx.playlistId?.let { state.removeSongFromPlaylist(ctx.song, it) }
                     },
                     docked = pad,
+                )
+            }
+
+            // 启动教程（第 10 项）：只弹一次，判定同 Android。
+            var onboardingKindState by remember {
+                mutableStateOf(
+                    com.tokimusic.desktop.ui.onboardingKind(
+                        hasExistingData = state.settings.hasExistingData(),
+                        shownVersion = state.settings.onboardingShownVersion,
+                        lastLaunchedVersion = state.settings.lastLaunchedVersionCode,
+                        currentVersion = com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION,
+                    ),
+                )
+            }
+            if (onboardingKindState != com.tokimusic.desktop.ui.OnboardingKind.None) {
+                com.tokimusic.desktop.ui.OnboardingOverlay(
+                    kind = onboardingKindState,
+                    neteaseEnabled = state.neteaseEnabled,
+                    qqEnabled = state.qqEnabled,
+                    lightMode = !state.darkTheme,
+                    onSourceChange = { netease, qq ->
+                        state.neteaseEnabled = netease
+                        state.qqEnabled = qq
+                    },
+                    onLightModeChange = { state.darkTheme = !it },
+                    onFinish = {
+                        state.settings.onboardingShownVersion =
+                            com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION
+                        state.settings.lastLaunchedVersionCode =
+                            com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION
+                        onboardingKindState = com.tokimusic.desktop.ui.OnboardingKind.None
+                    },
                 )
             }
 
@@ -671,8 +702,10 @@ private fun BottomChrome(
     val song = engine.current
     val showMiniPlayer = song != null
     val currentDest = when (state.page) {
+        Page.Home -> NavDest.Home
+        Page.Explore -> NavDest.Explore
         Page.Library -> NavDest.Library
-        else -> NavDest.Home
+        else -> null
     }
     val miniPlayer: @Composable () -> Unit = {
         if (song != null) {
@@ -688,6 +721,7 @@ private fun BottomChrome(
                 onNext = { state.nextTrack() },
                 onPrevious = { state.previousTrack() },
                 onProTrigger = onProTrigger,
+                theme = state.detailHeaderTheme,
             )
         }
     }
@@ -710,10 +744,12 @@ private fun BottomChrome(
                                 onSelect = { dest ->
                                     state.page = when (dest) {
                                         NavDest.Home -> Page.Home
+                                        NavDest.Explore -> Page.Explore
                                         NavDest.Library -> Page.Library
                                     }
                                 },
                                 onSearch = { state.openSearch() },
+                                searchSelected = state.page == Page.Search,
                             )
                         }
                     }
@@ -736,10 +772,12 @@ private fun BottomChrome(
                     onSelect = { dest ->
                         state.page = when (dest) {
                             NavDest.Home -> Page.Home
+                            NavDest.Explore -> Page.Explore
                             NavDest.Library -> Page.Library
                         }
                     },
                     onSearch = { state.openSearch() },
+                    searchSelected = state.page == Page.Search,
                 )
             }
         }

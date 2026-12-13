@@ -55,19 +55,12 @@ class SourceGateTest {
     }
 
     @Test
-    fun youtubeMusicGate() {
-        // 本轮（0124）第 19 项：YT 是第三在线源——三源全关才是本地模式；
-        // YT 单独关闭时其歌曲按「源已关闭」挡，开启时不挡。
-        assertTrue(isLocalMode(neteaseEnabled = false, qqEnabled = false, youtubeEnabled = false))
-        assertFalse(isLocalMode(neteaseEnabled = false, qqEnabled = false, youtubeEnabled = true))
+    fun removedYoutubeSourceAlwaysBlocked() {
+        // 第 18 项：YT 源删除——历史 YT 歌曲恒不可播（本地文件除外）。
         assertEquals(
             "源已关闭暂不可用",
-            songBlockedReason(song(MusicSource.YOUTUBEMUSIC), true, true, false, youtubeEnabled = false),
+            songBlockedReason(song(MusicSource.YOUTUBEMUSIC), true, true, false),
         )
-        assertEquals(
-            "本地模式暂不可用",
-            songBlockedReason(song(MusicSource.YOUTUBEMUSIC), false, false, false, youtubeEnabled = false),
-        )
-        assertNull(songBlockedReason(song(MusicSource.YOUTUBEMUSIC), false, false, false, youtubeEnabled = true))
+        assertNull(songBlockedReason(song(MusicSource.YOUTUBEMUSIC), true, true, true))
     }
 }

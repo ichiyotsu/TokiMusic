@@ -48,12 +48,12 @@ android {
     namespace = "com.tokimusic.app"
     compileSdk = 37 // Compose 1.12 / core-ktx 1.19 dependencies require compiling against API 37+
     defaultConfig {
-        applicationId = "com.tokimusic.app"
+        applicationId = "com.tokimusic.test" // Test 分支：与正式版并存安装
         // TokiUI Android target is Android 16+ (minSdk 36), same as TokiStudio.
         minSdk = 36
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.1.30-beta1"
+        versionCode = 61213
+        versionName = "61213"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或

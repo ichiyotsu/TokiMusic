@@ -59,9 +59,9 @@ private enum class SearchFilter(val label: String) {
  * 移植）：搜索框 + 类型筛选 chips + 结果列表。搜索机制走
  * [AppState.search]（400ms 防抖）——各源保持自己的机制：网易云
  * cloudsearch（歌词走 type=1006）、QQ CGI 搜索（0145 的 QIMEI 自愈
- * 在客户端内）、YouTubeMusic InnerTube 搜索（只有歌曲一路）。
+ * 在客户端内）。
  * 源选择器在顶栏右侧（壳的 trailing 槽，≥2 个在线源开启时出现，
- * 与 Android 同位）。QQ 没有歌词搜索、YT 没有歌单/歌手搜索——对应
+ * 与 Android 同位）。QQ 没有歌词搜索——对应
  * 筛选下如实提示不支持，不造假结果。
  */
 @Composable
@@ -185,9 +185,7 @@ fun SearchScreen(
                 }
             }
             SearchFilter.Playlists -> {
-                if (source == MusicSource.YOUTUBEMUSIC) {
-                    item { SearchUnsupportedHint("YouTubeMusic 没有歌单搜索。") }
-                } else if (state.searchPlaylists.isEmpty()) {
+                if (state.searchPlaylists.isEmpty()) {
                     item { SearchEmptyHint() }
                 } else {
                     item {
@@ -206,9 +204,7 @@ fun SearchScreen(
                 }
             }
             SearchFilter.Artists -> {
-                if (source == MusicSource.YOUTUBEMUSIC) {
-                    item { SearchUnsupportedHint("YouTubeMusic 没有歌手搜索。") }
-                } else if (state.searchArtists.isEmpty()) {
+                if (state.searchArtists.isEmpty()) {
                     item { SearchEmptyHint() }
                 } else {
                     items(state.searchArtists) { artist ->
@@ -241,7 +237,7 @@ fun SearchScreen(
                 if (source != MusicSource.NETEASE) {
                     item {
                         SearchUnsupportedHint(
-                            if (source == MusicSource.QQ) "QQ 音乐没有歌词搜索。" else "YouTubeMusic 没有歌词搜索。",
+                            "QQ 音乐没有歌词搜索。",
                         )
                     }
                 } else if (lyricResults.isEmpty()) {

@@ -58,8 +58,37 @@ data class HomeUiState(val loading: Boolean = true, val error: Boolean = false, 
     /** 0.1.20 第 6 项：回顾歌单——(monthKey, 该月 top 歌已解析列表)，月份倒序。 */
     val retrospectives: List<Pair<Int, List<Song>>> = emptyList(),
     /** 本轮（0134）第 5 条：网易云推荐全池（personalized 池按刷新计数整表旋转，不走 12 张窗口截断）——Pad 主页网格按宽度取数用；手机与详情主栏仍用 playlists 的 12 张窗口。 */
-    val playlistsFull: List<Playlist> = emptyList())
-data class MineUiState(val profile: UserProfile? = null, val likeCount: Int = 0, val playlistCount: Int = 0, val record: List<RecordItem> = emptyList(), val recent: List<Song> = emptyList(), val estimatedListeningMinutes: Long = 0, val level: Int? = null)
+    val playlistsFull: List<Playlist> = emptyList(),
+    /** 2026-12-11 大改版 Phase A：主页 Mix 推荐组合（本地生成，见 buildMixes）。 */
+    val mixes: List<MixPlaylist> = emptyList())
+data class MineUiState(val profile: UserProfile? = null, val likeCount: Int = 0, val playlistCount: Int = 0, val record: List<RecordItem> = emptyList(), val recent: List<Song> = emptyList())
+
+/** Mix 种类（2026-12-11 大改版 Phase A）：全部本地数据生成，不造服务端数据。 */
+enum class MixKind { Frequent, Recent, Liked }
+
+/** 一组 Mix：种类 + 曲目（点卡直接以此队列播放）。 */
+data class MixPlaylist(val kind: MixKind, val songs: List<Song>)
+
+/**
+ * Mix 组装（纯函数，JVM 单测覆盖）：常听（全时段播放次数 top）/
+ * 最近（最近播放去重）/ 喜欢（已加载的喜欢列表）三组，各自按
+ * (source, id) 去重、截 [limit] 首；不足 [minSongs] 首的组不生成
+ * （数据不够就诚实缺席，主页显示空态说明，不拿凑数歌单充数）。
+ */
+fun buildMixes(
+    frequent: List<Song>,
+    recent: List<Song>,
+    liked: List<Song>,
+    minSongs: Int = 5,
+    limit: Int = 30,
+): List<MixPlaylist> = listOf(
+    MixKind.Frequent to frequent,
+    MixKind.Recent to recent,
+    MixKind.Liked to liked,
+).mapNotNull { (kind, songs) ->
+    val distinct = songs.distinctBy { it.source to it.id }.take(limit)
+    if (distinct.size < minSongs) null else MixPlaylist(kind, distinct)
+}
 
 /** 单个来源的资料库统计（0.1.13 第 23 项）：等级 + 听歌分钟数；minutes 为 null 表示该源没有时长数据（QQ 暂无时长接口），显示 "—"。 */
 data class SourceStats(val level: Int, val minutes: Long?)
@@ -105,7 +134,7 @@ fun backfilledFollowIds(timesByArtist: Map<Long, Long>): Set<Long> {
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as TokiMusicApplication
-    val api = container.api; val qqClient = container.qqClient; val ytClient = container.ytClient; val store = container.store; val player = container.player
+    val api = container.api; val qqClient = container.qqClient; val store = container.store; val player = container.player
     val versionName: String = BuildConfig.VERSION_NAME // real version, never hardcoded in UI
     private val _home = MutableStateFlow(HomeUiState()); val home: StateFlow<HomeUiState> = _home
     private val _profile = MutableStateFlow<UserProfile?>(null); val profile: StateFlow<UserProfile?> = _profile
@@ -121,13 +150,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 同一个标志（StateFlow 供界面订阅；store 是持久层）。
     private val _neteaseEnabled = MutableStateFlow(store.neteaseEnabled); val neteaseEnabled: StateFlow<Boolean> = _neteaseEnabled
     private val _qqEnabled = MutableStateFlow(store.qqEnabled); val qqEnabled: StateFlow<Boolean> = _qqEnabled
-    // 本轮（0124）第 19 项：YouTubeMusic 源开关（默认开）。
-    private val _youtubeEnabled = MutableStateFlow(store.youtubeEnabled); val youtubeEnabled: StateFlow<Boolean> = _youtubeEnabled
     fun setSourceEnabled(source: MusicSource, enabled: Boolean) {
         when (source) {
             MusicSource.NETEASE -> { store.neteaseEnabled = enabled; _neteaseEnabled.value = enabled }
             MusicSource.QQ -> { store.qqEnabled = enabled; _qqEnabled.value = enabled }
-            MusicSource.YOUTUBEMUSIC -> { store.youtubeEnabled = enabled; _youtubeEnabled.value = enabled }
+            MusicSource.YOUTUBEMUSIC -> return // 第 18 项：YT 源已删除
             // LOCAL is not a toggle — the local player is always there when both network sources are off.
             MusicSource.LOCAL -> return
         }
@@ -303,7 +330,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val liked = org.json.JSONObject()
             .put("netease", org.json.JSONArray().apply { likedSongs.value.filter { it.source == MusicSource.NETEASE }.forEach { put(it.id.toString()) } })
             .put("qq", org.json.JSONArray().apply { (qqLibrary.value?.favSongs ?: emptyList()).forEach { put(it.sourceId) } })
-            .put("youtube", org.json.JSONArray().apply { likedSongs.value.filter { it.source == MusicSource.YOUTUBEMUSIC }.forEach { put(it.sourceId) } })
         sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_LIKED] =
             com.tokimusic.app.data.sync.SyncSection(System.currentTimeMillis(), liked)
         return com.tokimusic.app.data.sync.SyncBundle(sections = sections)
@@ -315,7 +341,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             store.applySyncSettings(it.data)
             _neteaseEnabled.value = store.neteaseEnabled
             _qqEnabled.value = store.qqEnabled
-            _youtubeEnabled.value = store.youtubeEnabled
         }
         bundle.sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_LEVEL]?.let {
             player.levelStore.importStateJson(it.data)
@@ -472,18 +497,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 关源/本地模式下这首歌被挡住的原因文案；可播时返回 null（列表置灰 + 不可点播用）。 */
     fun songBlockedLabel(song: Song): String? = songBlockedReason(
         song, _neteaseEnabled.value, _qqEnabled.value, isSongLocallyAvailable(song),
-        youtubeEnabled = _youtubeEnabled.value,
     )
 
     /** 某源是否被关闭（LOCAL 不是可关的源，恒 false）。 */
     fun isSourceDisabled(source: MusicSource): Boolean = when (source) {
         MusicSource.NETEASE -> !_neteaseEnabled.value
         MusicSource.QQ -> !_qqEnabled.value
-        MusicSource.YOUTUBEMUSIC -> !_youtubeEnabled.value
+        MusicSource.YOUTUBEMUSIC -> true // 第 18 项：源已删除，历史歌曲不可播
         MusicSource.LOCAL -> false
     }
 
-    private fun isLocalModeNow(): Boolean = isLocalMode(_neteaseEnabled.value, _qqEnabled.value, _youtubeEnabled.value)
+    private fun isLocalModeNow(): Boolean = isLocalMode(_neteaseEnabled.value, _qqEnabled.value)
 
     /** 在线封面覆盖表（本轮）：uri → 源端封面 URL。本地歌单详情在线
      * 回落补到的封面记在这里，资料库本地页/Device 列表共用（见
@@ -769,21 +793,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .filter { (MusicSource.NETEASE to it) !in byKey }
                 .distinct()
             // 本地模式零联网：缓存缺失的歌直接跳过，不走 songDetail 兜底。
+            // 2026-12-11 第 5 项：兜底分批拉全（原 take(200) 在多月
+            // 回顾时后面的月份整月解析不到、被 filter 掉整张卡）。
             val fetched = if (missingNetease.isNotEmpty() && !isLocalModeNow()) {
-                runCatching { api.songDetail(missingNetease.take(200)) }.getOrDefault(emptyList())
+                missingNetease.chunked(200).flatMap { batch ->
+                    runCatching { api.songDetail(batch) }.getOrDefault(emptyList())
+                }
             } else {
                 emptyList()
             }
             val fetchedById = fetched.associateBy { it.id }
+            // 2026-12-11 第 5 项：本地歌经本地库登记表解析（与
+            // resolveLocalRecent 同口径）——此前只查 SongCache，缓存
+            // 被 LRU 挤掉的本地歌整首丢失，纯本地月份会整卡消失。
+            val localById = _localTracks.value.associateBy {
+                com.tokimusic.app.data.model.localSongId(it.uri)
+            }
             val resolved = monthly.map { (monthKey, counts) ->
                 monthKey to counts.mapNotNull { count ->
                     val source = runCatching { MusicSource.valueOf(count.source) }.getOrNull()
                         ?: return@mapNotNull null
-                    byKey[source to count.songId] ?: fetchedById[count.songId]
+                    byKey[source to count.songId]
+                        ?: fetchedById[count.songId]
+                        ?: if (source == MusicSource.LOCAL) {
+                            localById[count.songId]?.let { localLibraryStore.toSong(it) }
+                        } else {
+                            null
+                        }
                 }
             }.filter { it.second.isNotEmpty() }
             _home.value = _home.value.copy(
                 retrospectives = resolved,
+            )
+        }
+    }
+
+    private var mixJob: Job? = null
+
+    /**
+     * Mix 刷新（2026-12-11 大改版 Phase A）：常听走 frequentSongs
+     * 全时段（PlayEventLog + 月度聚合，解析口径与回顾一致）、最近
+     * 走 resolveLocalRecent、喜欢走已加载的 likedSongs（顺带触发
+     * loadLikedSongs，加载完成后 init 里的订阅会再刷一次补上喜欢
+     * 组）。与回顾同生命周期：启动无条件刷 + 新播放事件后重算。
+     */
+    fun refreshMixes() {
+        mixJob?.cancel()
+        mixJob = viewModelScope.launch {
+            loadLikedSongs()
+            val frequent = runCatching {
+                frequentSongs(0L, System.currentTimeMillis(), 30).map { it.first }
+            }.getOrDefault(emptyList())
+            val recent = runCatching { resolveLocalRecent(30) }.getOrDefault(emptyList())
+            _home.value = _home.value.copy(
+                mixes = buildMixes(frequent, recent, _likedSongs.value),
             )
         }
     }
@@ -910,10 +973,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (track.originId.isBlank() || isSourceDisabled(MusicSource.QQ)) empty
                 else runCatching { qqClient.lyric(track.originId) }.getOrDefault(empty)
             }
-            "YOUTUBEMUSIC" -> {
-                if (track.originId.isBlank() || isSourceDisabled(MusicSource.YOUTUBEMUSIC)) empty
-                else runCatching { ytClient.lyric(track.originId) }.getOrDefault(empty)
-            }
+            "YOUTUBEMUSIC" -> empty // 源已删除
             else -> empty
         }
     }
@@ -1290,6 +1350,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (ran) store.playLogLastCompactMs = now
         }
+        // 2026-12-11 第 5 项：回顾是纯本地数据，启动无条件刷新一次——
+        // 此前只在 refreshSession 末尾调，本地模式（两源全关）启动
+        // 永远不刷新，回顾区要等播完一首歌触发 changeCount 才出现。
+        refreshRetrospectives()
+        refreshMixes()
+        // 喜欢列表加载完成（首数变化）→ 补刷 Mix 的喜欢组。
+        viewModelScope.launch {
+            var lastLikedSize = -1
+            _likedSongs.collect { songs ->
+                if (songs.size != lastLikedSize) {
+                    lastLikedSize = songs.size
+                    if (songs.isNotEmpty()) refreshMixes()
+                }
+            }
+        }
         // 本轮（0127）第 18 条：新播放事件落库 → 重算回顾。
         // 此前 refreshRetrospectives 只在启动登录校验后跑一次，会话内
         // 新播的歌永远进不了派生（且月份曾写死 2026 年 10 月，
@@ -1300,6 +1375,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (count == 0L) return@collectLatest
                 delay(800)
                 refreshRetrospectives()
+                refreshMixes()
             }
         }
         // 0.1.17 第 12 / 13 项：实时歌词推送 + 听歌上报累计（同一 500ms 循环）。
@@ -1400,6 +1476,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val ok = loadHome(refresh = true)
         loadToplist(force = true)
+        // 2026-12-11 第 5 项：下拉刷新同样重算回顾（纯本地，廉价）。
+        refreshRetrospectives()
         if (!ok && hadContent) _userMessage.value = AppStrings.getOrFallback(R.string.msg_refresh_failed, "刷新失败，请重试")
     }
 
@@ -1470,23 +1548,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val plsD = async { api.userPlaylists(p.uid) }
                         val likesD = async { api.likeList(p.uid) }
                         val recordD = async { api.userRecord(p.uid, weekly = false) }
-                        val levelD = async { runCatching { api.userLevel() }.getOrNull() }
                         // 本轮（0124）第 22 项：资料库「歌曲」的最近播放同样改读本机记录（与主页共用 resolveLocalRecent）。
                         val recentD = async { resolveLocalRecent() }
                         val detail = detailD.await()
                         val pls = plsD.await()
                         val likes = likesD.await()
                         val record = recordD.await()
-                        val level = levelD.await()
                         val recent = recentD.await()
                         _profile.value = detail
                         _myPlaylists.value = pls
                         // 0.1.17 第 3 项：播种服务端已订阅歌单 id。
                         refreshSubscribedPlaylistIds()
                         _likedIds.value = likes.toSet()
-                        // Listening time is estimated: sum(duration * playCount) from /user/record — labelled as such in UI.
-                        val minutes = record.sumOf { it.song.durationMs * it.playCount } / 60_000
-                        _mine.value = MineUiState(detail, likes.size, pls.size, record, recent, minutes, level)
+                        _mine.value = MineUiState(detail, likes.size, pls.size, record, recent)
                     }
                 }
             }
@@ -1561,7 +1635,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 isPullRefreshing = false,
                 error = failed,
                 loggedIn = profile != null,
-                localMode = !neEnabled && !qqEnabledNow && !_youtubeEnabled.value,
+                localMode = !neEnabled && !qqEnabledNow,
                 // 本轮（0127）第 19 条：网易云取池的第 recommendRotation
                 // 个 12 张窗口；QQ 整表左旋（步长 6），每次刷新起点不同。
                 playlists = com.tokimusic.app.ui.home.rotateRecommendWindow(pls ?: emptyList(), recommendRotation, 12),
@@ -1656,6 +1730,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _downloadProgress = MutableStateFlow<Map<String, PlaylistDownloadProgress>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, PlaylistDownloadProgress>> = _downloadProgress
 
+    // 2026-12-13 第 6 项：最近一次下载的终局结果（成功/失败数），
+    // 下载结束后保留供详情页状态查看；新一轮下载开始时清除。
+    private val _downloadResults = MutableStateFlow<Map<String, PlaylistDownloadProgress>>(emptyMap())
+    val downloadResults: StateFlow<Map<String, PlaylistDownloadProgress>> = _downloadResults
+
     private val downloadHttp = okhttp3.OkHttpClient()
 
     fun downloadProgressKey(playlist: Playlist): String = "${playlist.source.name}:${playlist.id}"
@@ -1692,7 +1771,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         MusicSource.NETEASE -> runCatching { api.songUrl(song.id) }.getOrNull()
             ?.takeIf { !it.isTrial }?.url?.takeIf { it.isNotBlank() }
         MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid) }.getOrNull() as? QqSongUrlResult.Url)?.url
-        MusicSource.YOUTUBEMUSIC -> (runCatching { ytClient.songUrl(song.sourceId) }.getOrNull() as? com.tokimusic.app.data.api.YtSongUrlResult.Url)?.url
+        MusicSource.YOUTUBEMUSIC -> null
         MusicSource.LOCAL -> null
     }
 
@@ -1705,7 +1784,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun downloadPlaylist(playlist: Playlist, tracks: List<Song>) {
         val source = playlist.source
-        if (source != MusicSource.NETEASE && source != MusicSource.QQ && source != MusicSource.YOUTUBEMUSIC) return
+        if (source != MusicSource.NETEASE && source != MusicSource.QQ) return
         if (tracks.isEmpty()) {
             _userMessage.value = AppStrings.getOrFallback(R.string.msg_download_empty, "歌单暂无可下载曲目")
             return
@@ -1724,6 +1803,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val key = downloadProgressKey(playlist)
         if (key in _downloadProgress.value) return
+        _downloadResults.value = _downloadResults.value - key
         _downloadProgress.value = _downloadProgress.value + (key to PlaylistDownloadProgress(0, tracks.size, 0))
         viewModelScope.launch {
             var done = 0
@@ -1772,6 +1852,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> AppStrings.getOrFallback(R.string.msg_download_partial, "下载完成：成功 %1\$d 首，失败 %2\$d 首", done, failed)
                 }
             } finally {
+                _downloadResults.value = _downloadResults.value +
+                    (key to PlaylistDownloadProgress(done, tracks.size, failed))
                 _downloadProgress.value = _downloadProgress.value - key
             }
         }
@@ -1825,7 +1907,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 MusicSource.NETEASE -> runCatching { api.lyric(song.id) }.getOrNull()?.let { it.lrc ?: it.yrc }
                 MusicSource.QQ -> runCatching { qqClient.lyric(song.sourceId) }.getOrNull()
                     ?.let { p -> p.lrc ?: p.qrc?.let { q -> com.tokimusic.app.data.lyric.QrcParser.toLrcText(q) } }
-                MusicSource.YOUTUBEMUSIC -> runCatching { ytClient.lyric(song.sourceId) }.getOrNull()?.lrc
+                MusicSource.YOUTUBEMUSIC -> null
                 else -> null
             }
             if (!lyricText.isNullOrBlank()) {
@@ -1878,7 +1960,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 旧源。显式入参后，分区源是组合输入的一部分，切源必然重组。
      */
     fun effectiveLibrarySource(current: MusicSource): MusicSource {
-        val enabled = listOf(MusicSource.NETEASE, MusicSource.QQ, MusicSource.YOUTUBEMUSIC)
+        val enabled = listOf(MusicSource.NETEASE, MusicSource.QQ)
             .filter { !isSourceDisabled(it) }
         return if (current in enabled) current else enabled.firstOrNull() ?: MusicSource.NETEASE
     }
@@ -1897,7 +1979,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val enabledSources = listOfNotNull(
             if (_neteaseEnabled.value) MusicSource.NETEASE else null,
             if (_qqEnabled.value) MusicSource.QQ else null,
-            if (_youtubeEnabled.value) MusicSource.YOUTUBEMUSIC else null,
         )
         val src = if (enabledSources.isEmpty()) source
             else source.takeIf { it in enabledSources } ?: enabledSources.first()
@@ -1925,7 +2006,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val enabledSources = listOfNotNull(
             if (_neteaseEnabled.value) MusicSource.NETEASE else null,
             if (_qqEnabled.value) MusicSource.QQ else null,
-            if (_youtubeEnabled.value) MusicSource.YOUTUBEMUSIC else null,
         )
         val src = when {
             enabledSources.size == 1 -> enabledSources.single()
@@ -1962,10 +2042,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _home.value = _home.value.copy(searchResults = songs, searchArtists = artists, searchQqArtists = emptyList(), searchPlaylists = playlists, searchLyricResults = lyricSongs, searching = false)
                 }
                 MusicSource.YOUTUBEMUSIC -> {
-                    // 本轮（0124）第 19 项：YT 只有歌曲搜索（无歌手/歌单/
-                    // 歌词搜索接口形态），其余分区清空（同 S1 口径）。
-                    val songs = runCatching { ytClient.searchSongs(keywords) }.getOrDefault(emptyList())
-                    _home.value = _home.value.copy(searchResults = songs, searchArtists = emptyList(), searchQqArtists = emptyList(), searchPlaylists = emptyList(), searchLyricResults = emptyList(), searching = false)
+                    _home.value = _home.value.copy(searchResults = emptyList(), searchArtists = emptyList(), searchQqArtists = emptyList(), searchPlaylists = emptyList(), searchLyricResults = emptyList(), searching = false)
                 }
                 // LOCAL: the search box is disabled in local mode (§2.6.3) —
                 // the VM keeps no local-search branch; local songs are browsed from Home.
@@ -2048,16 +2125,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (song.source == MusicSource.YOUTUBEMUSIC) {
-            // 本轮（0124）第 19 项：YT 取址（VISIONOS 直链，无登录）；
-            // 失败按不可用上报原文状态，绝不伪造。
-            return when (val r = runCatching { ytClient.songUrl(song.sourceId) }.getOrElse {
-                com.tokimusic.app.data.api.YtSongUrlResult.Unavailable(it.message ?: AppStrings.getOrFallback(R.string.err_yt_network, "网络错误"))
-            }) {
-                is com.tokimusic.app.data.api.YtSongUrlResult.Url -> r.url
-                is com.tokimusic.app.data.api.YtSongUrlResult.Unavailable -> {
-                    _userMessage.value = AppStrings.getOrFallback(R.string.msg_yt_no_play_url, "YouTubeMusic 暂无播放地址（%1\$s）", r.reason); null
-                }
-            }
+            _userMessage.value = AppStrings.getOrFallback(R.string.msg_source_removed, "该来源已移除，无法播放")
+            return null
         }
         val result = try {
             api.songUrl(song.id)
@@ -2116,7 +2185,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 null
             }
-            MusicSource.YOUTUBEMUSIC -> (runCatching { ytClient.songUrl(song.sourceId) }.getOrNull() as? com.tokimusic.app.data.api.YtSongUrlResult.Url)?.url
+            MusicSource.YOUTUBEMUSIC -> null
             MusicSource.LOCAL -> song.sourceId.takeIf { it.isNotBlank() }
         }
     }
@@ -2169,16 +2238,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val parsedLyrics = runCatching {
             when (song.source) {
-                MusicSource.YOUTUBEMUSIC -> {
-                    // 跨源借歌词（网易云优先、QQ 次选，身份匹配 + 行
-                    // 锚定适配 + 缓存，见 borrowedLyricLines）；借到
-                    // 就走对方的逐字 + 翻译，没借到保持原来的纯文本
-                    // 降级（0128 第 5 条；0129 换门 + QQ 升逐字）。
-                    borrowedLyricLines(song) ?: run {
-                        val p = ytClient.lyric(song.sourceId)
-                        YrcParser.parsePlainText(p.lrc, song.durationMs)
-                    }
-                }
+                MusicSource.YOUTUBEMUSIC -> borrowedLyricLines(song) ?: emptyList()
                 // QQ 歌词自 0129 起是 QRC 逐字（payload.qrc），
                 // parseLyricPayload 按内容分流 QrcParser/YrcParser。
                 MusicSource.QQ -> parseLyricPayload(qqClient.lyric(song.sourceId))
@@ -2475,10 +2535,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (ids.isEmpty()) { _likedSongs.value = emptyList(); likedSongsLoaded = true; return@launch }
             // 大排查 B6：同 loadQqLibrary——分块里任何一块失败都不记
             // loaded（已拿到手的块照常显示），下次进本区再试。
-            var ok = true
-            _likedSongs.value = ids.chunked(100).flatMap { chunk ->
-                runCatching { api.songDetail(chunk) }.getOrNull() ?: run { ok = false; emptyList() }
+            // 2026-12-13 第 11 项：分块并行拉取（原串行 flatMap，
+            // 喜欢数百首时进分区要等数轮往返）；任一块失败仍不记
+            // loaded，已拿到手的块照常显示。
+            val chunks = coroutineScope {
+                ids.chunked(100).map { chunk ->
+                    async { runCatching { api.songDetail(chunk) }.getOrNull() }
+                }.map { it.await() }
             }
+            val ok = chunks.all { it != null }
+            _likedSongs.value = chunks.flatMap { it ?: emptyList() }
             if (ok) likedSongsLoaded = true
         }
     }
@@ -2593,7 +2659,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
  */
 /** 本地模式判定（纯函数，单测覆盖）：两源全关 = 本地模式。 */
 internal fun isLocalMode(neteaseEnabled: Boolean, qqEnabled: Boolean, youtubeEnabled: Boolean = false): Boolean =
-    !neteaseEnabled && !qqEnabled && !youtubeEnabled
+    !neteaseEnabled && !qqEnabled
 
 /**
  * 关源播放门控（纯函数，单测覆盖）：歌的源被关闭（含两源全关的本地

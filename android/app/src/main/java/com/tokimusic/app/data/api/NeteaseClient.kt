@@ -467,7 +467,7 @@ class NeteaseClient(
         // 本轮（0128）第 12 条：profile.listenSongs = 累计听歌首数
         // （网易云官方口径的计数，非时长）——报告页用它与听歌排行
         // 返回条数对照，标注估算总时长的覆盖缺口。
-        return UserProfile(uid, p.optString("nickname"), p.optString("avatarUrl"), o.optInt("level"), p.optInt("follows"), p.optInt("followeds"), p.optString("signature"), o.optInt("createDays", -1), p.optInt("listenSongs", -1))
+        return UserProfile(uid, p.optString("nickname"), p.optString("avatarUrl"), p.optInt("follows"), p.optInt("followeds"), p.optString("signature"))
     }
 
     override suspend fun likeList(uid: Long): List<Long> =
@@ -507,12 +507,6 @@ class NeteaseClient(
 
     // 第 7 项：音乐等级。上游 4.32.0 user_level：POST /api/user/level
     //（weapi，空 body），返回 {"code":200,"data":{"level":N,...}}。
-    override suspend fun userLevel(): Int {
-        val body = post("/api/user/level", obj(), Crypto.WEAPI).body
-        val inData = body.optJSONObject("data")?.optInt("level", -1) ?: -1
-        return if (inData >= 0) inData else body.optInt("level")
-    }
-
     override suspend fun userRecord(uid: Long, weekly: Boolean): List<RecordItem> {
         val o = post("/api/v1/play/record", obj("uid" to uid, "type" to if (weekly) 1 else 0), Crypto.WEAPI).body
         val a = o.arr(if (weekly) "weekData" else "allData")

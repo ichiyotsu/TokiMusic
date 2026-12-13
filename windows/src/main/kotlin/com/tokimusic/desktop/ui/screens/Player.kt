@@ -20,6 +20,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -112,8 +115,9 @@ import com.tokimusic.desktop.ui.components.pressScale
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.theme.CoverColors
-import com.tokimusic.desktop.ui.theme.TokiPlayKey
-import com.tokimusic.desktop.ui.theme.TokiPlayKeyIcon
+import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
+import com.tokimusic.desktop.ui.theme.detailCoverTheme
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -181,9 +185,11 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
     val playLabel = if (engine.playing) "暂停" else "播放"
     val liked = song.id in state.likedSongIds
     // 背景是封面取色的暖渐变；文字与按钮底色全部跟随封面取色（第 12 项）。
-    val onCover = coverColors.onCoverText()
-    val onCoverDim = coverColors.onCoverTextDim()
-    val buttonBg = coverColors.onCoverButtonBg()
+    // 主题色加强（大改版第 5 项）：播放页全走封面莫奈主题。
+    val playerTheme = detailCoverTheme(coverColors.top, coverColors.bottom, lightMode = !LocalDarkTheme.current)
+    val onCover = playerTheme.title
+    val onCoverDim = playerTheme.titleDim
+    val buttonBg = playerTheme.containerStrong.copy(alpha = 0.78f)
     // 第五轮第 20(a) 项：封面圆角随视图切换插值（大封面 20dp ↔ 迷你 12dp）。
     val coverCorner by animateDpAsState(
         targetValue = if (playerView == PlayerView.Lyrics) 12.dp else 20.dp,
@@ -232,9 +238,7 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                 modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                 showTranslation = state.showTranslation,
                 showRomaji = state.showRomaji,
-                karaokeHighlight = state.karaokeHighlight,
                 distanceBlurEnabled = state.lyricDistanceBlur,
-                timingOffsetMs = state.lyricTimingOffsetMs,
                 isPlaying = engine.playing,
                 coverColors = coverColors,
                 // 第五轮第 17 项：沉浸式下歌词区撑满，“回到当前行”
@@ -313,6 +317,7 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                                     onCover = onCover,
                                     onCoverDim = onCoverDim,
                                     buttonBg = buttonBg,
+                                    theme = playerTheme,
                                     playerView = playerView,
                                     onPlayerViewChange = { playerView = it },
                                     openPlayerArtist = openPlayerArtist,
@@ -420,6 +425,7 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                             onCover = onCover,
                             onCoverDim = onCoverDim,
                             buttonBg = buttonBg,
+                            theme = playerTheme,
                             playerView = playerView,
                             onPlayerViewChange = { playerView = it },
                             openPlayerArtist = openPlayerArtist,
@@ -482,6 +488,7 @@ private fun PlayerControlCluster(
     onCover: Color,
     onCoverDim: Color,
     buttonBg: Color,
+    theme: com.tokimusic.desktop.ui.theme.DetailCoverTheme,
     playerView: PlayerView,
     onPlayerViewChange: (PlayerView) -> Unit,
     openPlayerArtist: (Long) -> Unit,
@@ -493,7 +500,7 @@ private fun PlayerControlCluster(
     val shield = remember { MutableInteractionSource() }
     // 第 13 项：播放键圆角随播放态做动画——播放时全圆角胶囊（42dp），暂停时 28dp。
     val playCorner by animateDpAsState(
-        targetValue = if (engine.playing) 42.dp else 28.dp,
+        targetValue = if (engine.playing) 60.dp else 26.dp,
         animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f),
         label = "playKeyCorner",
     )
@@ -578,15 +585,15 @@ private fun PlayerControlCluster(
                 state = sliderState,
                 modifier = Modifier.fillMaxWidth(),
                 colors = SliderDefaults.colors(
-                    thumbColor = onCover,
-                    activeTrackColor = onCover,
-                    inactiveTrackColor = onCover.copy(alpha = 0.3f),
+                    thumbColor = theme.accent,
+                    activeTrackColor = theme.accent,
+                    inactiveTrackColor = theme.accent.copy(alpha = 0.32f),
                 ),
                 interactionSource = sliderInteraction,
                 thumb = {
                     Box(
                         Modifier.size(width = 4.dp, height = 28.dp)
-                            .background(onCover, RoundedCornerShape(2.dp)),
+                            .background(theme.accent, RoundedCornerShape(2.dp)),
                     )
                 },
             )
@@ -598,71 +605,179 @@ private fun PlayerControlCluster(
                 TokiText(formatClock(song.durationMs), style = MaterialTheme.typography.labelLarge, color = onCoverDim)
             }
         }
+        // 主三键悬浮色块（大改版第 5 项）：行高 80、三等分、间距 6；
+        // 按下块权重 1→1.1、其余 0.65；跳曲药丸形 containerStrong
+        // α0.78，播放键 accent α0.92、圆角播放 60 / 暂停 26 动画。
+        var pressedKey by remember { mutableStateOf(-1) }
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
+            Modifier.fillMaxWidth().height(80.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TokiLongPressLabel("上一首") {
-                CircleArtButton(Icons.Rounded.SkipPrevious, onCover, size = 72.dp, iconSize = 36.dp, bgColor = buttonBg) { state.previousTrack() }
+            val weights = (0..2).map { i ->
+                val target = when {
+                    pressedKey < 0 -> 1f
+                    pressedKey == i -> 1.1f
+                    else -> 0.65f
+                }
+                val w by androidx.compose.animation.core.animateFloatAsState(
+                    target, spring(dampingRatio = 0.8f, stiffness = 420f), label = "playerKeyWeight$i",
+                )
+                w
             }
-            Spacer(Modifier.width(28.dp))
-            TokiLongPressLabel(playLabel) {
-                val interaction = remember { MutableInteractionSource() }
-                Box(
-                    Modifier.size(width = 128.dp, height = 84.dp)
-                        .clip(RoundedCornerShape(playCorner))
-                        .background(TokiPlayKey)
-                        .clickable(interactionSource = interaction, indication = ripple()) { engine.toggle() }
-                        .pressRebound(interaction),
-                    contentAlignment = Alignment.Center,
+            PlayerMainKey(
+                icon = Icons.Rounded.SkipPrevious, label = "上一首",
+                bg = theme.containerStrong.copy(alpha = 0.78f), tint = theme.onContainer,
+                corner = 40.dp, modifier = Modifier.weight(weights[0]),
+                onPressChange = { pressedKey = if (it) 0 else -1 },
+            ) { state.previousTrack() }
+            PlayerMainKey(
+                icon = if (engine.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                label = playLabel,
+                bg = theme.accent.copy(alpha = 0.92f), tint = theme.accentOn,
+                corner = playCorner, modifier = Modifier.weight(weights[1]),
+                iconSize = 40.dp,
+                onPressChange = { pressedKey = if (it) 1 else -1 },
+            ) { engine.toggle() }
+            PlayerMainKey(
+                icon = Icons.Rounded.SkipNext, label = "下一首",
+                bg = theme.containerStrong.copy(alpha = 0.78f), tint = theme.onContainer,
+                corner = 40.dp, modifier = Modifier.weight(weights[2]),
+                onPressChange = { pressedKey = if (it) 2 else -1 },
+            ) { state.nextTrack() }
+        }
+        // 底部三键（大改版第 5 项）：宽度缩窄至 74% 居中，玻璃胶囊
+        // 容器内三格（歌词/一起听/队列），每格自带选中框，选中圆角
+        // 16→28dp 动画、2dp accent 框，未选 1dp 淡框。
+        var showListenTogetherNotice by remember { mutableStateOf(false) }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth(0.74f)) {
+                TokiGlassBackdrop(
+                    shape = RoundedCornerShape(percent = 50),
+                    modifier = Modifier.matchParentSize(),
+                    overrideColor = theme.containerStrong,
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // 0.1.18 第 6 项：播放/暂停 icon 切换补淡入淡出 + 缩放。
-                    AnimatedContent(
-                        targetState = engine.playing,
-                        transitionSpec = {
-                            (fadeIn(tween(200)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 400f), initialScale = 0.8f)) togetherWith
-                                (fadeOut(tween(200)) + scaleOut(spring(dampingRatio = 0.75f, stiffness = 400f), targetScale = 0.8f))
-                        },
-                        label = "playKeyIcon",
-                    ) { playing ->
-                        Icon(
-                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = playLabel,
-                            tint = TokiPlayKeyIcon,
-                            modifier = Modifier.size(40.dp),
-                        )
+                    PlayerSegmentCell(
+                        icon = Icons.Rounded.FormatQuote,
+                        label = if (playerView == PlayerView.Lyrics) "返回封面" else "歌词",
+                        selected = playerView == PlayerView.Lyrics,
+                        theme = theme, onCover = onCover,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics)
+                    }
+                    PlayerSegmentCell(
+                        icon = Icons.Rounded.Groups,
+                        label = "一起听",
+                        selected = false,
+                        theme = theme, onCover = onCover,
+                        modifier = Modifier.weight(1f),
+                    ) { showListenTogetherNotice = true }
+                    PlayerSegmentCell(
+                        icon = Icons.Rounded.QueueMusic,
+                        label = "播放队列",
+                        selected = playerView == PlayerView.Queue,
+                        theme = theme, onCover = onCover,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onPlayerViewChange(if (playerView == PlayerView.Queue) PlayerView.Cover else PlayerView.Queue)
                     }
                 }
             }
-            Spacer(Modifier.width(28.dp))
-            TokiLongPressLabel("下一首") {
-                CircleArtButton(Icons.Rounded.SkipNext, onCover, size = 72.dp, iconSize = 36.dp, bgColor = buttonBg) { state.nextTrack() }
-            }
         }
-        // 第六轮第 28 项：底部钮行——SpaceBetween、16dp 横向、6dp 纵向；
-        // 歌词钮恒实心引号，队列钮实心。0.1.13 第 14 项：三钮永远只有
-        // 图标、无背景。桌面差异：中间的声音钮是 Android 系统音量面板
-        // 快捷键，桌面无等价物且引擎无音量 API，省略（两端钮位置不变）。
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TokiLongPressLabel(if (playerView == PlayerView.Lyrics) "返回封面" else "歌词") {
-                CircleArtButton(
-                    Icons.Rounded.FormatQuote, onCover,
-                    bgColor = Color.Transparent,
-                ) { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
-            }
-            TokiLongPressLabel("播放队列") {
-                CircleArtButton(
-                    Icons.Rounded.QueueMusic, onCover,
-                    bgColor = Color.Transparent,
-                ) { onPlayerViewChange(if (playerView == PlayerView.Queue) PlayerView.Cover else PlayerView.Queue) }
-            }
+        if (showListenTogetherNotice) {
+            com.tokimusic.desktop.ui.components.TokiDialog(
+                icon = Icons.Rounded.Groups,
+                title = "一起听",
+                subtitle = "Windows 版尚未接入一起听房间服务，暂时无法创建或加入房间；本地与在线播放不受影响。",
+                onDismiss = { showListenTogetherNotice = false },
+                dismissText = null,
+                confirmText = "知道了",
+                onConfirm = { showListenTogetherNotice = false },
+            )
         }
     }
 }
+
+/** 主三键单块：悬浮色块 + 按压权重回调。 */
+@Composable
+private fun PlayerMainKey(
+    icon: ImageVector,
+    label: String,
+    bg: Color,
+    tint: Color,
+    corner: Dp,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 36.dp,
+    onPressChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    LaunchedEffect(pressed) { onPressChange(pressed) }
+    TokiLongPressLabel(label) {
+        Box(
+            modifier.height(80.dp)
+                .clip(RoundedCornerShape(corner))
+                .background(bg)
+                .clickable(interactionSource = interaction, indication = ripple()) { onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        }
+    }
+}
+
+/** 底部三格单格：自带选中框，圆角 16→28 动画。 */
+@Composable
+private fun PlayerSegmentCell(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    theme: com.tokimusic.desktop.ui.theme.DetailCoverTheme,
+    onCover: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val corner by animateDpAsState(
+        targetValue = if (selected) 28.dp else 16.dp,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        label = "playerSegmentCorner",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val active = selected || pressed
+    TokiLongPressLabel(label) {
+        Box(
+            modifier.height(56.dp)
+                .clip(RoundedCornerShape(corner))
+                .background(if (active) theme.accent else Color.Transparent)
+                .then(
+                    if (selected) {
+                        Modifier.border(2.dp, theme.accent, RoundedCornerShape(corner))
+                    } else {
+                        Modifier.border(1.dp, onCover.copy(alpha = 0.28f), RoundedCornerShape(corner))
+                    },
+                )
+                .clickable(interactionSource = interaction, indication = null) { onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (active) theme.accentOn else onCover,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+    }
+}
+
+/** 选中格圆角（纯函数，单测覆盖）：选中 28、未选 16。 */
+internal fun playerSegmentCornerDp(selected: Boolean): Float = if (selected) 28f else 16f
 
 /**
  * 歌名跑马灯的左右淡边决策（Android 0127 第 14 条，纯函数）：淡出是

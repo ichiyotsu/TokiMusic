@@ -62,6 +62,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import com.tokimusic.app.ui.theme.InterFamily
+import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.fontFamilyForText
 import com.tokimusic.app.ui.theme.withInterRuns
 import androidx.compose.ui.unit.Dp
@@ -107,9 +108,6 @@ fun ListeningStatsScreen(
     vm: AppViewModel,
     topPadding: Dp,
     bottomPadding: Dp,
-    /** Sixth round, batch 2, item 10: the 〈!〉 annotation, toggled from the title bar. */
-    noteVisible: Boolean = false,
-    onNoteDismiss: () -> Unit = {},
 ) {
     val mine by vm.mine.collectAsState()
     val store = vm.player.statsStore
@@ -125,8 +123,6 @@ fun ListeningStatsScreen(
     LaunchedEffect(Unit) { while (true) { delay(30_000); tick++ } }
     @Suppress("UNUSED_EXPRESSION")
     tick
-    // Note-dismiss tap handling must not call remember conditionally.
-    val noteInteractionSource = remember { MutableInteractionSource() }
 
     val today = LocalDate.now()
     // 0127 第 9 条：播放上下文文案先在组合作用域解析（行点击 lambda 里用）。
@@ -185,16 +181,7 @@ fun ListeningStatsScreen(
 
     // 第三轮第 14 项：列表上下边缘 32dp 淡出（与主页、歌单详情同款）。
     // 点空白区域消掉悬浮注释（第 10 项）：外层 Box 在注释可见时接住空白处点按。
-    Box(
-        Modifier.fillMaxSize()
-            .let {
-                if (noteVisible) it.clickable(
-                    interactionSource = noteInteractionSource,
-                    indication = null,
-                    onClick = onNoteDismiss,
-                ) else it
-            },
-    ) {
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
@@ -249,17 +236,16 @@ fun ListeningStatsScreen(
         // 不走 AnimatedContent，点选状态只靠上面的 LaunchedEffect 清。
         // 三档内容同高（220dp 图 + x 轴标签），不需要 SizeTransform。
         item {
-            val motionScheme = MaterialTheme.motionScheme
             AnimatedContent(
                 targetState = granularity,
                 transitionSpec = {
                     val forward = targetState.ordinal > initialState.ordinal
                     if (forward) {
-                        (slideInHorizontally(motionScheme.defaultSpatialSpec()) { it } + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                            (slideOutHorizontally(motionScheme.defaultSpatialSpec()) { -it } + fadeOut(motionScheme.defaultEffectsSpec()))
+                        (slideInHorizontally(TokiMotion.standard()) { it } + fadeIn(TokiMotion.fade())) togetherWith
+                            (slideOutHorizontally(TokiMotion.standard()) { -it } + fadeOut(TokiMotion.fade()))
                     } else {
-                        (slideInHorizontally(motionScheme.defaultSpatialSpec()) { -it } + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                            (slideOutHorizontally(motionScheme.defaultSpatialSpec()) { it } + fadeOut(motionScheme.defaultEffectsSpec()))
+                        (slideInHorizontally(TokiMotion.standard()) { -it } + fadeIn(TokiMotion.fade())) togetherWith
+                            (slideOutHorizontally(TokiMotion.standard()) { it } + fadeOut(TokiMotion.fade()))
                     }
                 },
                 label = "listening-stats-chart",
@@ -310,31 +296,6 @@ fun ListeningStatsScreen(
             }
         }
     }
-        // Sixth round, batch 2, item 10: 〈!〉 floating annotation — "Netease x h"
-        // + small stringResource(R.string.stats_estimate_note), right-aligned under the 〈!〉 icon.
-        if (noteVisible) {
-            Box(
-                Modifier.align(Alignment.TopEnd)
-                    .padding(top = topPadding + 8.dp, end = 24.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable(onClick = onNoteDismiss)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Column(horizontalAlignment = Alignment.End) {
-                    TokiText(
-                        stringResource(R.string.stats_netease_hours, formatHours(mine.estimatedListeningMinutes)),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    TokiText(
-                        stringResource(R.string.stats_estimate_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
         Box(
             Modifier.fillMaxWidth().height(32.dp).align(Alignment.TopCenter).background(
                 Brush.verticalGradient(listOf(tokiPageColor(), Color.Transparent)),

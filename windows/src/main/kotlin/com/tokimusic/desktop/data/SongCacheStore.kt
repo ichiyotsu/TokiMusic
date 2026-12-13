@@ -59,6 +59,9 @@ class SongCacheStore(
     }
 
     private fun songFromJson(o: JSONObject): Song {
+        // YouTubeMusic 源已删除（2026-12-11 大改版）：存量缓存里的
+        // YT 歌曲不再还原（不误标成网易云），调用方 runCatching 跳过。
+        require(o.optString("source", "NETEASE") != "YOUTUBEMUSIC") { "removed source" }
         val arr = o.optJSONArray("artists") ?: org.json.JSONArray()
         val artists = (0 until arr.length()).map { i ->
             val a = arr.getJSONObject(i)

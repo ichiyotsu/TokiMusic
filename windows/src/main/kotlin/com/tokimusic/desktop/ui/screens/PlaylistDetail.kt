@@ -42,10 +42,13 @@ import com.tokimusic.desktop.player.nextModeAfterSingleButtonTap
 import com.tokimusic.desktop.ui.components.DetailPlayControls
 import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
+import com.tokimusic.desktop.ui.components.DownloadStatusDialog
 import com.tokimusic.desktop.ui.components.PlaylistCoverRail
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.components.formatTotalDurationMs
 import com.tokimusic.desktop.ui.components.rememberCoverColors
+import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -219,7 +222,9 @@ fun PlaylistDetailScreen(
         // 它们不在网易云 id 空间里，不能走 client.playlistDetail。
         val retroMonth = com.tokimusic.desktop.player.Retrospective.monthKeyOfPlaylist(page.id)
         val known = state.playlistById(page.id)
+        val virtual = state.virtualPlaylist(page.id)
         when {
+            virtual != null -> detail = virtual
             retroMonth != null -> {
                 val songs = withContext(Dispatchers.IO) { state.retrospectiveSongs(retroMonth) }
                 val retroPlaylist = com.tokimusic.desktop.data.Playlist(
@@ -274,6 +279,10 @@ fun PlaylistDetailScreen(
     )
     LaunchedEffect(pl.name) { onTitle(pl.name) }
     val coverColors = rememberCoverColors(pl.coverUrl)
+    // 封面莫奈主题（统一模板）：标题/播放行/行底/顶栏/MiniPlayer 共用。
+    val detailTheme = detailCoverThemeOrNull(coverColors, pl.coverUrl, lightMode = !LocalDarkTheme.current)
+    LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
+    var showDownloadStatus by remember(page.id) { mutableStateOf(false) }
     val totalMs = tracks.sumOf { it.durationMs }
     val count = if (tracks.isNotEmpty()) tracks.size else pl.trackCount
     val playMode = state.playMode
@@ -319,18 +328,17 @@ fun PlaylistDetailScreen(
                     pl.creatorName,
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = fontFamilyForText(pl.creatorName),
-                    color = coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
             }
             // 0.1.20 第 10 项：标题过长被截断时，点标题展开全文。
-            ExpandableDetailTitle(pl.name, coverColors.onCoverTextAt(titleFraction))
+            ExpandableDetailTitle(pl.name, detailTheme?.title ?: coverColors.onCoverTextAt(titleFraction))
             Spacer(Modifier.height(16.dp))
             // 播放控制组（56dp 白 pill + 顺序/随机单按钮）= 共用的
             // DetailPlayControls（0.1.18 第 18/21 项，歌手页同款）。
-            // 桌面无整单下载数据层，onDownload 传 null（不渲染下载钮）。
             if (tracks.isNotEmpty()) {
                 DetailPlayControls(
                     playMode = playMode,
@@ -345,7 +353,10 @@ fun PlaylistDetailScreen(
                         }
                     },
                     onToggleMode = { state.playMode = nextModeAfterSingleButtonTap(playMode) },
-                    onDownload = null,
+                    // 下载入口恒在：点击查看状态（Windows 无整单管线，
+                    // 对话框如实说明，不造假进度）。
+                    onDownload = { showDownloadStatus = true },
+                    theme = detailTheme,
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -353,7 +364,7 @@ fun PlaylistDetailScreen(
             TokiText(
                 "$count 首 · ${formatTotalDurationMs(totalMs)}",
                 style = MaterialTheme.typography.bodyMedium,
-                color = coverColors.onCoverTextDimAt(titleFraction),
+                color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -363,7 +374,7 @@ fun PlaylistDetailScreen(
                     pl.description,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = fontFamilyForText(pl.description),
-                    color = coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -376,7 +387,7 @@ fun PlaylistDetailScreen(
                         "暂无歌曲",
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = coverColors.onCoverTextDim(),
+                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                     )
                 }
             }
@@ -384,6 +395,7 @@ fun PlaylistDetailScreen(
                 DetailSongRow(
                     song, i, tracks.size,
                     rowBackground = coverColors.onCoverButtonBg(),
+                    theme = detailTheme,
                     onOpenArtist = onOpenArtist,
                     // 长按开歌曲操作面板，带歌单上下文（Android
                     // openSongActions(song, playlistId, isOwnPlaylist)；
@@ -400,4 +412,7 @@ fun PlaylistDetailScreen(
             }
         },
     )
+    if (showDownloadStatus) {
+        DownloadStatusDialog(pl.name, count) { showDownloadStatus = false }
+    }
 }

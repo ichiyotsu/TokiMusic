@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.desktop.AppState
 import com.tokimusic.desktop.LibrarySection
-import com.tokimusic.desktop.LibraryStatsSource
 import com.tokimusic.desktop.Page
 import com.tokimusic.desktop.PlaylistOrigin
 import com.tokimusic.desktop.data.Album
@@ -194,15 +193,9 @@ fun LibraryScreen(
 }
 
 /**
- * 资料库一级页左栏内容（Android librarySideItems 逐字移植）：等级块
- * （StatsPair）+ 六个分区入口。手机单列、Pad 左栏（4）、歌单详情主栏
- * （LibraryMasterPane）三处共用同一份实现。
- *
- * 桌面单源口径：effectiveStats 只可能是 NETEASE（源开）或 LOCAL
- * （源关）；BOTH/QQ 分支不可达。NETEASE 行的听歌时长点按在 Android
- * 进收听报告页、LOCAL 行的听歌时长进听歌统计页——两页均未移植，
- * onMinutesClick 传 null（StatCard 无点按态，不造假入口，见 NOTES）；
- * LOCAL 行的等级点按进等级详情页（已移植）。
+ * 媒体库一级页左栏内容：本地音乐等级块（StatsPair）+ 六个分区入口。
+ * 2026-12-11 大改版：网易云等级/听歌时长同步与收听报告页删除，
+ * 等级与时长只显示 TokiMusic 本地统计（与 Android 一致）。
  */
 internal fun LazyListScope.librarySideItems(
     state: AppState,
@@ -211,46 +204,23 @@ internal fun LazyListScope.librarySideItems(
     val loggedIn = state.profile != null
     val anyLoggedIn = loggedIn
     val localMode = !state.neteaseEnabled
-    val effectiveStats = state.effectiveStatsSource()
     val likedCount = if (loggedIn) state.likedSongIds.size else 0
     val playlistCount = if (loggedIn) state.myPlaylists.size else 0
-    val statsVisible = when (effectiveStats) {
-        LibraryStatsSource.NETEASE -> loggedIn
-        LibraryStatsSource.QQ -> false
-        LibraryStatsSource.BOTH -> loggedIn
-        LibraryStatsSource.LOCAL -> true
-    }
-    if (statsVisible) {
-        item {
-            when (effectiveStats) {
-                LibraryStatsSource.NETEASE -> StatsPair(
-                    level = state.neteaseLevel?.let { "Lv.$it" } ?: "—",
-                    minutes = if (loggedIn) formatHours(state.estimatedListeningMinutes) else "—",
-                    // 0148 ③：网易云听歌时长 → 收听报告页（周/年两档）。
-                    onMinutesClick = { state.page = Page.NeteaseReport },
-                    // 0136 第 4 条：估算徽章（网易云无权威总时长字段）。
-                    minutesBadge = "估算",
+    item {
+        StatsPair(
+            level = "Lv.${state.localStats.level}",
+            minutes = state.localStats.minutes?.let { formatHours(it) } ?: "—",
+            onMinutesClick = { state.page = Page.ListeningStats },
+            onLevelClick = { state.page = Page.LevelDetail },
+            levelBadge = "beta",
+            leadingIcon = {
+                Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
                 )
-                else -> StatsPair(
-                    level = "Lv.${state.localStats.level}",
-                    minutes = state.localStats.minutes?.let { formatHours(it) } ?: "—",
-                    // 0148 ③：本地听歌时长 → 听歌统计页（本机数据）。
-                    onMinutesClick = { state.page = Page.ListeningStats },
-                    onLevelClick = { state.page = Page.LevelDetail },
-                    levelBadge = "beta",
-                    // Android 是 ic_local_music  drawable；桌面未打包该
-                    // 资源，用同语义的 Material 音符图标占位（视觉替换，
-                    // 见 NOTES 平台差异）。
-                    leadingIcon = {
-                        Icon(
-                            Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    },
-                )
-            }
-        }
+            },
+        )
     }
     item {
         Spacer(Modifier.height(8.dp))
@@ -278,8 +248,6 @@ internal fun LazyListScope.librarySideItems(
         ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Albums) else state.openMine() }
     }
     item {
-        // 最近播放来自本机 PlayEventLog（全源），与登录无关——副文案
-        // 恒显本地条数，点开也不再要求登录（Android 0124 第 22 项）。
         TokiCardRow(
             Icons.Rounded.MusicNote, "歌曲",
             "${state.recentSongs.size} 首最近播放",
@@ -295,10 +263,9 @@ internal fun LazyListScope.librarySideItems(
 }
 
 /**
- * 资料库一级页右栏内容（Android libraryRecentAndRankingItems 逐字
- * 移植）：「最近添加」歌单封面格 + 「听歌排行」。封面格走 GridCellMath
- * 钳制（COVER 128–200）；排行 Pad 右区 2 列（行格钳制上限 ROW_MAX），
- * 手机 1 列整幅。未登录时整块不出现（Android 口径）。
+ * 媒体库一级页右栏内容：「听歌排行」。「最近添加」已迁探索页
+ * （2026-12-11 大改版）。排行 Pad 右区 2 列，手机 1 列整幅。
+ * 未登录时整块不出现。
  */
 internal fun LazyListScope.libraryRecentAndRankingItems(
     state: AppState,
@@ -308,46 +275,7 @@ internal fun LazyListScope.libraryRecentAndRankingItems(
     onRecordTitleY: (Float) -> Unit,
 ) {
     if (state.profile == null) return
-    val myPlaylists = state.myPlaylists
     val record = state.record
-    item {
-        Box(
-            Modifier.onGloballyPositioned { onRecentTitleY(it.positionInRoot().y) },
-        ) { SectionTitle("最近添加") }
-    }
-    val coverColumns = LayoutMath.gridColumnsFor(contentWidthDp, LayoutMath.COVER_MIN_DP)
-    val coverCellDp = LayoutMath.gridCellWidthDp(contentWidthDp, LayoutMath.COVER_MIN_DP, LayoutMath.COVER_MAX_DP)
-    items(myPlaylists.chunked(coverColumns)) { pair ->
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            pair.forEach { playlist ->
-                Column(
-                    Modifier.width(coverCellDp.dp).clickable {
-                        // 最近添加开歌单走 LibraryRecent 来源（1:4:5）。
-                        state.page = Page.PlaylistDetail(playlist.id, PlaylistOrigin.LibraryRecent)
-                    },
-                ) {
-                    Box(Modifier.width(coverCellDp.dp).aspectRatio(1f)) {
-                        AsyncCover(
-                            playlist.coverUrl,
-                            Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TokiText(
-                        playlist.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = fontFamilyForText(playlist.name),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
     item {
         Box(
             Modifier.onGloballyPositioned { onRecordTitleY(it.positionInRoot().y) },

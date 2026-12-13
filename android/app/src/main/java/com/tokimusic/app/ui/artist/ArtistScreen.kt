@@ -56,12 +56,15 @@ import com.tokimusic.app.ui.components.DetailPlayControls
 import com.tokimusic.app.ui.components.DetailScaffold
 import com.tokimusic.app.ui.components.artistPillListTopPaddingDp
 import com.tokimusic.app.ui.components.DetailSongRow
+import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.DetailTitle
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.player.DetailPlayButtonState
 import com.tokimusic.app.player.detailPlayButtonState
 import com.tokimusic.app.ui.components.TokiDialog
 import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.detailCoverThemeOrNull
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.TokiText
@@ -104,6 +107,8 @@ fun ArtistScreen(
     pad: Boolean = false,
     // 本轮（0132）第 3 条 a：顶栏高（Pad 列表顶距用，透传脚手架）。
     topPadding: Dp = 0.dp,
+    // 2026-12-11 第 1 项：上报封面取色给根层（顶栏/MiniPlayer 主题色）。
+    onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
 ) {
     var artist by remember { mutableStateOf<Artist?>(null) }
     var allSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -187,6 +192,14 @@ fun ArtistScreen(
         )
     }
     val coverColors = rememberCoverColors(if (isQq) qqArtistId(qqMid!!) else artistId, a?.picUrl ?: "")
+    // 2026-12-11 第 1/2 项：封面主题色板 + 长按行内展开状态。
+    val lightMode = !LocalDarkTheme.current
+    val detailTheme = detailCoverThemeOrNull(coverColors, a?.picUrl ?: "", lightMode)
+    LaunchedEffect(coverColors, a?.picUrl) {
+        onCoverColors(if (detailTheme != null) coverColors else null)
+    }
+    var expandedIndex by remember(allSongs) { mutableStateOf<Int?>(null) }
+    val likedIds by vm.likedIds.collectAsState()
     // 0.1.18 第 21 项 b：播放模式（播放控制组用，与歌单页同款单按钮）。
     val playMode by vm.player.playMode.collectAsState()
     // 0.1.21：大播放钮跟随播放状态——队列来源键用歌手上下文
@@ -216,12 +229,14 @@ fun ArtistScreen(
                 text = if (isQq) stringResource(R.string.artist_songs_total, totalCount) else stringResource(R.string.artist_songs_listened, listenedCount, totalCount),
                 selected = section == ArtistSection.Songs,
                 coverColors = coverColors,
+                theme = detailTheme,
                 onClick = { section = ArtistSection.Songs },
             )
             SectionPill(
                 text = stringResource(R.string.artist_albums_tab),
                 selected = section == ArtistSection.Albums,
                 coverColors = coverColors,
+                theme = detailTheme,
                 onClick = { section = ArtistSection.Albums },
             )
         }
@@ -258,6 +273,7 @@ fun ArtistScreen(
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
+        onListScrolling = { expandedIndex = null },
         loadError = loadError && a == null,
         errorContent = {
             Column(
@@ -271,7 +287,7 @@ fun ArtistScreen(
             }
         },
         titleBlock = {
-            DetailTitle(a?.name ?: stringResource(R.string.common_loading), coverColors.onCoverText())
+            DetailTitle(a?.name ?: stringResource(R.string.common_loading), detailTheme?.title ?: coverColors.onCoverText())
             val counts = a?.let {
                 listOf(
                     if (it.musicSize > 0) stringResource(R.string.artist_song_count, it.musicSize) else "",
@@ -293,7 +309,7 @@ fun ArtistScreen(
             } ?: ""
             if (counts.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = coverColors.onCoverTextDim())
+                TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = detailTheme?.titleDim ?: coverColors.onCoverTextDim())
             }
             a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
                 Spacer(Modifier.height(8.dp))
@@ -331,8 +347,10 @@ fun ArtistScreen(
                     // 单按钮只切顺序/随机。之前是封面取色的单 pill。
                     DetailPlayControls(
                         playMode = playMode,
-                        modeButtonBg = coverColors.onCoverButtonBg(),
-                        modeIconTint = coverColors.onCoverText(),
+                        modeButtonBg = detailTheme?.container ?: coverColors.onCoverButtonBg(),
+                        modeIconTint = detailTheme?.onContainer ?: coverColors.onCoverText(),
+                        playButtonBg = detailTheme?.accent,
+                        playIconTint = detailTheme?.accentOn,
                         buttonState = detailButtonState,
                         onPlayAll = {
                             if (detailButtonState == DetailPlayButtonState.Play) {
@@ -369,8 +387,24 @@ fun ArtistScreen(
                         song, i, allSongs.size,
                         rowBackground = coverColors.onCoverButtonBg(),
                         onOpenArtist = openArtistForRows,
-                        onLongPress = { vm.openSongActions(it) },
-                        onClick = { vm.play(allSongs, i, a?.name, sourceKey = artistPageKey) },
+                        // 2026-12-11 第 2 项：长按行内展开三按钮。
+                        onLongPress = { expandedIndex = if (expandedIndex == i) null else i },
+                        expanded = expandedIndex == i,
+                        liked = song.id in likedIds,
+                        isCurrent = song.isCurrentOf(playerState.current),
+                        isPlaying = playerState.isPlaying,
+                        theme = detailTheme,
+                        onPlayNext = { vm.playNext(song); expandedIndex = null },
+                        onToggleLike = { vm.toggleLike(song.id) },
+                        onMore = { expandedIndex = null; vm.openSongActions(song) },
+                        onClick = {
+                            if (expandedIndex == i) {
+                                expandedIndex = null
+                            } else {
+                                expandedIndex = null
+                                vm.play(allSongs, i, a?.name, sourceKey = artistPageKey)
+                            }
+                        },
                     )
                 }
                 // 大排查 B4：加载完成仍无歌曲时给一句空态（之前
@@ -420,12 +454,19 @@ fun ArtistScreen(
     )
 }
 @Composable
-private fun SectionPill(text: String, selected: Boolean, coverColors: com.tokimusic.app.ui.theme.CoverColors, onClick: () -> Unit) {
+private fun SectionPill(text: String, selected: Boolean, coverColors: com.tokimusic.app.ui.theme.CoverColors, theme: com.tokimusic.app.ui.theme.DetailCoverTheme? = null, onClick: () -> Unit) {
     Box(
         Modifier
             .height(40.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) coverColors.onCoverText() else coverColors.onCoverButtonBg())
+            .background(
+                when {
+                    theme != null && selected -> theme.accent
+                    theme != null -> theme.container
+                    selected -> coverColors.onCoverText()
+                    else -> coverColors.onCoverButtonBg()
+                },
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
@@ -433,7 +474,12 @@ private fun SectionPill(text: String, selected: Boolean, coverColors: com.tokimu
         TokiText(
             text,
             style = MaterialTheme.typography.titleMedium,
-            color = if (selected) (if (coverColors.isLight()) Color.White else Color.Black) else coverColors.onCoverText(),
+            color = when {
+                theme != null && selected -> theme.accentOn
+                theme != null -> theme.onContainer
+                selected -> if (coverColors.isLight()) Color.White else Color.Black
+                else -> coverColors.onCoverText()
+            },
             maxLines = 1,
         )
     }

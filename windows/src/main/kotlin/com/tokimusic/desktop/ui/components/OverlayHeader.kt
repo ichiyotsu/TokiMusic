@@ -1,24 +1,27 @@
 package com.tokimusic.desktop.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,34 +42,25 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.tokimusic.desktop.ui.theme.FredokaFamily
 import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
 import com.tokimusic.desktop.ui.theme.TokiSpace
+import kotlin.math.roundToInt
 
 /**
- * The shell's floating header, rebuilt to the user's 0148 mock:
- * - Brand row (56dp): the app mark at the top-left — the bundled icon
- *   (white disc + black note glyph, exactly the launcher icon clipped
- *   to a circle) + "TokiMusic" in Fredoka SemiBold — and at the right
- *   the page's trailing action (avatar on tab pages, favourite star /
- *   follow on detail pages) followed by the bare window controls
- *   (WindowControlsBare: glyphs directly on the header, no capsule).
- * - Title row (min 64dp): the back chip (second-level pages) + the
- *   page-title capsule — the same strong-glass pill the Android port
- *   established (0141), now sitting under the brand row at the left,
- *   as drawn in the mock.
- * The whole header is the window's drag band (Main.kt lays the drag
- * strip underneath it at this measured height); its buttons compose
- * above the strip and keep their clicks.
- * Desktop differences: no status-bar inset (desktop window has none);
- * the Haze backdrop is the desktop glass composite (Glass.kt).
+ * 壳层悬浮标题栏（2026-12-11 大改版第 2 项，与 0148 顶栏的取舍）：
+ * 0148 的品牌行（图标+TokiMusic）+ 标题胶囊双行取消——新设计五页
+ * 固定标题（主页 TokiMusic / 探索 / 媒体库 / 搜索 / 我的）本身即
+ * 品牌与页名，单行悬浮玻璃标题胶囊居左；右侧保留桌面必需件：
+ * 头像（触发「我的」面板）/ 详情页收藏·关注 + 窗口控件。二级页
+ * 返回钮从左侧弹出、标题右移（两段动画），退出反向。
+ * 玻璃走 Glass.kt 统一配方（veil 0.45 + tint + 描边），详情页可
+ * 传主题色 veil（[themedVeilColor]）与标题色（[themedContentColor]）。
  */
 @Composable
 fun ShellHeader(
@@ -79,75 +74,71 @@ fun ShellHeader(
     titleBadge: String? = null,
     titleFontFamily: FontFamily? = null,
     titleFontWeight: FontWeight? = null,
+    themedVeilColor: Color? = null,
+    themedContentColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
     windowControls: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
-    Column(
+    // 返回钮弹出进度：0 无返回（标题贴左），1 返回钮完全弹出。
+    val backProgress by animateFloatAsState(
+        targetValue = if (onBack != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        label = "headerBackProgress",
+    )
+    Row(
         modifier
             .fillMaxWidth()
             .onSizeChanged { onHeightMeasured(with(density) { it.height.toDp() }) }
-            .padding(horizontal = TokiSpace.xl),
+            .padding(horizontal = TokiSpace.xl)
+            .height(72.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // ---- brand row ----
-        Row(
-            Modifier.fillMaxWidth().height(56.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource("icon.png"),
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp).clip(CircleShape),
-                )
-                Spacer(Modifier.width(10.dp))
-                TokiText(
-                    "TokiMusic",
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                    fontFamily = FredokaFamily,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (trailing != null) {
-                    trailing()
-                    if (windowControls != null) Spacer(Modifier.width(TokiSpace.md))
-                }
-                windowControls?.invoke()
-            }
-        }
-        // ---- title row ----
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                TokiScrollBackChip(onBack, strong = true)
-                Spacer(Modifier.width(TokiSpace.md))
-            }
+        Box {
+            // 标题胶囊随返回钮弹出右移（两段动画的第一段）。
             TitleChip(
                 title = title,
-                strong = true,
                 titleAlpha = titleAlpha,
                 titleOffsetY = titleOffsetY,
                 titleSolidColor = titleSolidColor,
                 titleBadge = titleBadge,
                 titleFontFamily = titleFontFamily,
                 titleFontWeight = titleFontWeight,
-                modifier = Modifier.weight(1f, fill = false),
+                themedVeilColor = themedVeilColor,
+                themedContentColor = themedContentColor,
+                modifier = Modifier
+                    .offset { IntOffset((backProgress * 68f * density.density).roundToInt(), 0) },
             )
+            if (backProgress > 0.01f && onBack != null) {
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = backProgress
+                        scaleX = 0.6f + 0.4f * backProgress
+                        scaleY = 0.6f + 0.4f * backProgress
+                        translationX = (backProgress - 1f) * 24f * density.density
+                    },
+                ) {
+                    TokiScrollBackChip(
+                        onBack,
+                        themedVeilColor = themedVeilColor,
+                        themedContentColor = themedContentColor,
+                    )
+                }
+            }
         }
+        Spacer(Modifier.weight(1f))
+        if (trailing != null) {
+            trailing()
+            if (windowControls != null) Spacer(Modifier.width(TokiSpace.md))
+        }
+        windowControls?.invoke()
     }
 }
 
 /**
- * The page-title capsule (Android OverlayHeader's title chip, 0141
- * values): pill shape, min height 56, strong glass, headlineMedium Bold
- * (page-name titles pass Fredoka SemiBold), optional beta badge, and the
- * scroll-driven fade/slide the detail pages drive via
- * [titleAlpha]/[titleOffsetY]; [titleSolidColor] puts an opaque layer
- * under the glass (detail pages pass the page colour once scrolled).
+ * 页标题胶囊：药丸形、最小高 56、统一玻璃配方、headlineMedium Bold；
+ * 详情页传主题色 veil/标题色。滚动淡出由 [titleAlpha]/[titleOffsetY]
+ * 驱动；[titleSolidColor] 在玻璃下垫不透明层（详情页滚动后）。
  */
 @Composable
 fun TitleChip(
@@ -160,8 +151,10 @@ fun TitleChip(
     titleBadge: String? = null,
     titleFontFamily: FontFamily? = null,
     titleFontWeight: FontWeight? = null,
+    themedVeilColor: Color? = null,
+    themedContentColor: Color? = null,
 ) {
-    val content = MaterialTheme.colorScheme.onSurface
+    val content = themedContentColor ?: MaterialTheme.colorScheme.onSurface
     val titleShape = RoundedCornerShape(percent = 50)
     Box(
         modifier
@@ -173,8 +166,8 @@ fun TitleChip(
     ) {
         TokiGlassBackdrop(
             shape = titleShape,
-            strong = strong,
             modifier = Modifier.matchParentSize(),
+            overrideColor = themedVeilColor,
         )
         AnimatedContent(
             targetState = title,
@@ -217,14 +210,16 @@ fun TitleChip(
     }
 }
 
-/** Android TokiScrollBackChip: 56dp round glass chip, 24dp ArrowBack icon. */
+/** 56dp 圆形玻璃返回钮（详情页主题色可选）。 */
 @Composable
 fun TokiScrollBackChip(
     onClick: () -> Unit,
     strong: Boolean = false,
+    themedVeilColor: Color? = null,
+    themedContentColor: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val content = MaterialTheme.colorScheme.onSurface
+    val content = themedContentColor ?: MaterialTheme.colorScheme.onSurface
     TokiLongPressLabel("返回") {
         Box(
             Modifier
@@ -236,8 +231,8 @@ fun TokiScrollBackChip(
         ) {
             TokiGlassBackdrop(
                 shape = CircleShape,
-                strong = strong,
                 modifier = Modifier.matchParentSize(),
+                overrideColor = themedVeilColor,
             )
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
@@ -249,13 +244,15 @@ fun TokiScrollBackChip(
     }
 }
 
-/** Android TokiGlassIconButton: same 56dp glass circle as the back chip,
- *  for header trailing actions (favourite star, follow, close). */
+/** 56dp 玻璃圆钮（收藏/关注等标题栏动作；主题色可选）。 */
 @Composable
 fun TokiGlassIconButton(
     icon: ImageVector,
     label: String,
     strong: Boolean = false,
+    themedVeilColor: Color? = null,
+    themedContentColor: Color? = null,
+    tintOverride: Color? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -270,13 +267,13 @@ fun TokiGlassIconButton(
         ) {
             TokiGlassBackdrop(
                 shape = CircleShape,
-                strong = strong,
                 modifier = Modifier.matchParentSize(),
+                overrideColor = themedVeilColor,
             )
             Icon(
                 icon,
                 contentDescription = label,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = tintOverride ?: themedContentColor ?: MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(24.dp),
             )
         }

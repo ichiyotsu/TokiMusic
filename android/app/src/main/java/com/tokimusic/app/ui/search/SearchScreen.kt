@@ -1,7 +1,11 @@
 package com.tokimusic.app.ui.search
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.tokimusic.app.ui.pressGeneric
+import com.tokimusic.app.ui.pressDim
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.windowAlpha
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +54,7 @@ import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.Avatar
 import com.tokimusic.app.ui.components.PlaylistCard
 import com.tokimusic.app.ui.components.SongRow
+import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SourceBadge
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.ui.components.sourceBadgeBackground
@@ -73,6 +81,8 @@ enum class SearchFilter(@androidx.annotation.StringRes val labelRes: Int) {
 @Composable
 fun SearchPage(
     vm: AppViewModel,
+    topPadding: androidx.compose.ui.unit.Dp = 112.dp,
+    bottomPadding: androidx.compose.ui.unit.Dp = 180.dp,
     onOpenPlaylist: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit = {},
@@ -80,10 +90,10 @@ fun SearchPage(
     val home by vm.home.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
-    val youtubeEnabled by vm.youtubeEnabled.collectAsState()
     // 本轮（0124）第 19 项：≥2 个在线源开启时才需要源徽标区分。
-    val bothEnabled = listOf(neteaseEnabled, qqEnabled, youtubeEnabled).count { it } >= 2
+    val bothEnabled = listOf(neteaseEnabled, qqEnabled).count { it } >= 2
     val searchSource by vm.searchSource.collectAsState()
+    val playerState by vm.player.state.collectAsState()
     // 0127 第 9 条：点击 lambda 里用的文案在组合作用域先解析。
     val searchResultsContext = stringResource(R.string.search_results)
     val lyricSearchContext = stringResource(R.string.search_lyric_search)
@@ -91,6 +101,11 @@ fun SearchPage(
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(SearchFilter.Songs) }
     LaunchedEffect(query) { delay(400); vm.search(query) }
+    // 入场错峰窗口（Glasmio search morph）：共享时钟 450/0 驱动，
+    // 搜索框内容 0.25–0.7 淡入、筛选 chips 0.35–0.8 错峰跟上，
+    // 各带小幅上移收尾。
+    val enterProgress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enterProgress.animateTo(1f, TokiMotion.cirroSpring(450, 0f)) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
@@ -100,12 +115,16 @@ fun SearchPage(
     }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 112.dp, bottom = 180.dp),
+        contentPadding = PaddingValues(top = topPadding + 12.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(
-                Modifier.padding(horizontal = 24.dp),
+                Modifier.padding(horizontal = 24.dp).graphicsLayer {
+                    val a = windowAlpha(enterProgress.value, 0.25f, 0.7f)
+                    alpha = a
+                    translationY = (1f - a) * 12.dp.toPx()
+                },
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedTextField(
@@ -115,19 +134,36 @@ fun SearchPage(
                     placeholder = { TokiText(if (home.localMode) stringResource(R.string.search_hint_local_mode) else stringResource(R.string.search_hint)) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(percent = 50),
+                    // 大改版 Phase A：PixelMusic DockedSearchBar 式 28dp 大圆角
+                    // + 容器底色（原全胶囊描边框）。
+                    shape = RoundedCornerShape(28.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha),
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
                     enabled = !home.localMode,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.graphicsLayer {
+                        val a = windowAlpha(enterProgress.value, 0.35f, 0.8f)
+                        alpha = a
+                        translationY = (1f - a) * 12.dp.toPx()
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     SearchFilter.entries.forEach { f ->
                         val selected = filter == f
+                        val chipInteraction = remember { MutableInteractionSource() }
                         Box(
                             Modifier.clip(RoundedCornerShape(percent = 50))
                                 .background(
                                     if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceContainer,
+                                    else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha),
                                 )
-                                .clickable { filter = f }
+                                .clickable(interactionSource = chipInteraction, indication = null) { filter = f }
+                                .pressGeneric(chipInteraction)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
                             TokiText(
@@ -175,6 +211,8 @@ fun SearchPage(
                             onOpenArtist = onOpenArtist,
                             onLongPress = { vm.openSongActions(it) },
                             showSourceBadge = bothEnabled,
+                            isCurrent = song.isCurrentOf(playerState.current),
+                            isPlaying = playerState.isPlaying,
                             trailingAction = {
                                 Box(
                                     Modifier.size(40.dp).clip(CircleShape)
@@ -211,8 +249,11 @@ fun SearchPage(
                     item { EmptyResultHint() }
                 }
                 items(home.searchArtists) { artist ->
+                    val rowInteraction = remember { MutableInteractionSource() }
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpenArtist(artist.id) }
+                        Modifier.fillMaxWidth()
+                            .clickable(interactionSource = rowInteraction, indication = null) { onOpenArtist(artist.id) }
+                            .pressDim(rowInteraction)
                             .padding(horizontal = 24.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -223,11 +264,14 @@ fun SearchPage(
                     }
                 }
                 items(home.searchQqArtists) { artist ->
+                    val rowInteraction = remember { MutableInteractionSource() }
                     Row(
-                        Modifier.fillMaxWidth().clickable {
-                            if (artist.mid.isNotBlank()) onOpenQqArtist(artist.mid)
-                            else vm.showMessage(qqArtistUnsupportedText)
-                        }
+                        Modifier.fillMaxWidth()
+                            .clickable(interactionSource = rowInteraction, indication = null) {
+                                if (artist.mid.isNotBlank()) onOpenQqArtist(artist.mid)
+                                else vm.showMessage(qqArtistUnsupportedText)
+                            }
+                            .pressDim(rowInteraction)
                             .padding(horizontal = 24.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -257,6 +301,8 @@ fun SearchPage(
                             onOpenArtist = onOpenArtist,
                             onLongPress = { vm.openSongActions(it) },
                             showSourceBadge = bothEnabled,
+                            isCurrent = song.isCurrentOf(playerState.current),
+                            isPlaying = playerState.isPlaying,
                         ) { vm.play(home.searchLyricResults, i, lyricSearchContext) }
                     }
                 }
@@ -286,7 +332,7 @@ fun SearchSourceButton(source: MusicSource, selected: Boolean, onClick: () -> Un
     val iconRes = when (source) {
         MusicSource.NETEASE -> R.drawable.ic_source_netease
         MusicSource.QQ -> R.drawable.ic_source_qq
-        MusicSource.YOUTUBEMUSIC -> R.drawable.ic_source_youtube
+        MusicSource.YOUTUBEMUSIC -> R.drawable.ic_local_music
         MusicSource.LOCAL -> R.drawable.ic_local_music
     }
     val label = when (source) {

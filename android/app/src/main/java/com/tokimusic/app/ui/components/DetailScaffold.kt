@@ -1,5 +1,10 @@
 package com.tokimusic.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,18 +15,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -38,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +64,12 @@ import com.tokimusic.app.data.model.Song
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.player.PlayMode
+import com.tokimusic.app.ui.pressBigButton
 import com.tokimusic.app.ui.pressRebound
+import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.CoverColors
+import com.tokimusic.app.ui.theme.DetailCoverTheme
+import dev.chrisbanes.haze.hazeSource
 
 /**
  * 0.1.18 第 18 项：歌单详情页与歌手页共用的列表/详情脚手架——两页之前
@@ -113,6 +129,9 @@ fun DetailScaffold(
     // 整个机制不启用（歌单页不传、行为不变）。
     floatingHeader: (@Composable () -> Unit)? = null,
     floatingHeaderTopPadding: Dp = 0.dp,
+    // 2026-12-11 第 2 项：列表开始滚动时回调（行内展开的长按操作区
+    // 随滚动收起）；调用方传收起动作，空实现 = 不收。
+    onListScrolling: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     // Pad 下标题常驻左列、永不滚出，悬浮标题不触发。
@@ -127,11 +146,24 @@ fun DetailScaffold(
         }
     }
     LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(coverColors.top, coverColors.bottom, gradientBottom)),
-        ),
-    ) {
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) onListScrolling()
+        }
+    }
+    // 详情模板页内玻璃（第 11 项）：渐变背景单独成层注册 hazeSource，
+    // 内容（列表/标题块）在其兄弟浮层，播放行等玻璃钮采样背景真
+    // 模糊；根层 chrome 仍采样根 hazeSource，不受影响。
+    val detailHaze = remember { dev.chrisbanes.haze.HazeState() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.matchParentSize()
+                .background(Brush.verticalGradient(listOf(coverColors.top, coverColors.bottom, gradientBottom)))
+                .hazeSource(detailHaze),
+        )
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.tokimusic.app.ui.theme.LocalDetailHazeState provides detailHaze,
+        ) {
         val coverHeight = maxHeight * COLLAPSING_COVER_FRACTION
         // 本轮（0132）第 14 条 (3)：Pad 信息栏封面高 = 板块高一半、
         // 标题取色位置随之移到一半处（在 BoxWithConstraints 作用域
@@ -228,10 +260,13 @@ fun DetailScaffold(
                 }
             }
         }
+        }
     }
 }
 
-/** 详情页标题（两页共用）：headlineMedium 加粗、单行省略。 */
+/** 详情页标题（两页共用）：headlineMedium 加粗、完整显示。
+ * 2026-12-11 第 3 项：不再单行省略、不需要二次点击展开——长名字
+ * 直接换行完整呈现（歌单名/歌手名同口径）。 */
 @Composable
 fun DetailTitle(text: String, color: Color) {
     TokiText(
@@ -239,14 +274,22 @@ fun DetailTitle(text: String, color: Color) {
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold,
         color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        maxLines = Int.MAX_VALUE,
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
 /**
  * 详情页歌曲行（两页共用）：分段圆角（大 20dp / 小 8dp）+ 统一行底色 +
  * 行上下 4dp、页边 16dp；内部是共用的 [SongRow]。
+ *
+ * 2026-12-11 第 2 项：长按不再弹 More 面板，改为行内展开——该行
+ * 拉长（高度 + 透明度动画），行内出现三个色块按钮（下一首播放 /
+ * 喜欢 / 更多，icon + 文本，圆角 16dp 与列表行 20dp 大圆角同族对齐）；
+ * 「更多」仍打开原 More 面板，全部功能可达。展开/收起状态由调用方
+ * 持有（单开一首；再长按本行、点本行、点其他行、滚动时收起）。
+ * [theme] 非空时色块走封面主题色，空时走中性容器色；已喜欢时
+ * 喜欢块走强档底 + 实心心。
  */
 @Composable
 fun DetailSongRow(
@@ -258,22 +301,134 @@ fun DetailSongRow(
     onLongPress: (Song) -> Unit,
     dimmed: Boolean = false,
     dimmedLabel: String? = null,
+    expanded: Boolean = false,
+    liked: Boolean = false,
+    isCurrent: Boolean = false,
+    isPlaying: Boolean = false,
+    theme: DetailCoverTheme? = null,
+    onPlayNext: () -> Unit = {},
+    onToggleLike: () -> Unit = {},
+    onMore: () -> Unit = {},
     onClick: () -> Unit,
 ) {
+    // 2026-12-13 第 2 项：列表底改磨砂玻璃——主题色 veil 更透
+    // （α0.26，低于全局 chrome 的 0.45），采样详情渐变真模糊；
+    // 无主题/不在模板内时回退调用方实色。
+    val detailHaze = com.tokimusic.app.ui.theme.LocalDetailHazeState.current
     Box(
         Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(segmentedCorners(positionOf(index, size), 20.dp, small = 8.dp))
-            .background(rowBackground),
+            .then(
+                when {
+                    theme != null && detailHaze != null ->
+                        com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, theme.container, veilAlpha = 0.26f)
+                    theme != null -> Modifier.background(theme.container.copy(alpha = 0.26f))
+                    else -> Modifier.background(rowBackground)
+                },
+            ),
     ) {
-        SongRow(
-            song, index,
-            onOpenArtist = onOpenArtist,
-            horizontalPadding = 16.dp,
-            onLongPress = onLongPress,
-            dimmed = dimmed,
-            dimmedLabel = dimmedLabel,
-        ) { onClick() }
+        Column {
+            SongRow(
+                song, index,
+                onOpenArtist = onOpenArtist,
+                horizontalPadding = 16.dp,
+                onLongPress = onLongPress,
+                dimmed = dimmed,
+                dimmedLabel = dimmedLabel,
+                isCurrent = isCurrent,
+                isPlaying = isPlaying,
+                // 第 4 项：标题/歌手/序号/时长全走封面主题色
+                // （onContainer 带色相，副文降一档透明度）。
+                titleColor = theme?.onContainer,
+                subtitleColor = theme?.onContainer?.copy(alpha = 0.66f),
+            ) { onClick() }
+            // 长按行内展开（Cirro animateBounds 配方）：bounds
+            // spring 300/0.1 进、内容 fade200；收起 exitTween150。
+            AnimatedVisibility(
+                visible = expanded && !dimmed,
+                enter = expandVertically(TokiMotion.standard()) + fadeIn(TokiMotion.fade()),
+                exit = shrinkVertically(TokiMotion.exitTween()) + fadeOut(TokiMotion.exitTween()),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    InlineSongAction(
+                        label = stringResource(R.string.player_play_next),
+                        icon = Icons.Rounded.SkipNext,
+                        container = theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                        content = theme?.onContainer ?: MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = onPlayNext,
+                    )
+                    InlineSongAction(
+                        label = if (liked) stringResource(R.string.sheet_favorited) else stringResource(R.string.sheet_favorite),
+                        icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        container = if (liked) {
+                            theme?.accent ?: MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        content = if (liked) {
+                            theme?.accentOn ?: MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            theme?.onContainer ?: MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.weight(1f),
+                        onClick = onToggleLike,
+                    )
+                    InlineSongAction(
+                        label = stringResource(R.string.player_more),
+                        icon = Icons.Rounded.MoreHoriz,
+                        container = theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                        content = theme?.onContainer ?: MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = onMore,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 行内展开的单个色块按钮：icon + 文本横排居中，52dp 高。 */
+@Composable
+private fun InlineSongAction(
+    label: String,
+    icon: ImageVector,
+    container: Color,
+    content: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val detailHaze = com.tokimusic.app.ui.theme.LocalDetailHazeState.current
+    Row(
+        modifier.height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (detailHaze != null) {
+                    Modifier.then(com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, container))
+                } else {
+                    Modifier.background(container.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
+                },
+            )
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .pressBigButton(interaction)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = content, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(6.dp))
+        TokiText(
+            label,
+            style = MaterialTheme.typography.titleSmall,
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -302,17 +457,40 @@ fun DetailPlayControls(
     onDownload: (() -> Unit)? = null,
     downloadIcon: ImageVector = Icons.Rounded.Download,
     downloadInProgress: Boolean = false,
+    // 2026-12-11 第 1 项：大播放 pill 的封面主题色（accent/accentOn）；
+    // 空 = 原 inverseSurface 对。
+    playButtonBg: Color? = null,
+    playIconTint: Color? = null,
 ) {
     val modeInteraction = remember { MutableInteractionSource() }
     val downloadInteraction = remember { MutableInteractionSource() }
+    // 第 11 项：播放行整排玻璃——模板内采样详情背景真模糊 +
+    // 莫奈主题 veil；模板外回退同色 α0.45 veil。
+    val detailHaze = com.tokimusic.app.ui.theme.LocalDetailHazeState.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 2026-12-13 第 5 项：播放/顺序/下载三键长按指示文本
+        // （按钮下方，与顶部按钮同口径）。
+        TokiLongPressLabel(
+            when (buttonState) {
+                com.tokimusic.app.player.DetailPlayButtonState.Pause -> stringResource(R.string.common_pause)
+                com.tokimusic.app.player.DetailPlayButtonState.Resume -> stringResource(R.string.detail_resume)
+                com.tokimusic.app.player.DetailPlayButtonState.Play -> stringResource(R.string.common_play_all)
+            },
+            below = true,
+        ) {
         Box(
             // 0.1.21 第 7 项：播放钮走 inverseSurface 对（深色 = 白底黑标，
             // 与原写死值一字不变；浅色 = 墨底白标，白页上不再白钮消失）。
-            Modifier.height(56.dp).clip(RoundedCornerShape(percent = 50)).background(MaterialTheme.colorScheme.inverseSurface)
+            Modifier.height(56.dp).clip(RoundedCornerShape(percent = 50)).then(
+                if (detailHaze != null) {
+                    com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, playButtonBg ?: MaterialTheme.colorScheme.inverseSurface)
+                } else {
+                    Modifier.background((playButtonBg ?: MaterialTheme.colorScheme.inverseSurface).copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
+                },
+            )
                 .clickable { onPlayAll() }
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
@@ -324,11 +502,19 @@ fun DetailPlayControls(
                     com.tokimusic.app.player.DetailPlayButtonState.Resume -> stringResource(R.string.detail_resume)
                     com.tokimusic.app.player.DetailPlayButtonState.Play -> stringResource(R.string.common_play_all)
                 },
-                tint = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.size(28.dp),
+                tint = playIconTint ?: MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.size(28.dp),
             )
         }
+        }
+        TokiLongPressLabel(stringResource(R.string.detail_toggle_play_mode), below = true) {
         Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(modeButtonBg)
+            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).then(
+                    if (detailHaze != null) {
+                        com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, modeButtonBg)
+                    } else {
+                        Modifier.background(modeButtonBg.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
+                    },
+                )
                 .clickable(interactionSource = modeInteraction, indication = ripple()) { onToggleMode() }
                 .pressRebound(modeInteraction),
             contentAlignment = Alignment.Center,
@@ -346,10 +532,22 @@ fun DetailPlayControls(
                 modifier = Modifier.size(24.dp),
             )
         }
+        }
         if (onDownload != null) {
+            TokiLongPressLabel(
+                if (downloadInProgress) stringResource(R.string.detail_download_status) else stringResource(R.string.playlist_download),
+                below = true,
+            ) {
             Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(modeButtonBg)
-                    .clickable(interactionSource = downloadInteraction, indication = ripple(), enabled = !downloadInProgress) { onDownload() }
+                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).then(
+                    if (detailHaze != null) {
+                        com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, modeButtonBg)
+                    } else {
+                        Modifier.background(modeButtonBg.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
+                    },
+                )
+                    // 第 6 项：下载中/已下载点按打开状态查看，不再禁用。
+                    .clickable(interactionSource = downloadInteraction, indication = ripple()) { onDownload() }
                     .pressRebound(downloadInteraction),
                 contentAlignment = Alignment.Center,
             ) {
@@ -359,6 +557,7 @@ fun DetailPlayControls(
                     tint = modeIconTint,
                     modifier = Modifier.size(24.dp),
                 )
+            }
             }
         }
     }
@@ -390,3 +589,56 @@ internal fun detailFloatingHeaderIndex(pad: Boolean): Int = if (pad) 0 else 2
  * 首个可见项越过首项（流内项已滚出组合范围）才显示悬浮替身。 */
 internal fun floatingHeaderVisible(firstVisibleItemIndex: Int, headerItemIndex: Int): Boolean =
     firstVisibleItemIndex > headerItemIndex
+
+/**
+ * 下载状态查看（2026-12-13 第 6 项）：点下载后打开——下载中实时
+ * 进度（done/total + 失败数 + 进度条），结束后显示终局结果
+ * （成功/失败），已下载则显示本地已有首数。数据全部来自现有
+ * 下载管线（AppViewModel.downloadProgress / downloadResults /
+ * 下载登记），不造假。
+ */
+@Composable
+fun DownloadStatusDialog(
+    playlistName: String,
+    downloading: Boolean,
+    done: Int,
+    total: Int,
+    failed: Int,
+    downloadedCount: Int,
+    onDismiss: () -> Unit,
+) {
+    TokiDialog(
+        icon = Icons.Rounded.Download,
+        title = stringResource(R.string.detail_download_status),
+        subtitle = playlistName,
+        onDismiss = onDismiss,
+        confirmText = stringResource(R.string.settings_close),
+        onConfirm = onDismiss,
+        dismissText = null,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+            )
+            TokiText(
+                when {
+                    downloading -> stringResource(R.string.playlist_downloading, done, total)
+                    failed > 0 -> stringResource(R.string.detail_download_partial, done, total, failed)
+                    done > 0 -> stringResource(R.string.detail_download_complete, done)
+                    else -> stringResource(R.string.playlist_downloaded, downloadedCount)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (downloading && failed > 0) {
+                TokiText(
+                    stringResource(R.string.detail_download_failed_count, failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}

@@ -8,7 +8,7 @@ package com.tokimusic.desktop.data
  * 模型没有源字段；0148 起补齐，与 Android 同一口径（QQ 的 id 用
  * [qqSongId] 合成 Long、真实 mid 存 sourceId）。
  */
-enum class MusicSource { NETEASE, QQ, YOUTUBEMUSIC, LOCAL }
+enum class MusicSource { NETEASE, QQ, LOCAL }
 
 /**
  * QQ 歌的合成 Long id（Android qqSongId 逐字移植）：对 "qq:$songmid"
@@ -22,16 +22,6 @@ fun qqSongId(songmid: String): Long {
     for (b in "qq:$songmid".toByteArray(Charsets.UTF_8)) {
         h = h xor (b.toLong() and 0xFF)
         h *= 1099511628211L // FNV-1a 64 prime
-    }
-    return h
-}
-
-/** YouTube Music 歌曲的稳定合成 id（Android ytSongId 逐字移植）：同族 FNV-1a 64，前缀 "yt:" 隔离命名空间；videoId 存 Song.sourceId。 */
-fun ytSongId(videoId: String): Long {
-    var h = -3750763034362895579L
-    for (b in "yt:$videoId".toByteArray(Charsets.UTF_8)) {
-        h = h xor (b.toLong() and 0xFF)
-        h *= 1099511628211L
     }
     return h
 }
@@ -80,7 +70,7 @@ data class Song(
     val publishTime: Long = 0,
     /** 来源（Android Song.source 移植）；默认网易云，旧缓存无此字段按网易云读。 */
     val source: MusicSource = MusicSource.NETEASE,
-    /** 源内原生 id（QQ songmid / 本地文件绝对路径 / YT videoId）；网易云为空。 */
+    /** 源内原生 id（QQ songmid / 本地文件绝对路径）；网易云为空。 */
     val sourceId: String = "",
     /** QQ GetVkey 的文件名依据（media_mid，与 songmid 不同——0147 结论）；其他源为空。 */
     val mediaMid: String = "",

@@ -12,7 +12,7 @@ interface ApiSettings {
 }
 
 /** Persists the login cookie and the anonymous device id. (Swap SharedPreferences for EncryptedSharedPreferences before release.) */
-class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.QqSettings, com.tokimusic.app.data.api.YtVisitorStore {
+class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.QqSettings {
     private val prefs = context.getSharedPreferences("tokimusic_settings", Context.MODE_PRIVATE)
     override var cookie: String get() = prefs.getString("cookie", "") ?: ""
         set(v) { prefs.edit().putString("cookie", v).apply() }
@@ -42,10 +42,6 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 歌词逐字高亮开关（与播放器内的麦克风按钮同步）。0.1.15 第 5/6 项：
      * 改成 Compose 状态驱动——之前是 SharedPreferences 直值，播放器
      * 更多页里翻动后歌词视图不重组（与 0.1.14 大排查 S13 同根因）。 */
-    var karaokeHighlight: Boolean
-        get() = karaokeHighlightState.value
-        set(v) { karaokeHighlightState.value = v; prefs.edit().putBoolean("karaoke_highlight", v).apply() }
-    private val karaokeHighlightState = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("karaoke_highlight", true))
     /** 歌词翻译显示开关（0.1.15 第 5/6 项：同上，状态驱动）。 */
     var showTranslation: Boolean
         get() = showTranslationState.value
@@ -152,6 +148,9 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
      * 靠它判断 versionCode 是否变大；0 = 从未记录过）。 */
     var lastLaunchedVersionCode: Int get() = prefs.getInt("last_launched_version_code", 0)
         set(v) { prefs.edit().putInt("last_launched_version_code", v).apply() }
+    /** 启动教程已展示的 versionCode（第 9 项；同版本只弹一次）。 */
+    var onboardingShownVersion: Int get() = prefs.getInt("onboarding_shown_version", 0)
+        set(value) { prefs.edit().putInt("onboarding_shown_version", value).apply() }
     /** 首次登录时间戳（毫秒，第五轮第 24 项：TokiMusic 加入天数从它起算；
      * 0 = 未记录。已登录用户从装上本轮版本的首次启动开始算，之前无法回补；
      * 退出登录不清除——“第一次登录”只记一次）。 */
@@ -243,12 +242,6 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         set(v) { prefs.edit().putBoolean("netease_enabled", v).apply() }
     override var qqEnabled: Boolean get() = prefs.getBoolean("qq_enabled", false)
         set(v) { prefs.edit().putBoolean("qq_enabled", v).apply() }
-    /** YouTubeMusic 源开关（本轮 0124 第 19 项）：默认开，与网易云同口径。 */
-    var youtubeEnabled: Boolean get() = prefs.getBoolean("youtube_enabled", true)
-        set(v) { prefs.edit().putBoolean("youtube_enabled", v).apply() }
-    /** YouTube 匿名 visitorData 缓存（本轮 0124 第 19 项）：InnerTube 播放前置会话令牌，非登录凭据；过期由客户端刷新。 */
-    override var ytVisitorData: String get() = prefs.getString("yt_visitor_data", "") ?: ""
-        set(v) { prefs.edit().putString("yt_visitor_data", v).apply() }
     /** 上次播放队列（第六轮第二批第 2 项）：JSON 数组，元素 {id,name,artist,album,pic,duration,source,sourceId}；冷启动恢复队列不自动播放，MiniPlayer 显示最后一首。 */
     var lastQueueJson: String get() = prefs.getString("last_queue_json", "") ?: ""
         set(v) { prefs.edit().putString("last_queue_json", v).apply() }
@@ -339,7 +332,7 @@ private val SYNC_BOOLEAN_KEYS = listOf(
     "lyric_distance_blur", "lock_screen_lyrics_enabled", "live_lyrics_enabled",
     "floating_lyrics_enabled", "floating_lyrics_black", "algorithm_recommend_enabled",
     "scrobble_enabled", "spatial_audio_enabled", "check_update_on_launch",
-    "netease_enabled", "qq_enabled", "youtube_enabled",
+    "netease_enabled", "qq_enabled",
         )
 private val SYNC_STRING_KEYS = listOf("audio_quality", "last_search_source", "home_block_order")
 private val SYNC_INT_KEYS = listOf("lyric_timing_offset_ms")

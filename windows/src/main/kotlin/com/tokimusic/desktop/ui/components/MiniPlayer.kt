@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -94,6 +93,8 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onProTrigger: () -> Unit = {},
+    /** 详情页主题（统一模板）：在详情页时 MiniPlayer 走主题色玻璃。 */
+    theme: com.tokimusic.desktop.ui.theme.DetailCoverTheme? = null,
 ) {
     val lyricLine = miniPlayerLyricText(lyrics, positionMs, song.name)
     var proFiredWallMs by remember { mutableLongStateOf(0L) }
@@ -177,7 +178,15 @@ fun MiniPlayer(
                 )
             },
     ) {
-        MiniPlayerGlassBackdrop(shape = shape, veil = veil, modifier = Modifier.matchParentSize())
+        if (theme != null) {
+            com.tokimusic.desktop.ui.theme.TokiGlassBackdrop(
+                shape = shape,
+                modifier = Modifier.matchParentSize(),
+                overrideColor = theme.containerStrong,
+            )
+        } else {
+            MiniPlayerGlassBackdrop(shape = shape, veil = veil, modifier = Modifier.matchParentSize())
+        }
         Column {
             Row(
                 Modifier.padding(start = 9.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
@@ -186,7 +195,7 @@ fun MiniPlayer(
             ) {
                 AsyncCover(
                     song.picUrl,
-                    Modifier.size(50.dp).offset(x = 4.dp).clip(RoundedCornerShape(14.dp)),
+                    Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Crop,
                 )
                 Column(Modifier.weight(1f)) {

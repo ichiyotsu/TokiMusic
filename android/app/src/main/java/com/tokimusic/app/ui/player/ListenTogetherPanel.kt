@@ -51,12 +51,12 @@ import com.tokimusic.app.ui.components.TokiText
  * 未登录网易云时创建/加入由控制器提示先登录，面板照常打开。
  */
 @Composable
-fun ListenTogetherPanel(vm: AppViewModel, pad: Boolean, onDismiss: () -> Unit) {
+fun ListenTogetherPanel(vm: AppViewModel, pad: Boolean, hazeState: dev.chrisbanes.haze.HazeState? = null, onDismiss: () -> Unit) {
     val lt by vm.listenTogetherState.collectAsState()
     val profile by vm.profile.collectAsState()
     val playerState by vm.player.state.collectAsState()
     val context = LocalContext.current
-    TokiSheetContainer(onDismiss = onDismiss, docked = pad) {
+    TokiSheetContainer(onDismiss = onDismiss, docked = pad, hazeState = hazeState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TokiText(
                 stringResource(R.string.player_listen_together),

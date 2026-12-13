@@ -54,6 +54,9 @@ import com.tokimusic.desktop.player.DetailPlayButtonState
 import com.tokimusic.desktop.player.PlayMode
 import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.theme.CoverColors
+import com.tokimusic.desktop.ui.theme.DetailCoverTheme
+import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
+import com.tokimusic.desktop.ui.theme.TokiGlassParams
 import com.tokimusic.desktop.ui.theme.detailGradientColorAt
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 
@@ -259,10 +262,10 @@ fun DetailTitle(text: String, color: Color) {
 }
 
 /**
- * 详情页歌曲行（Android DetailSongRow，两页共用）：分段圆角（大 20dp /
- * 小 8dp）+ 统一行底色 + 行上下 4dp、页边 16dp；内部是共用的 [SongRow]。
- * 桌面 SongRow 无 dimmed 概念（单源、无源开关门控，见 0141 NOTES），
- * 故 Android 的 dimmed/dimmedLabel 两参数未移植。
+ * 详情页歌曲行（统一模板，2026-12-11 第 4 项）：分段圆角（大 20dp /
+ * 小 8dp）；有封面主题时行底 = 主题色 container veil α0.26 的更透
+ * 磨砂（全局玻璃的唯一例外档），行内标题/歌手/序号/时长走主题
+ * onContainer；无主题回落调用方行底色 + 中性文字。
  */
 @Composable
 fun DetailSongRow(
@@ -272,29 +275,41 @@ fun DetailSongRow(
     rowBackground: Color,
     onOpenArtist: (Long) -> Unit,
     onLongPress: ((Song) -> Unit)? = null,
+    theme: DetailCoverTheme? = null,
     onClick: () -> Unit,
 ) {
+    val shape = segmentedCorners(positionOf(index, size), 20.dp, small = 8.dp)
     Box(
         Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(segmentedCorners(positionOf(index, size), 20.dp, small = 8.dp))
-            .background(rowBackground),
+            .clip(shape),
     ) {
+        if (theme != null) {
+            TokiGlassBackdrop(
+                shape = shape,
+                modifier = Modifier.matchParentSize(),
+                overrideColor = theme.container,
+                veilAlpha = TokiGlassParams.detailListVeilAlpha,
+            )
+        } else {
+            Box(Modifier.matchParentSize().background(rowBackground))
+        }
         SongRow(
             song, index,
             onOpenArtist = onOpenArtist,
             horizontalPadding = 16.dp,
             onLongPress = onLongPress,
+            themedContentColor = theme?.onContainer,
         ) { onClick() }
     }
 }
 
 /**
- * 详情页播放控制组（Android DetailPlayControls，0.1.18 第 21 项 b）：
- * 白色大播放 pill（左）+ 顺序/随机单按钮（右，点按在顺序/随机间切换，
- * 只切模式不开始播放）。点播放 pill 按当前模式播全部歌曲（调用方决定）。
- * Android 的下载钮（0128 第 14 条）保留参数位：桌面无整单下载数据层，
- * 调用方传 null 不渲染（数据层差异，见 0141 NOTES）。
+ * 详情页播放控制组（统一模板）：播放 pill（主题 accent/accentOn，
+ * 无主题走 inverseSurface 对）+ 顺序钮 + 下载钮（主题色玻璃）。
+ * 三钮都有 hover 指示文本（桌面等价 Android 长按指示）：播放全部/
+ * 暂停/继续播放、切换播放顺序、下载歌单。下载钮恒可点——点击后
+ * 查看状态（Windows 无整单下载管线时由调用方如实说明，不造假）。
  */
 @Composable
 fun DetailPlayControls(
@@ -303,69 +318,113 @@ fun DetailPlayControls(
     modeIconTint: Color,
     onPlayAll: () -> Unit,
     onToggleMode: () -> Unit,
-    // 0.1.21：大播放钮跟随播放状态（队列正是本页时显示暂停/继续）。
     buttonState: DetailPlayButtonState = DetailPlayButtonState.Play,
     onDownload: (() -> Unit)? = null,
     downloadIcon: ImageVector = Icons.Rounded.Download,
     downloadInProgress: Boolean = false,
+    theme: DetailCoverTheme? = null,
 ) {
     val modeInteraction = remember { MutableInteractionSource() }
     val downloadInteraction = remember { MutableInteractionSource() }
+    val playLabel = when (buttonState) {
+        DetailPlayButtonState.Pause -> "暂停"
+        DetailPlayButtonState.Resume -> "继续播放"
+        DetailPlayButtonState.Play -> "播放全部"
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            // 0.1.21 第 7 项：播放钮走 inverseSurface 对（深色 = 白底黑标；
-            // 浅色 = 墨底白标）。
-            Modifier.height(56.dp).clip(RoundedCornerShape(percent = 50)).background(MaterialTheme.colorScheme.inverseSurface)
-                .clickable { onPlayAll() }
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (buttonState == DetailPlayButtonState.Pause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                when (buttonState) {
-                    DetailPlayButtonState.Pause -> "暂停"
-                    DetailPlayButtonState.Resume -> "继续播放"
-                    DetailPlayButtonState.Play -> "播放全部"
-                },
-                tint = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.size(28.dp),
-            )
-        }
-        Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(modeButtonBg)
-                .clickable(interactionSource = modeInteraction, indication = ripple()) { onToggleMode() }
-                .pressRebound(modeInteraction),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                when (playMode) {
-                    PlayMode.Sequential -> Icons.Rounded.FormatListNumbered
-                    PlayMode.Shuffle -> Icons.Rounded.Shuffle
-                    PlayMode.RepeatAll -> Icons.Rounded.Repeat
-                    PlayMode.RepeatOne -> Icons.Rounded.RepeatOne
-                    PlayMode.Reverse -> Icons.Rounded.SwapVert
-                },
-                "切换播放模式",
-                tint = modeIconTint,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        if (onDownload != null) {
+        TokiLongPressLabel(playLabel) {
             Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(modeButtonBg)
-                    .clickable(interactionSource = downloadInteraction, indication = ripple(), enabled = !downloadInProgress) { onDownload() }
-                    .pressRebound(downloadInteraction),
+                Modifier.height(56.dp).clip(RoundedCornerShape(percent = 50))
+                    .background(theme?.accent ?: MaterialTheme.colorScheme.inverseSurface)
+                    .clickable { onPlayAll() }
+                    .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    downloadIcon,
-                    "下载歌单",
-                    tint = modeIconTint,
+                    if (buttonState == DetailPlayButtonState.Pause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    playLabel,
+                    tint = theme?.accentOn ?: MaterialTheme.colorScheme.inverseOnSurface,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+        TokiLongPressLabel("切换播放顺序") {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                    .clickable(interactionSource = modeInteraction, indication = ripple()) { onToggleMode() }
+                    .pressRebound(modeInteraction),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (theme != null) {
+                    TokiGlassBackdrop(
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.matchParentSize(),
+                        overrideColor = theme.containerStrong,
+                    )
+                } else {
+                    Box(Modifier.matchParentSize().background(modeButtonBg))
+                }
+                Icon(
+                    when (playMode) {
+                        PlayMode.Sequential -> Icons.Rounded.FormatListNumbered
+                        PlayMode.Shuffle -> Icons.Rounded.Shuffle
+                        PlayMode.RepeatAll -> Icons.Rounded.Repeat
+                        PlayMode.RepeatOne -> Icons.Rounded.RepeatOne
+                        PlayMode.Reverse -> Icons.Rounded.SwapVert
+                    },
+                    "切换播放顺序",
+                    tint = theme?.onContainer ?: modeIconTint,
                     modifier = Modifier.size(24.dp),
                 )
             }
         }
+        if (onDownload != null) {
+            TokiLongPressLabel(if (downloadInProgress) "下载状态" else "下载歌单") {
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                        .clickable(interactionSource = downloadInteraction, indication = ripple()) { onDownload() }
+                        .pressRebound(downloadInteraction),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (theme != null) {
+                        TokiGlassBackdrop(
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.matchParentSize(),
+                            overrideColor = theme.containerStrong,
+                        )
+                    } else {
+                        Box(Modifier.matchParentSize().background(modeButtonBg))
+                    }
+                    Icon(
+                        downloadIcon,
+                        "下载歌单",
+                        tint = theme?.onContainer ?: modeIconTint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
     }
+}
+
+/**
+ * 下载状态对话框（等价形态）：Windows 无整单下载管线，状态如实
+ * 显示「未下载 / 不可用」，不伪造进度、完成数或失败数。管线落地
+ * 后在此接真实进度（Android DownloadStatusDialog 同位）。
+ */
+@Composable
+fun DownloadStatusDialog(playlistName: String, trackCount: Int, onDismiss: () -> Unit) {
+    TokiDialog(
+        icon = Icons.Rounded.Download,
+        title = "下载歌单",
+        subtitle = "「$playlistName」共 $trackCount 首。Windows 版暂无整单下载管线，尚未开始下载；" +
+            "歌曲可在线播放，本地导入的音乐在媒体库「本地」中管理。",
+        onDismiss = onDismiss,
+        dismissText = null,
+        confirmText = "知道了",
+        onConfirm = onDismiss,
+    )
 }

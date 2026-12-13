@@ -36,6 +36,8 @@ import com.tokimusic.app.data.sync.GoogleConfig
 import com.tokimusic.app.data.sync.GoogleSignInResult
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.Avatar
+import com.tokimusic.app.ui.components.TokiSlider
+import com.tokimusic.app.ui.components.TokiSwitch
 import com.tokimusic.app.ui.components.SegmentPosition
 import com.tokimusic.app.ui.components.TokiDialog
 import com.tokimusic.app.ui.components.TokiSettingsCard
@@ -195,7 +197,7 @@ private fun TokiAccountPage(vm: AppViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(checked = autoSync, onCheckedChange = { vm.setAutoSync(it) })
+                            TokiSwitch(checked = autoSync, onCheckedChange = { vm.setAutoSync(it) })
                         }
                     }
                 }

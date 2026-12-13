@@ -28,16 +28,16 @@ class GlassAndMiniPlayerTest {
         assertEquals(1f, half.alpha, 0.001f)
     }
 
-    @Test fun strongChipIsLighterThanRegularInDark() {
-        // Dark theme over the black page colour: strong glass carries a 30%
-        // white tint + a 45% surfaceContainer veil vs the regular 20% / 24%,
-        // so the strong chip must end up lighter.
+    @Test fun glassRecipeIsUnified() {
+        // 大改版统一配方：regular 与 strong 同值（veil 0.45 + 深色白
+        // tint 30%），不再分档。
         val sc = Color(0xFF1C1C1E)
         val regular = glassChipColor(strong = false, dark = true, backdrop = Color.Black, surfaceContainer = sc)
         val strong = glassChipColor(strong = true, dark = true, backdrop = Color.Black, surfaceContainer = sc)
-        assertTrue(strong.red > regular.red, "strong $strong should be lighter than regular $regular")
+        assertEquals(strong, regular)
         assertEquals(1f, regular.alpha, 0.001f)
-        assertEquals(1f, strong.alpha, 0.001f)
+        // 黑底 + 白 tint 30% 后 veil 45%：红通道约 0.3*0.55+0.11*0.45。
+        assertEquals(0.3f * 0.55f + sc.red * 0.45f, regular.red, 0.01f)
     }
 
     @Test fun lightChipStaysLight() {

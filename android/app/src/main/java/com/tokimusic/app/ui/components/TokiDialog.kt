@@ -16,11 +16,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.tokimusic.app.ui.theme.TokiMotion
 
 /**
  * 全应用统一弹窗（0.1.21）：结构固定——
@@ -44,7 +54,17 @@ fun TokiDialog(
     confirmDestructive: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
+    // 小弹窗（Cirro ModalBottomDialog 量级）：内容 scale 0.92→1 +
+    // fade，spring 250/-0.1 过阻尼无回弹。Dialog 窗口退场由系统
+    // 即时卸载、无退场动画通道（不为此自研窗口层），进场单侧落地。
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
     Dialog(onDismissRequest = onDismiss) {
+      AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(TokiMotion.dialog(), initialScale = 0.92f) + fadeIn(TokiMotion.scrimTween()),
+        exit = fadeOut(TokiMotion.exitTween()),
+      ) {
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
@@ -93,5 +113,6 @@ fun TokiDialog(
                 }
             }
         }
+      }
     }
 }

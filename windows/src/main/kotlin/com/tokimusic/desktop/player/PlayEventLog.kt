@@ -188,7 +188,6 @@ class PlayEventLog(
         const val MAX_RAW_EVENTS = 20_000
         const val SOURCE_NETEASE = "NETEASE"
         const val SOURCE_QQ = "QQ"
-        const val SOURCE_YOUTUBEMUSIC = "YOUTUBEMUSIC"
         const val SOURCE_LOCAL = "LOCAL"
         const val COMPACT_INTERVAL_MS = 7L * 24 * 3600 * 1000
     }

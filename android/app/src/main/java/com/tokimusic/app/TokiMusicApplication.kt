@@ -3,13 +3,12 @@ import android.app.Application
 import com.tokimusic.app.data.SettingsStore
 import com.tokimusic.app.data.api.NeteaseClient
 import com.tokimusic.app.data.api.QqClient
-import com.tokimusic.app.data.api.YtMusicClient
 import com.tokimusic.app.player.FloatingLyricsController
 import com.tokimusic.app.player.LockScreenLyricsController
 import com.tokimusic.app.player.PlayerController
 import com.tokimusic.app.ui.theme.TokiUiHolder
 class TokiMusicApplication : Application() {
-    lateinit var store: SettingsStore; lateinit var api: NeteaseClient; lateinit var qqClient: QqClient; lateinit var ytClient: YtMusicClient; lateinit var player: PlayerController
+    lateinit var store: SettingsStore; lateinit var api: NeteaseClient; lateinit var qqClient: QqClient; lateinit var player: PlayerController
     lateinit var floatingLyrics: FloatingLyricsController
     lateinit var lockScreenLyrics: LockScreenLyricsController
     override fun onCreate() {
@@ -19,7 +18,7 @@ class TokiMusicApplication : Application() {
         // 0127 第 9 条：非 Compose 层的本地化文案入口，先于各组件初始化。
         com.tokimusic.app.data.AppStrings.init(this)
         TokiUiHolder.load(this)
-        store = SettingsStore(this); api = NeteaseClient(store); qqClient = QqClient(store); ytClient = YtMusicClient(store); player = PlayerController(this)
+        store = SettingsStore(this); api = NeteaseClient(store); qqClient = QqClient(store); player = PlayerController(this)
         // 悬浮歌词（0.1.21 追加）：Application 级控制器，开关关时轮询
         // 只读设置、不建窗；见 player/FloatingLyrics.kt。
         floatingLyrics = FloatingLyricsController(this, store, player).also { it.start() }

@@ -1,8 +1,15 @@
 package com.tokimusic.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
+import com.tokimusic.app.ui.theme.TokiMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -98,10 +105,42 @@ fun OverlayTitleHeader(
     // （isPageNameTitle），本组件只负责应用。
     titleFontFamily: FontFamily? = null,
     titleFontWeight: FontWeight? = null,
+    // 2026-12-11：详情页封面主题色——非空时返回 chip 与标题 chip 底
+    // 改主题容器色、图标/标题字改主题 on 色；空 = 原玻璃 + onSurface。
+    chipContainerColor: Color? = null,
+    chipContentColor: Color? = null,
 ) {
     val density = LocalDensity.current
-    val content = MaterialTheme.colorScheme.onSurface
+    val content = chipContentColor ?: MaterialTheme.colorScheme.onSurface
     val titleShape = RoundedCornerShape(percent = 50)
+    // 2026-12-12 第 5 项：二级页顶栏两段式进出——进入时标题先
+    // 右移让位（slot 展开）、返回钮再从左侧弹出；退出时返回钮
+    // 先弹出去、标题再移回。slotProgress 管标题位移（返回钮槽
+    // 宽 0→68dp 含 12dp 间距），chipProgress 管返回钮滑入/出
+    // 与透明度；时序先后分明，参数走 Motion token。首帧即二级
+    // 页（onBack 非空）直接落位不播；onBack 变空后保留最后的
+    // 回调渲染到退出动画结束。
+    val slotProgress = remember { Animatable(if (onBack != null) 1f else 0f) }
+    val chipProgress = remember { Animatable(if (onBack != null) 1f else 0f) }
+    var backComposed by remember { mutableStateOf(onBack != null) }
+    var lastOnBack by remember { mutableStateOf(onBack) }
+    if (onBack != null) lastOnBack = onBack
+    LaunchedEffect(onBack != null) {
+        if (onBack != null) {
+            backComposed = true
+            if (slotProgress.value < 1f) {
+                slotProgress.animateTo(1f, TokiMotion.standard())
+            }
+            if (chipProgress.value < 1f) {
+                chipProgress.animateTo(1f, TokiMotion.menuEnter())
+            }
+        } else if (backComposed) {
+            chipProgress.animateTo(0f, TokiMotion.menuExit())
+            slotProgress.animateTo(0f, TokiMotion.standard())
+            backComposed = false
+            lastOnBack = null
+        }
+    }
     Row(
         modifier
             // 0.1.18 第 17 项曾无条件把顶栏注册为 haze 源，好让设置遮罩
@@ -134,9 +173,23 @@ fun OverlayTitleHeader(
                 leading()
                 Spacer(Modifier.width(tokiSpace("md")))
             }
-            if (onBack != null) {
-                TokiScrollBackChip(hazeState, onBack, strong = strong)
-                Spacer(Modifier.width(tokiSpace("md")))
+            if (backComposed && lastOnBack != null) {
+                // 槽宽随 slotProgress 展开/收回，标题被推右/移回；
+                // 返回钮在槽内随 chipProgress 从左侧弹出/弹回。
+                Box(
+                    Modifier
+                        .width((68f * slotProgress.value).coerceIn(0f, 76f).dp)
+                        .clipToBounds(),
+                ) {
+                    Box(
+                        Modifier.graphicsLayer {
+                            translationX = -(1f - chipProgress.value) * 68.dp.toPx()
+                            alpha = chipProgress.value.coerceIn(0f, 1f)
+                        },
+                    ) {
+                        TokiScrollBackChip(hazeState, lastOnBack!!, strong = strong, containerColor = chipContainerColor, contentColor = chipContentColor)
+                    }
+                }
             }
             Box(
                 Modifier
@@ -146,7 +199,7 @@ fun OverlayTitleHeader(
                     // 第六轮第 3 项：底色在 graphicsLayer 之内——与文字一起淡入淡出、
                     // 一起上移；放外面时 alpha 管不到底色，进页会留一个空黑框。
                     .graphicsLayer { alpha = titleAlpha; translationY = titleOffsetY }
-                    .let { if (titleSolidColor != null) it.background(titleSolidColor, titleShape) else it },
+                    .let { if (titleSolidColor != null && chipContainerColor == null) it.background(titleSolidColor, titleShape) else it },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 TokiScrollChipBackdrop(
@@ -154,17 +207,17 @@ fun OverlayTitleHeader(
                     hazeState = hazeState,
                     strong = strong,
                     modifier = Modifier.matchParentSize(),
+                    overrideColor = chipContainerColor,
                 )
                 // Round 3 item 20: the title text crossfades/slides up when the
                 // top-bar title switches (Home sections: 主页 / 推荐歌单 / 推荐新歌).
                 // 0.1.18 第 6 项：淡入淡出走 effects spec、上下滑走 spatial spec
                 //（MD3E motionScheme；之前是手写 tween(300)）。
-                val scheme = MaterialTheme.motionScheme
-                AnimatedContent(
+                            AnimatedContent(
                     targetState = title,
                     transitionSpec = {
-                        (fadeIn(scheme.defaultEffectsSpec()) + slideInVertically(scheme.defaultSpatialSpec()) { it / 4 }) togetherWith
-                            (fadeOut(scheme.defaultEffectsSpec()) + slideOutVertically(scheme.defaultSpatialSpec()) { -it / 4 })
+                        (fadeIn(TokiMotion.fade()) + slideInVertically(TokiMotion.standard()) { it / 4 }) togetherWith
+                            (fadeOut(TokiMotion.fade()) + slideOutVertically(TokiMotion.standard()) { -it / 4 })
                     },
                     label = "headerTitle",
                 ) { currentTitle ->
@@ -215,10 +268,12 @@ fun TokiScrollBackChip(
     hazeState: HazeState,
     onClick: () -> Unit,
     strong: Boolean = false,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val content = MaterialTheme.colorScheme.onSurface
-    TokiLongPressLabel(stringResource(R.string.common_back)) {
+    val content = contentColor ?: MaterialTheme.colorScheme.onSurface
+    TokiLongPressLabel(stringResource(R.string.common_back), below = true) {
         Box(
             Modifier
                 .size(56.dp)
@@ -232,6 +287,7 @@ fun TokiScrollBackChip(
                 hazeState = hazeState,
                 strong = strong,
                 modifier = Modifier.matchParentSize(),
+                overrideColor = containerColor,
             )
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
@@ -253,10 +309,14 @@ fun TokiGlassIconButton(
     icon: ImageVector,
     label: String,
     hazeState: HazeState,
+    // 2026-12-11：详情页封面主题色（收藏/关注钮）；空 = 原玻璃。
+    // 放在 onClick 之前，保证既有尾随 lambda 调用不变。
+    containerColor: Color? = null,
+    contentColor: Color? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    TokiLongPressLabel(label) {
+    TokiLongPressLabel(label, below = true) {
         Box(
             Modifier
                 .size(56.dp)
@@ -269,11 +329,12 @@ fun TokiGlassIconButton(
                 shape = CircleShape,
                 hazeState = hazeState,
                 modifier = Modifier.matchParentSize(),
+                overrideColor = containerColor,
             )
             Icon(
                 icon,
                 contentDescription = label,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = contentColor ?: MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(24.dp),
             )
         }

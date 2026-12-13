@@ -15,9 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -143,6 +141,8 @@ import com.tokimusic.app.ui.AuthState
 import com.tokimusic.app.data.model.MusicSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.tokimusic.app.ui.components.Avatar
+import com.tokimusic.app.ui.components.TokiSlider
+import com.tokimusic.app.ui.components.TokiSwitch
 import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.TokiDialog
 import com.tokimusic.app.ui.components.TokiGlassIconButton
@@ -154,6 +154,7 @@ import com.tokimusic.app.ui.components.defaultCustomId
 import com.tokimusic.app.ui.components.positionOf
 import com.tokimusic.app.ui.components.segmentedCorners
 import com.tokimusic.app.ui.theme.CoverColors
+import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.TokiLogoutRed
 import com.tokimusic.app.ui.theme.settingsSheetGlassVeil
@@ -223,18 +224,23 @@ private fun settingsGroupEnterModifier(
 ): Modifier {
     var visible by remember { mutableStateOf(key in shown) }
     LaunchedEffect(Unit) {
-        shown += key
-        visible = true
+        if (key !in shown) {
+            // stagger 延迟后入场：透明度 tween200、位移 standard
+            // 300/0.1（Cirro 分工），不再双 tween。
+            kotlinx.coroutines.delay(index * 45L)
+            shown += key
+            visible = true
+        }
     }
     val density = LocalDensity.current
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(220, delayMillis = index * 45),
+        animationSpec = TokiMotion.fade(),
         label = "settings-group-alpha",
     )
     val offsetYPx by animateFloatAsState(
         targetValue = if (visible) 0f else with(density) { 12.dp.toPx() },
-        animationSpec = tween(220, delayMillis = index * 45),
+        animationSpec = TokiMotion.standard(),
         label = "settings-group-offset",
     )
     return Modifier.graphicsLayer {
@@ -278,6 +284,9 @@ fun SettingsOverlay(
     coverColors: CoverColors?,
     // 本轮（0130）第 5 条：Pad 时一级页双列（左账号 / 右设置）。
     pad: Boolean = false,
+    // 大改版 Phase A：作为「我的」一级区时底栏+MiniPlayer 悬浮在
+    // 内容之上，列表底距需让出（覆盖页形态传 0，行为不变）。
+    bottomPadding: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
     // 本轮（0136）第 11 条：成就页的来源详情状态（手机 = 二级页开
@@ -309,7 +318,6 @@ fun SettingsOverlay(
     val qqProfile by vm.qqProfile.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
-    val youtubeEnabled by vm.youtubeEnabled.collectAsState()
     // 0.1.13 第 4 项：QQ 是否登录只看凭证（见 AppViewModel.qqLoggedIn）。
     val qqLoggedIn by vm.qqLoggedIn.collectAsState()
     // 0.1.13 第 18 项：自定义头像 / 显示名 / ID。
@@ -333,19 +341,16 @@ fun SettingsOverlay(
     val glassVeil = settingsSheetGlassVeil(coverColors, lightMode = !LocalDarkTheme.current)
     val sheetBg = glassVeil ?: MaterialTheme.colorScheme.surfaceContainerLow
 
-    val touchSwallow = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .fillMaxSize()
-            // 覆盖页吞掉空白处触摸，避免漏到下层页面（与受限闸门页同法）。
-            .clickable(interactionSource = touchSwallow, indication = null) { }
-            .then(
-                if (glassVeil != null) {
-                    Modifier.tokiContentGlassMiniPlayer(hazeState, glassVeil)
-                } else {
-                    Modifier.background(sheetBg)
-                },
-            ),
+    // 2026-12-13 第 10 项：手机形态改两档面板（默认 2/3 屏高、
+    // 上滑撑满，与播放器「更多」页一致）；Pad 保持全屏覆盖。
+    SettingsSheetShell(
+        pad = pad,
+        onClose = onClose,
+        background = if (glassVeil != null) {
+            Modifier.tokiContentGlassMiniPlayer(hazeState, glassVeil)
+        } else {
+            Modifier.background(sheetBg)
+        },
     ) {
         Column(Modifier.fillMaxSize()) {
             OverlayTitleHeader(
@@ -377,9 +382,8 @@ fun SettingsOverlay(
             // 本轮（0128）第 1 条 b：内容 Box 不再留 bottom 24dp——旧
             // 实现列表与底部淡出都停在距屏底 24dp 处、下方空一条。
             // 内容直达屏底，呼吸位移进列表自己的 contentPadding。
-            Box(Modifier.weight(1f).padding(horizontal = 24.dp)) {
-                val motionScheme = MaterialTheme.motionScheme
-                if (pad) {
+            Box(Modifier.weight(1f).padding(horizontal = 24.dp).padding(bottom = if (pad && bottomPadding != androidx.compose.ui.unit.Dp.Unspecified) bottomPadding else 0.dp)) {
+                                if (pad) {
                     // 本轮（0136）第 10 条：Pad 改滑动主从——点入口后
                     // 入口列整体左移到「4」位、账号区左滑出、二级页
                     // 内容在右「6」区打开；返回反向滑回。实现与动画
@@ -391,7 +395,7 @@ fun SettingsOverlay(
                         accountContent = {
                             mainAccountSections(
                                 vm, theme, onTheme, profile, authState, qqProfile,
-                                neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn,
+                                neteaseEnabled, qqEnabled, qqLoggedIn,
                                 customAvatarPath, customDisplayName, customUserId,
                                 { showLogin = it },
                                 { showQqLogin = it }, { sourceConfirm = it },
@@ -401,7 +405,7 @@ fun SettingsOverlay(
                         entryContent = {
                             mainEntrySections(
                                 vm, theme, onTheme, profile, authState, qqProfile,
-                                neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn,
+                                neteaseEnabled, qqEnabled, qqLoggedIn,
                                 customAvatarPath, customDisplayName, customUserId,
                                 { showLogin = it },
                                 { showQqLogin = it }, { sourceConfirm = it },
@@ -428,11 +432,11 @@ fun SettingsOverlay(
                     targetState = sub,
                     transitionSpec = {
                         if (targetState != null) {
-                            (slideInHorizontally(motionScheme.defaultSpatialSpec()) { it } + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                                (slideOutHorizontally(motionScheme.defaultSpatialSpec()) { -it } + fadeOut(motionScheme.defaultEffectsSpec()))
+                            (slideInHorizontally(TokiMotion.push()) { it } + fadeIn(TokiMotion.fade())) togetherWith
+                                (slideOutHorizontally(TokiMotion.push()) { -it } + fadeOut(TokiMotion.fade()))
                         } else {
-                            (slideInHorizontally(motionScheme.defaultSpatialSpec()) { -it } + fadeIn(motionScheme.defaultEffectsSpec())) togetherWith
-                                (slideOutHorizontally(motionScheme.defaultSpatialSpec()) { it } + fadeOut(motionScheme.defaultEffectsSpec()))
+                            (slideInHorizontally(TokiMotion.pop()) { -it } + fadeIn(TokiMotion.fade())) togetherWith
+                                (slideOutHorizontally(TokiMotion.pop()) { it } + fadeOut(TokiMotion.fade()))
                         }.using(SizeTransform(clip = false))
                     },
                     label = "settings-sub-page",
@@ -452,7 +456,7 @@ fun SettingsOverlay(
                     // 64dp 栏内居中的约 4dp 视觉间隙）；底 padding
                     // 24dp 是滚到底时末组离屏底的呼吸位（在列表内，
                     // 不是旧实现那种列表外的空带）。
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + if (bottomPadding == androidx.compose.ui.unit.Dp.Unspecified) 0.dp else bottomPadding),
                     // 0.1.16 第 2 条：组间统一 12dp——每组是一个 item，
                     // 间距全由这里的 spacedBy(12.dp) 给；组内分段圆角的
                     // 4dp 细缝在组内 Column 里给（见 mainSections 与各
@@ -462,7 +466,7 @@ fun SettingsOverlay(
                     when (targetSub) {
                         null -> mainSections(
                             vm, theme, onTheme, profile, authState, qqProfile,
-                            neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn,
+                            neteaseEnabled, qqEnabled, qqLoggedIn,
                             customAvatarPath, customDisplayName, customUserId,
                             { showLogin = it },
                             { showQqLogin = it }, { sourceConfirm = it },
@@ -574,7 +578,7 @@ private fun PadSettingsSlidingLayout(
     LaunchedEffect(sub) { if (sub != null) shownSub = sub }
     val progress by animateFloatAsState(
         targetValue = if (sub != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = TokiMotion.cirroSpring(360, 0f),
         label = "settings-pad-master-detail",
     )
     LaunchedEffect(progress) { if (progress == 0f && sub == null) shownSub = null }
@@ -702,7 +706,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainSections(
     qqProfile: com.tokimusic.app.data.api.QqProfile?,
     neteaseEnabled: Boolean,
     qqEnabled: Boolean,
-    youtubeEnabled: Boolean,
     qqLoggedIn: Boolean,
     customAvatarPath: String,
     customDisplayName: String,
@@ -716,8 +719,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainSections(
 ) {
     // 本轮（0130）第 5 条：拆成账号区 + 设置入口两半——手机版仍按
     // 原顺序拼在同一列（行为不变），Pad 版一级页分置左右两列。
-    mainAccountSections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, onOpenSub)
-    mainEntrySections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, null, onOpenSub)
+    mainAccountSections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, onOpenSub)
+    mainEntrySections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, null, onOpenSub)
 }
 
 /**
@@ -734,7 +737,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
     qqProfile: com.tokimusic.app.data.api.QqProfile?,
     neteaseEnabled: Boolean,
     qqEnabled: Boolean,
-    youtubeEnabled: Boolean,
     qqLoggedIn: Boolean,
     customAvatarPath: String,
     customDisplayName: String,
@@ -760,7 +762,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
         // 放在 Card 外层记，避免在 profile 条件分支里记动画状态。
         val chevronRotation by animateFloatAsState(
             targetValue = if (editing) 180f else 0f,
-            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            animationSpec = TokiMotion.standard(),
             label = "editChevron",
         )
         // 0.1.21：编辑区预填当前登录用户的真实值——User 预填昵称
@@ -859,10 +861,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
             //（淡入 + 纵向展开 / 淡出 + 纵向收起），不再生硬跳变。
             AnimatedVisibility(
                 visible = editing && profile != null,
-                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                    expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                exit = fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                    shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                enter = fadeIn(TokiMotion.fade()) +
+                    expandVertically(TokiMotion.standard()),
+                exit = fadeOut(TokiMotion.exitTween()) +
+                    shrinkVertically(TokiMotion.exitTween()),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
@@ -962,21 +964,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
                 onLogin = { onShowQqLogin(true) },
                 // 0.1.15 第 21 项：同组分段（本轮三源：QQ 改中项）。
-                position = SegmentPosition.Middle,
-            )
-            // 本轮（0124）第 19 项：YouTubeMusic 源行——无账号体系
-            // （无需登录、无退出），只有启用开关，默认开。
-            SourceRow(
-                name = "YouTubeMusic",
-                iconRes = R.drawable.ic_source_youtube,
-                iconTint = com.tokimusic.app.ui.components.YtBadgeBackground,
-                accountText = stringResource(R.string.settings_no_login_needed),
-                loggedIn = false,
-                enabled = youtubeEnabled,
-                onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.YOUTUBEMUSIC, it)) },
-                onLogout = {},
-                onLogin = {},
-                requiresLogin = false,
                 position = SegmentPosition.Last,
             )
         }
@@ -1015,7 +1002,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
     qqProfile: com.tokimusic.app.data.api.QqProfile?,
     neteaseEnabled: Boolean,
     qqEnabled: Boolean,
-    youtubeEnabled: Boolean,
     qqLoggedIn: Boolean,
     customAvatarPath: String,
     customDisplayName: String,
@@ -1153,26 +1139,18 @@ fun formatJoinDate(epochMs: Long): String {
  */
 fun joinedDaysEntries(
     firstLoginMs: Long,
-    neteaseCreateDays: Int?,
     nowMs: Long,
 ): List<JoinedDayEntry> {
-    val entries = mutableListOf<JoinedDayEntry>()
-    if (firstLoginMs > 0L) {
-        entries += JoinedDayEntry(
+    // 2026-12-11 第 8 项：网易云等级/时长同步删除，成就只留本地
+    // TokiMusic 陪伴天数。
+    if (firstLoginMs <= 0L) return emptyList()
+    return listOf(
+        JoinedDayEntry(
             "TokiMusic", R.drawable.ic_launcher_foreground,
             daysSince(firstLoginMs, nowMs).toInt(),
             joinedDateText = formatJoinDate(firstLoginMs),
-        )
-    }
-    if (neteaseCreateDays != null) {
-        entries += JoinedDayEntry(
-            "NeteaseMusic",
-            R.drawable.ic_source_netease,
-            if (neteaseCreateDays >= 0) neteaseCreateDays else null,
-            joinedDateText = if (neteaseCreateDays >= 0) formatJoinDate(nowMs - neteaseCreateDays * 86_400_000L) else null,
-        )
-    }
-    return entries
+        ),
+    )
 }
 
 /** 本轮（0124）第 7 项：成就详情（纯函数，JVM 单测覆盖）——点勋章卡看详情：名称、说明、进度/解锁状态。 */
@@ -1191,8 +1169,6 @@ data class AchievementDetail(
 data class AchievementLabels(
     val tokiTitle: String = "TokiMusic 陪伴",
     val tokiDesc: String = "从第一次在 TokiMusic 登录起计算的陪伴天数。",
-    val neteaseTitle: String = "NeteaseMusic 陪伴",
-    val neteaseDesc: String = "NeteaseMusic 账号的注册天数，由 NeteaseMusic 返回。",
     val joinedDaysTemplate: String = "已加入 %1\$d 天",
     val joinedDaysUnknown: String = "已加入 — 天",
     val achieved: String = "已达成",
@@ -1205,12 +1181,6 @@ fun achievementDetail(entry: JoinedDayEntry, labels: AchievementLabels = Achieve
         description = labels.tokiDesc,
         progressText = entry.days?.let { labels.joinedDaysTemplate.format(it) } ?: labels.joinedDaysUnknown,
         statusText = labels.achieved,
-    )
-    "NeteaseMusic" -> AchievementDetail(
-        title = labels.neteaseTitle,
-        description = labels.neteaseDesc,
-        progressText = entry.days?.let { labels.joinedDaysTemplate.format(it) } ?: labels.joinedDaysUnknown,
-        statusText = if (entry.days != null) labels.achieved else labels.achievedDaysUnknown,
     )
     else -> AchievementDetail(
         title = entry.label,
@@ -1248,7 +1218,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.achievementsSection(
 ) {
     val entries = joinedDaysEntries(
         vm.store.firstLoginMs,
-        profile?.createDays,
         System.currentTimeMillis(),
     )
     if (pad) {
@@ -1361,8 +1330,6 @@ private fun AchievementDetailPane(entry: JoinedDayEntry, modifier: Modifier = Mo
         AchievementLabels(
             tokiTitle = stringResource(R.string.settings_companion_toki_title),
             tokiDesc = stringResource(R.string.settings_companion_toki_desc),
-            neteaseTitle = stringResource(R.string.settings_companion_netease_title),
-            neteaseDesc = stringResource(R.string.settings_companion_netease_desc),
             joinedDaysTemplate = stringResource(R.string.settings_joined_days),
             joinedDaysUnknown = stringResource(R.string.settings_joined_days_unknown),
             achieved = stringResource(R.string.settings_achieved),
@@ -1445,7 +1412,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
         SettingsSubCard(onClick = { val nv = !scrobble; scrobble = nv; vm.store.scrobbleEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = scrobble,
                     onCheckedChange = { scrobble = it; vm.store.scrobbleEnabled = it },
                 )
@@ -1483,7 +1450,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                 )
-                Switch(
+                TokiSwitch(
                     checked = vm.store.algorithmRecommendEnabled,
                     onCheckedChange = null,
                     enabled = false,
@@ -1510,7 +1477,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
         SettingsSubCard(onClick = { val nv = !checkOnLaunch; checkOnLaunch = nv; vm.store.checkUpdateOnLaunch = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_check_update_on_start), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = checkOnLaunch,
                     onCheckedChange = { checkOnLaunch = it; vm.store.checkUpdateOnLaunch = it },
                 )
@@ -1607,13 +1574,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
             SettingsSubCard(SegmentPosition.First, onClick = { onTheme(theme.copy(lightMode = !theme.lightMode)) }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_light_mode), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = theme.lightMode, onCheckedChange = { onTheme(theme.copy(lightMode = it)) })
+                    TokiSwitch(checked = theme.lightMode, onCheckedChange = { onTheme(theme.copy(lightMode = it)) })
                 }
             }
             SettingsSubCard(SegmentPosition.Last, onClick = { onTheme(theme.copy(reduceMotion = !theme.reduceMotion)) }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_reduce_motion), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = theme.reduceMotion, onCheckedChange = { onTheme(theme.copy(reduceMotion = it)) })
+                    TokiSwitch(checked = theme.reduceMotion, onCheckedChange = { onTheme(theme.copy(reduceMotion = it)) })
                 }
             }
         }
@@ -1724,7 +1691,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
         }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_spatial_audio), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = spatialAudio,
                     onCheckedChange = {
                         spatialAudio = it
@@ -1820,7 +1787,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             SettingsSubCard(SegmentPosition.First, onClick = { val nv = !showTranslation; showTranslation = nv; vm.store.showTranslation = nv }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_lyric_translation), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(
+                    TokiSwitch(
                         checked = showTranslation,
                         onCheckedChange = { showTranslation = it; vm.store.showTranslation = it },
                     )
@@ -1833,7 +1800,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             SettingsSubCard(SegmentPosition.Last, onClick = { val nv = !showRomaji; showRomaji = nv; vm.store.showRomaji = nv }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_lyric_romaji), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(
+                    TokiSwitch(
                         checked = showRomaji,
                         onCheckedChange = { showRomaji = it; vm.store.showRomaji = it },
                     )
@@ -1850,7 +1817,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         SettingsSubCard(onClick = { val nv = !liveLyrics; liveLyrics = nv; vm.store.liveLyricsEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_live_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = liveLyrics,
                     onCheckedChange = { liveLyrics = it; vm.store.liveLyricsEnabled = it },
                 )
@@ -1874,7 +1841,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         SettingsSubCard(onClick = { val nv = !lockScreenLyrics; lockScreenLyrics = nv; vm.store.lockScreenLyricsEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_lock_screen_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = lockScreenLyrics,
                     onCheckedChange = { lockScreenLyrics = it; vm.store.lockScreenLyricsEnabled = it },
                 )
@@ -1976,7 +1943,7 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
         ) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_floating_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = enabled,
                     onCheckedChange = { want -> onToggleFloating(want) },
                 )
@@ -2010,7 +1977,7 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
                 // 大小：滑杆 12–28sp，松手落盘（预览实时跟随本地状态）。
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_floating_size), style = MaterialTheme.typography.bodyLarge)
-                    Slider(
+                    TokiSlider(
                         value = sizeSp,
                         onValueChange = { sizeSp = it },
                         onValueChangeFinished = { vm.store.floatingLyricsTextSizeSp = clampFloatingTextSizeSp(sizeSp) },
@@ -2157,7 +2124,7 @@ private fun SourceRow(
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = stringResource(R.string.settings_logout), tint = TokiLogoutRed)
                 }
             }
-            Switch(checked = enabled, onCheckedChange = onToggle, enabled = !requiresLogin || loggedIn)
+            TokiSwitch(checked = enabled, onCheckedChange = onToggle, enabled = !requiresLogin || loggedIn)
             if (!loggedIn && requiresLogin) {
                 TextButton(onClick = onLogin) { TokiText(stringResource(R.string.settings_login)) }
             }
@@ -2297,5 +2264,36 @@ private fun CaptchaWebViewDialog(url: String, onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().height(420.dp),
                 )
             }
+    }
+}
+
+
+
+/**
+ * 「我的」页外壳（2026-12-13 第 10 项）：手机 = 两档面板
+ * （TokiTwoDetentSheet，默认 2/3、上滑撑满、遮罩/返回关闭）；
+ * Pad = 原全屏覆盖（吞触摸 + 玻璃底）。
+ */
+@Composable
+private fun SettingsSheetShell(
+    pad: Boolean,
+    onClose: () -> Unit,
+    background: Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (pad) {
+        val touchSwallow = remember { MutableInteractionSource() }
+        Box(
+            Modifier.fillMaxSize()
+                .clickable(interactionSource = touchSwallow, indication = null) { }
+                .then(background),
+        ) { content() }
+    } else {
+        com.tokimusic.app.ui.components.TokiTwoDetentSheet(
+            onDismiss = onClose,
+            background = background,
+        ) {
+            Box(Modifier.weight(1f)) { content() }
+        }
     }
 }

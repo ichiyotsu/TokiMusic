@@ -26,7 +26,6 @@ interface NeteaseApi {
     suspend fun addTrackToPlaylist(playlistId: Long, trackId: Long) // /playlist/track/add (weapi)
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) // /playlist/track/delete (weapi)
     suspend fun userRecord(uid: Long, weekly: Boolean): List<RecordItem> // /user/record?type=
-    suspend fun userLevel(): Int                   // /api/user/level (weapi) — data.level
     suspend fun recentSongs(): List<Song>             // /history/recent/songs
     suspend fun artistSublist(): List<Artist>         // /artist/sublist （我关注的歌手）
     /** 关注 / 取消关注歌手（0.1.13 第 24 项）：/api/artist/sub|unsub（weapi，上游 artist_sub 模块）；返回是否成功。 */

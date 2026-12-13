@@ -3,15 +3,11 @@ package com.tokimusic.desktop
 import com.tokimusic.desktop.data.lyric.LyricLine
 import com.tokimusic.desktop.data.lyric.LyricWord
 import com.tokimusic.desktop.data.lyric.YrcParser
-import com.tokimusic.desktop.ui.components.VisualLineSegment
 import com.tokimusic.desktop.ui.components.lyricAnchorPx
 import com.tokimusic.desktop.ui.components.lyricDistanceBlurPx
 import com.tokimusic.desktop.ui.components.lyricFocusIndex
 import com.tokimusic.desktop.ui.components.lyricLineDistance
 import com.tokimusic.desktop.ui.components.lyricSeekTargetMs
-import com.tokimusic.desktop.ui.components.segmentCharProgress
-import com.tokimusic.desktop.ui.components.segmentPixelProgress
-import com.tokimusic.desktop.ui.components.visualLineProgresses
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -79,26 +75,4 @@ class LyricsMathTest {
         assertTrue(YrcParser.charProgresses(lrc, 1_000).isEmpty())
     }
 
-    @Test fun visualLineProgressesSplitBySegment() {
-        val one = listOf(VisualLineSegment(0, 4))
-        assertEquals(listOf(0.625f), visualLineProgresses(2.5f, one))
-        assertEquals(listOf(0f), visualLineProgresses(0f, one))
-        assertEquals(listOf(1f), visualLineProgresses(9f, one))
-        val two = listOf(VisualLineSegment(0, 2), VisualLineSegment(2, 4))
-        assertEquals(listOf(1f, 0.5f), visualLineProgresses(3f, two))
-    }
-
-    @Test fun segmentProgressCharAndPixel() {
-        val progresses = listOf(1f, 1f, 0.5f, 0f)
-        val whole = VisualLineSegment(0, 4)
-        // Char口径: plain average over the segment.
-        assertEquals(0.625f, segmentCharProgress(progresses, whole), 0.001f)
-        assertEquals(0.25f, segmentCharProgress(progresses, VisualLineSegment(2, 4)), 0.001f)
-        // Pixel口径: weighted by measured widths; equal widths == average.
-        assertEquals(0.625f, segmentPixelProgress(progresses, listOf(10f, 10f, 10f, 10f), whole), 0.001f)
-        // Wide first char dominates: (1*30 + 1*10 + 0.5*10 + 0) / 50 = 0.9.
-        assertEquals(0.9f, segmentPixelProgress(progresses, listOf(30f, 10f, 10f, 0f), whole), 0.001f)
-        // No measured widths yet: fall back to the char口径.
-        assertEquals(0.625f, segmentPixelProgress(progresses, listOf(0f, 0f, 0f, 0f), whole), 0.001f)
-    }
 }

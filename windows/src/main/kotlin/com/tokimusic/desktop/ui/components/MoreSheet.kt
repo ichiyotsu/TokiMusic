@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -55,11 +54,6 @@ import kotlin.math.roundToInt
 /** 「更多」面板停靠宽（Android MoreSheetDockedWidthDp）：Pad 右下停靠面板的列宽。 */
 const val MoreSheetDockedWidthDp = 420
 
-/** 歌词时序偏移的显示值（Android formatTimingOffset 逐字移植，纯函数）：
- *  0 显示 "0ms"，其余带正负号。 */
-fun formatTimingOffset(offsetMs: Int): String =
-    if (offsetMs == 0) "0ms" else "${if (offsetMs > 0) "+" else ""}$offsetMs" + "ms"
-
 /**
  * 播放器「更多」面板（Android ui/player/PlayerScreen.kt 的 MoreSheet /
  * MoreSheetDocked / MoreSheetPanelContent 逐值移植，0141 节点 4），在
@@ -74,7 +68,6 @@ fun formatTimingOffset(offsetMs: Int): String =
  * 进出动画按差异清单第 5 条以即时显隐替代 motionScheme。
  * [castActive] 桌面恒 false（无投放设施，见差异清单）。
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MoreSheet(
     state: AppState,
@@ -86,44 +79,11 @@ fun MoreSheet(
     onDismiss: () -> Unit,
     docked: Boolean = false,
 ) {
-    val lightMode = !LocalDarkTheme.current
-    if (docked) {
-        val veil = moreSheetGlassVeil(coverColors.top, coverColors.bottom, lightMode = lightMode)
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
-            )
-            Box(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 24.dp)
-                    .width(MoreSheetDockedWidthDp.dp)
-                    .clip(RoundedCornerShape(28.dp)),
-            ) {
-                MiniPlayerGlassBackdrop(
-                    shape = RoundedCornerShape(28.dp),
-                    veil = veil,
-                    modifier = Modifier.matchParentSize(),
-                )
-                MoreSheetPanelContent(state, song, castActive, onPlayNext, onCast)
-            }
-        }
-        return
-    }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        shape = sheetShape,
-        dragHandle = null,
-    ) {
-        Box(
-            Modifier.fillMaxWidth().clip(sheetShape)
-                .background(moreSheetGlassFallback(coverColors.top, coverColors.bottom, lightMode)),
-        ) {
-            MoreSheetPanelContent(state, song, castActive, onPlayNext, onCast)
+    // 两档面板（大改版第 7 项）：默认 2/3 窗高、拖手柄撑满；
+    // 玻璃与面板同帧出现。docked 旧参数保留兼容，形态统一。
+    TwoDetentSheet(onDismiss = onDismiss) {
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+            item { MoreSheetPanelContent(state, song, castActive, onPlayNext, onCast) }
         }
     }
 }
@@ -149,9 +109,7 @@ private fun MoreSheetPanelContent(
     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
         // 封面的上边距与左边距对齐（0126 第 6 项）：左边距 = 本列 24dp；
         // 上边距 = 拖柄区 16（上）+ 4（柄高）+ 4（下）= 24dp。
-        Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)))
-        }
+        Spacer(Modifier.height(8.dp))
         // 右侧信息列顶端与封面顶端对齐（0124 第 6 项口径）。
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AsyncCover(song.picUrl, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
@@ -201,42 +159,9 @@ private fun MoreSheetPanelContent(
             MoreSheetCard(SegmentPosition.Middle, onClick = { state.showRomaji = !state.showRomaji }) {
                 MoreSheetSwitchRow(Icons.Rounded.TextFields, "罗马音", state.showRomaji) { state.showRomaji = it }
             }
-            MoreSheetCard(SegmentPosition.Middle, onClick = { state.karaokeHighlight = !state.karaokeHighlight }) {
-                MoreSheetSwitchRow(Icons.Rounded.Highlight, "逐字高亮", state.karaokeHighlight) { state.karaokeHighlight = it }
-            }
-            MoreSheetCard(SegmentPosition.Middle, onClick = { state.lyricDistanceBlur = !state.lyricDistanceBlur }) {
+            MoreSheetCard(SegmentPosition.Last, onClick = { state.lyricDistanceBlur = !state.lyricDistanceBlur }) {
                 // 关时只关距离模糊，淡化与动画不受影响（接线在 LyricsView）。
                 MoreSheetSwitchRow(Icons.Rounded.BlurOn, "歌词模糊", state.lyricDistanceBlur) { state.lyricDistanceBlur = it }
-            }
-            MoreSheetCard(SegmentPosition.Last) {
-                // 逐字时序保持独立整行（0126 第 5 项），行高 64dp。
-                Row(
-                    Modifier.fillMaxWidth().height(64.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(24.dp))
-                    TokiText("逐字时序", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TokiText(
-                        formatTimingOffset(state.lyricTimingOffsetMs),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Slider(
-                    value = state.lyricTimingOffsetMs.toFloat(),
-                    onValueChange = { state.lyricTimingOffsetMs = ((it / 50f).roundToInt() * 50).coerceIn(-500, 500) },
-                    valueRange = -500f..500f,
-                    steps = 19,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TokiText(
-                    "正值让逐字高亮延后、负值提前；0 为跟随原时间轴。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-                )
             }
         }
     }
@@ -289,6 +214,6 @@ private fun MoreSheetSwitchRow(icon: ImageVector, label: String, checked: Boolea
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
         TokiText(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        TokiSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

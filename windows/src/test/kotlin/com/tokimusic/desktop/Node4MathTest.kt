@@ -4,7 +4,6 @@ import com.tokimusic.desktop.data.api.ApiErrorKind
 import com.tokimusic.desktop.data.api.ApiException
 import com.tokimusic.desktop.data.api.QrLoginPolicy
 import com.tokimusic.desktop.ui.components.daysSince
-import com.tokimusic.desktop.ui.components.formatTimingOffset
 import com.tokimusic.desktop.ui.screens.JoinedDayEntry
 import com.tokimusic.desktop.ui.screens.achievementDetail
 import com.tokimusic.desktop.ui.screens.followDays
@@ -87,14 +86,6 @@ class Node4MathTest {
         assertTrue(QrLoginPolicy.isTransientPollFailure(IOException("boom")))
         assertFalse(QrLoginPolicy.isTransientPollFailure(ApiException(ApiErrorKind.NotLoggedIn)))
         assertFalse(QrLoginPolicy.isTransientPollFailure(IllegalStateException("boom")))
-    }
-
-    // ---- formatTimingOffset ----
-
-    @Test fun timingOffsetLabel() {
-        assertEquals("0ms", formatTimingOffset(0))
-        assertEquals("+250ms", formatTimingOffset(250))
-        assertEquals("-500ms", formatTimingOffset(-500))
     }
 
     // ---- achievements join-days math ----

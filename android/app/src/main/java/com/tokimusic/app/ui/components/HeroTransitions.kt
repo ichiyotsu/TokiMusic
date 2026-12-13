@@ -8,6 +8,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import com.tokimusic.app.ui.theme.TokiMotion
 
 /**
  * 本轮（0144）：网易云录屏三段核心转场的实测动画规格（单一出处）。
@@ -33,8 +34,10 @@ import androidx.compose.ui.geometry.Rect
  * 目标比起点大/小分流（[openingSpec]），两侧共用一个 transform 实例。
  */
 object HeroMotion {
-    /** MiniPlayer 封面 ↔ 播放器大封面的共享元素键（同一歌曲封面）。 */
-    const val NOW_PLAYING_COVER_KEY = "npCover"
+    // Phase C 第 2 步：T1（MiniPlayer ↔ 播放器）共享元素已退役——
+    // 播放器改三锚点 sheet + 单封面 overlay（PlayerSheet），
+    // NOW_PLAYING_COVER_KEY 与 PlayerCoverBounds 删除；下方
+    // PLAYER_ENTER/EXIT_MS 与开/关曲线保留作 0144 实测记录。
 
     /** 首页歌单卡 ↔ 歌单详情页的共享边界键（按歌单 id 一张卡一个键）。 */
     fun playlistCoverKey(playlistId: Long): String = "playlistCover:$playlistId"
@@ -65,14 +68,18 @@ object HeroMotion {
             tween<Rect>(exitMs, easing = DismissEasing)
         }
 
-    /** T1：MiniPlayer 封面 ↔ 播放器大封面（550ms 打开 / 300ms 关闭）。 */
-    val PlayerCoverBounds = BoundsTransform { initial, target ->
-        openingSpec(initial, target, PLAYER_ENTER_MS, PLAYER_EXIT_MS)
-    }
-
-    /** T3：首页歌单卡 ↔ 歌单详情页整页边界（450ms 打开 / 300ms 关闭）。 */
+    /**
+     * T3：首页歌单卡 ↔ 歌单详情页整页边界。Phase C 第 3 步按 Cirro
+     * caller 校准：矩形通道 push 350/0、pop 350/0.1（按目标比起点
+     * 大/小分流），主通道 375/0 与 350/0.1 由页面层 fade/scale
+     * 承担（见 TokiMusicApp hero 分支：父页缩 0.92 + fade 到 0.4
+     * alpha 近似 0.6 遮罩，snapshot 交叉淡化以 fade 近似——
+     * AnimatedContent 无真 scrim/snapshot 通道，不换导航框架）。
+     * PLAYLIST_ENTER/EXIT_MS 常量保留作 0144 实测记录，不再驱动
+     * 动画。T1 已在第 2 步 sheet 化时退役（见上）。
+     */
     val PlaylistBounds = BoundsTransform { initial, target ->
-        openingSpec(initial, target, PLAYLIST_ENTER_MS, PLAYLIST_EXIT_MS)
+        if (isOpening(initial, target)) TokiMotion.heroPush() else TokiMotion.heroPop()
     }
 }
 

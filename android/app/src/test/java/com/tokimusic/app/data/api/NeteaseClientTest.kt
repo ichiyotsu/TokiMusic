@@ -220,34 +220,6 @@ class NeteaseClientTest {
         }
     }
 
-    // 第 7 项：音乐等级。上游 4.32.0 user_level：weapi /api/user/level，
-    // 空 body，返回 {"code":200,"data":{"level":N,...}}。
-    @Test
-    fun userLevelReadsDataLevel() = runBlocking {
-        server.enqueue(json("""{"code":200,"data":{"level":7,"progress":0.5,"nextPlayCount":100}}"""))
-        assertEquals(7, client.userLevel())
-        val req = server.takeRequest()
-        assertEquals("/weapi/user/level", req.path)
-    }
-
-    @Test
-    fun userLevelFallsBackToTopLevel() = runBlocking {
-        server.enqueue(json("""{"code":200,"level":9}"""))
-        assertEquals(9, client.userLevel())
-    }
-
-    // 第五轮第 24 项：注册天数取响应顶层的 createDays；profile.createTime
-    // 与顶层 createTime 均为 -1 时也不能误用（回归：防止后人改成日期减法）。
-    @Test
-    fun userDetailReadsTopLevelCreateDays() = runBlocking {
-        server.enqueue(json("""{"code":200,"createDays":1065,"createTime":-1,"level":7,"profile":{"nickname":"ichiyotsu","avatarUrl":"https://example.com/a.jpg","follows":10,"followeds":20,"signature":"hi","createTime":-1}}"""))
-        val p = client.userDetail(9038398675L)
-        assertEquals(1065, p.createDays)
-        assertEquals("ichiyotsu", p.nickname)
-        val req = server.takeRequest()
-        assertEquals("/weapi/v1/user/detail/9038398675", req.path)
-    }
-
     @Test
     fun artistSublistUsesWeapi() = runBlocking {
         server.enqueue(json("""{"code":200,"data":[{"id":2,"name":"周杰伦","img1v1Url":"https://example.com/jay.jpg"},{"id":3,"name":"林俊杰","img1v1Url":""}]}"""))

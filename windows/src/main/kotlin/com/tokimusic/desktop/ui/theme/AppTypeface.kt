@@ -1,76 +1,20 @@
 package com.tokimusic.desktop.ui.theme
 
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.platform.Font
 
 /**
- * Font system ported 1:1 from Android ui/theme/AppTypeface.kt (0141 port).
- *
- * Routing rules (Android 0.1.21 / 0128 / 0131 / 0132 / 0133 / 0136, unchanged):
- * - Text containing kana -> JP family; hangul -> KR; han -> CN (CJK bold chain);
- *   anything else -> Inter.
- * - Digits / punctuation / symbols AND Latin letters always render in Inter
- *   (segmentTextRuns + withInterRuns below, tables measured from the bundled
- *   inter.ttf cmap on Android — copied verbatim).
- * - Theme Typography uses ChromeFamily (PingFang first) so Material3-internal
- *   text can never fall back to a system CJK font.
- * - Fredoka SemiBold is only for first-level page names (Home / Library).
- *
- * Desktop difference (recorded in 0141 NOTES): fonts load from classpath
- * resources (same five files as Android res/font). Compose Desktop has no
- * FontVariation API for classpath fonts, so Inter registers at Normal/Bold
- * only; the variable file renders its default instance with Skia's weight
- * matching — the same practical result Android gets (its resource loader
- * ignores variationSettings too, see the Android file header).
+ * 2026-12-11 第 7 项：内置字体全部移除，全 App 使用系统当前字体
+ * （与 Android AppTypeface 同口径）。原语言路由的族名保留为
+ * FontFamily.Default 别名，调用点与纯函数判定（textFontKind /
+ * segmentTextRuns）不变；所有文本实际都由系统字体渲染，字重仍由
+ * 各处请求的 FontWeight 决定。包内 fonts/ 资源已删除。
  */
-
-private fun font(resource: String, weight: FontWeight) =
-    Font(resource, weight, FontStyle.Normal)
-
-/** Japanese text family (Android JpBoldFamily): Noto JP Bold -> PingFang -> KR. */
-val JpBoldFamily: FontFamily = FontFamily(
-    font("fonts/noto_sans_jp_bold.ttf", FontWeight.Bold),
-    font("fonts/pingfang_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_kr.ttf", FontWeight.Bold),
-)
-
-/** Korean text family (Android KrBoldFamily): Noto KR Bold -> PingFang -> JP. */
-val KrBoldFamily: FontFamily = FontFamily(
-    font("fonts/noto_sans_kr.ttf", FontWeight.Bold),
-    font("fonts/pingfang_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_jp_bold.ttf", FontWeight.Bold),
-)
-
-/** CJK bold chain, PingFang first (Android CjkBoldFamily / cjkFallbackOrder). */
-val CjkBoldFamily: FontFamily = FontFamily(
-    font("fonts/pingfang_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_jp_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_kr.ttf", FontWeight.Bold),
-)
-
-/** Inter first, CJK bold files as in-family fallback (Android InterFamily). */
-val InterFamily: FontFamily = FontFamily(
-    font("fonts/inter.ttf", FontWeight.Normal),
-    font("fonts/inter.ttf", FontWeight.Bold),
-    font("fonts/pingfang_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_jp_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_kr.ttf", FontWeight.Bold),
-)
-
-/** Theme family (Android ChromeFamily): PingFang -> JP -> KR -> Inter, Bold only. */
-val ChromeFamily: FontFamily = FontFamily(
-    font("fonts/pingfang_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_jp_bold.ttf", FontWeight.Bold),
-    font("fonts/noto_sans_kr.ttf", FontWeight.Bold),
-    font("fonts/inter.ttf", FontWeight.Bold),
-)
-
-/** Page-name display font (Android FredokaFamily): Fredoka SemiBold, Latin only. */
-val FredokaFamily: FontFamily = FontFamily(
-    font("fonts/fredoka_semibold.ttf", FontWeight.SemiBold),
-)
+val JpBoldFamily: FontFamily = FontFamily.Default
+val KrBoldFamily: FontFamily = FontFamily.Default
+val CjkBoldFamily: FontFamily = FontFamily.Default
+val InterFamily: FontFamily = FontFamily.Default
+val ChromeFamily: FontFamily = FontFamily.Default
+val FredokaFamily: FontFamily = FontFamily.Default
 
 fun containsKana(text: String): Boolean = text.any { ch ->
     val c = ch.code

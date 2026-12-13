@@ -61,7 +61,7 @@ compose.desktop {
         }
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
-            packageName = "TokiMusic"
+            packageName = "TokiMusicTest"
             // jpackage/MSI packageVersion must stay numeric (x.y.z): the
             // -beta1 suffix lives in the project version above and in the
             // release-facing naming, not in the MSI product version.
@@ -74,7 +74,8 @@ compose.desktop {
             // anything already installed so MSI treats it as an upgrade.
             // 0148: bumped 0.1.31 -> 0.1.32 for the same reason (the 0143
             // test build with internal 0.1.31 is already installed).
-            packageVersion = "0.1.32"
+            // 大改版同步轮：0.1.32 -> 0.1.33（产品版本号不变）。
+            packageVersion = "6.12.13"
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its

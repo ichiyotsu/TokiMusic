@@ -34,8 +34,11 @@ import com.tokimusic.desktop.data.api.QqClient
 import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.Avatar
 import com.tokimusic.desktop.ui.components.SectionTitle
-import com.tokimusic.desktop.ui.components.SongRow
+import com.tokimusic.desktop.ui.components.DetailSongRow
+import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.components.TokiText
+import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,6 +68,9 @@ fun QqArtistScreen(
         loaded = true
     }
     LaunchedEffect(detail?.name) { detail?.name?.let { onTitle(it) } }
+    val coverColors = rememberCoverColors(detail?.picUrl ?: "")
+    val detailTheme = detailCoverThemeOrNull(coverColors, detail?.picUrl ?: "", lightMode = !LocalDarkTheme.current)
+    LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     if (!loaded) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
@@ -113,9 +119,13 @@ fun QqArtistScreen(
         if (d.songs.isNotEmpty()) {
             item { SectionTitle("热门歌曲") }
             itemsIndexed(d.songs) { i, song ->
-                SongRow(song, onLongPress = { state.openSongActions(it) }) {
-                    state.playSongs(d.songs, i)
-                }
+                DetailSongRow(
+                    song, i, d.songs.size,
+                    rowBackground = MaterialTheme.colorScheme.surfaceContainer,
+                    theme = detailTheme,
+                    onOpenArtist = {},
+                    onLongPress = { state.openSongActions(it) },
+                ) { state.playSongs(d.songs, i) }
             }
         }
         if (d.albums.isNotEmpty()) {

@@ -33,8 +33,9 @@ fun OptimizeSheet(
     onConfirm: () -> Unit,
     onDecline: () -> Unit,
     onDismiss: () -> Unit,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
-    TokiSheetContainer(onDismiss = onDecline) {
+    TokiSheetContainer(onDismiss = onDecline, hazeState = hazeState) {
         if (result == null) {
             TokiText(stringResource(R.string.optimize_title), style = MaterialTheme.typography.headlineSmall)
             TokiText(

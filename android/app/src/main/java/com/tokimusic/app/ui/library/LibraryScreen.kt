@@ -2,6 +2,9 @@ package com.tokimusic.app.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.tokimusic.app.ui.pressDim
+import com.tokimusic.app.ui.pressCard
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +94,7 @@ import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.components.TokiCardRow
 import com.tokimusic.app.ui.components.SectionTitle
 import com.tokimusic.app.ui.components.SongRow
+import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SourceBadge
 import com.tokimusic.app.ui.components.formatHours
 import com.tokimusic.app.ui.components.resolveArtistTap
@@ -145,7 +149,6 @@ fun LibraryScreen(
     // 本轮（0124）第 15b 项：TokiMusic 等级块点入等级详情页。
     onOpenLevelDetail: () -> Unit = {},
     // 0.1.17 第 17 项：网易云听歌时长入口打开收听报告页（周/月/年）。
-    onOpenNeteaseReport: () -> Unit = {},
     // Round 3 item 12: artist rows open the artist page, album rows open
     // the album detail page; song-row artist names are artist entries too.
     onOpenArtist: (Long) -> Unit = {},
@@ -158,12 +161,12 @@ fun LibraryScreen(
     onOpenQqArtist: (String) -> Unit = {},
     // 0.1.20 第 4 项：与主页同款的分区标题追踪——「最近添加」/「听歌
     // 排行」的页内标题滑到顶栏下方时，悬浮标题跟随切换（默认「资料库」）。
-    onSectionTitle: (String) -> Unit = {},
     // 本轮（0132）第 10 条：Pad 资料库一级页 4:6 分栏（左等级 + 六
     // 入口、右歌单 + 听歌排行 2 列）。分区页与本地页不分栏。
     pad: Boolean = false,
 ) {
     val profile by vm.profile.collectAsState()
+    val playerState by vm.player.state.collectAsState()
     val mine by vm.mine.collectAsState()
     val myPlaylists by vm.myPlaylists.collectAsState()
     val likedSongs by vm.likedSongs.collectAsState()
@@ -172,7 +175,6 @@ fun LibraryScreen(
     val qqLibrary by vm.qqLibrary.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
-    val youtubeEnabled by vm.youtubeEnabled.collectAsState()
     val qqLoggedIn by vm.qqLoggedIn.collectAsState()
     val localStats by vm.localStats.collectAsState()
     // 0.1.13 第 23 项：按源开关解析实际显示的统计源；两源都开时
@@ -191,6 +193,16 @@ fun LibraryScreen(
     // 关注歌手），与网易云列表合并展示；未登录或 euin 拿不到时各路
     // 为空，页面只显示网易云内容。
     LaunchedEffect(qqLoggedIn) { if (qqLoggedIn) vm.loadQqLibrary() }
+    // 2026-12-13 第 11 项：分区数据预取——原先喜欢/歌手/专辑只在
+    // 进入对应分区时才拉，进页先空白等网络。媒体库一级页一组合
+    // 就并行预拉全部分区（VM 侧 loaded 守卫使重复调用廉价、源
+    // 关闭/未登录自动跳过），点进分区时内容已在手边。
+    LaunchedEffect(profile?.uid, qqLoggedIn) {
+        vm.loadLikedSongs()
+        vm.loadArtists()
+        vm.loadAlbums()
+        if (qqLoggedIn) vm.loadQqLibrary()
+    }
     // 合并后的三组列表（QQ 排在网易云后面；播放 / 点按都以合并列表为准，
     // 下标不再与单源列表对齐）。
     val allLikedSongs = likedSongs + (qqLibrary?.favSongs ?: emptyList())
@@ -249,28 +261,9 @@ fun LibraryScreen(
     // AppViewModel.songBlockedLabel 与各分区函数的 blockedLabel）。
     // 0.1.20 第 9 项修的是「本地模式仍连接 QQ」——连接层已由 VM 的
     // 会话/加载门控收口，展示层不再靠隐藏兜底。
-    val localMode = !neteaseEnabled && !qqEnabled && !youtubeEnabled
-    // 0.1.20 第 4 项：分区标题追踪（与主页 HomeScreen 同款机制：标题
-    // 上沿越过顶栏下沿即接管悬浮标题；hazeSource 的条件接法在
-    // TokiMusicApp 侧，与主页共用同一套，不重蹈无条件接源的覆辙）。
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var recentTitleY by remember { mutableStateOf(Float.MAX_VALUE) }
-    var recordTitleY by remember { mutableStateOf(Float.MAX_VALUE) }
-    val topBarBottomPx = with(density) { topPadding.toPx() }
-    // 0127 第 9 条：标题文案先在组合作用域解析（derivedStateOf 内不能调 stringResource）。
-    val sectionTitleRanking = stringResource(R.string.library_ranking)
-    val sectionTitleRecent = stringResource(R.string.library_recently_added)
-    val sectionTitleLibrary = stringResource(R.string.library_title)
-    val activeLibraryTitle by remember {
-        androidx.compose.runtime.derivedStateOf {
-            when {
-                recordTitleY <= topBarBottomPx -> sectionTitleRanking
-                recentTitleY <= topBarBottomPx -> sectionTitleRecent
-                else -> sectionTitleLibrary
-            }
-        }
-    }
-    LaunchedEffect(activeLibraryTitle) { onSectionTitle(activeLibraryTitle) }
+    val localMode = !neteaseEnabled && !qqEnabled
+    // 2026-12-11：媒体库固定悬浮标题「媒体库」，不再跟随分区滚动
+    // 改名（原分区标题追踪撤除）。
     // 本轮（0136）第 8 条：以下统计量从一级页分支提升到分支外——
     // Pad 主从布局下左栏（等级 + 六入口）在分区打开时也要渲染，
     // 不再只属于「无分区」分支。口径与原一级页分支内逐字一致。
@@ -310,7 +303,7 @@ fun LibraryScreen(
                 contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenNeteaseReport, onOpenSection, onOpenSettings)
+                librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
             }
             Box(Modifier.weight(6f).fillMaxHeight()) {
                 when {
@@ -319,7 +312,7 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, screenWidthDp * 0.6f - 48f, 2, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, { recentTitleY = it }, { recordTitleY = it })
+                        libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, screenWidthDp * 0.6f - 48f, 2, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, {}, {}, showRecent = false)
                     }
                     section == LibrarySection.Local -> LocalLibraryPage(vm, topPadding, bottomPadding, onOpenPlaylist)
                     else -> LazyColumn(
@@ -327,7 +320,7 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist)
+                        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist, currentSong = playerState.current, isPlaying = playerState.isPlaying)
                     }
                 }
             }
@@ -347,7 +340,7 @@ fun LibraryScreen(
         // 头像入口在标题行右侧（见 TokiMusicApp）。
         // Round 3 item 2: no in-page back row — the floating header
         // (OverlayTitleHeader) carries the back chip + title now.
-        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist)
+        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist, currentSong = playerState.current, isPlaying = playerState.isPlaying)
     }
     } else {
         // 手机一级页单列（统计量已提升到分支外，见 Box 前的注释）。
@@ -358,8 +351,8 @@ fun LibraryScreen(
             contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenNeteaseReport, onOpenSection, onOpenSettings)
-            libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, (screenWidthDp - 48).toFloat(), 1, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, { recentTitleY = it }, { recordTitleY = it })
+            librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
+            libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, (screenWidthDp - 48).toFloat(), 1, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, {}, {}, showRecent = false)
         }
     }
         Box(
@@ -397,9 +390,11 @@ internal fun LazyListScope.librarySectionItems(
     onOpenQqArtist: (String) -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
 ) {
     when (section) {
-        LibrarySection.Liked -> likedSongsSection(sectionLikedSongs, { id -> resolveArtistTap(sectionLikedSongs, id, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }) { song ->
+        LibrarySection.Liked -> likedSongsSection(sectionLikedSongs, { id -> resolveArtistTap(sectionLikedSongs, id, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
             val playable = sectionLikedSongs.filter { vm.songBlockedLabel(it) == null }
             val idx = playable.indexOf(song)
             if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_liked, "收藏"))
@@ -426,7 +421,7 @@ internal fun LazyListScope.librarySectionItems(
             },
         )
         LibrarySection.Albums -> albumsSection(sectionAlbums, onOpenAlbum)
-        LibrarySection.Songs -> songsSection(recentSongs, { id -> resolveArtistTap(recentSongs, id, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }) { song ->
+        LibrarySection.Songs -> songsSection(recentSongs, { id -> resolveArtistTap(recentSongs, id, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
             val playable = recentSongs.filter { vm.songBlockedLabel(it) == null }
             val idx = playable.indexOf(song)
             if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_songs, "歌曲"))
@@ -453,64 +448,20 @@ internal fun LazyListScope.librarySideItems(
     playlistCount: Int,
     onOpenLevelDetail: () -> Unit,
     onOpenListeningStats: () -> Unit,
-    onOpenNeteaseReport: () -> Unit,
     onOpenSection: (LibrarySection) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    if (statsVisible) {
-        item {
-            when (effectiveStats) {
-                LibraryStatsSource.NETEASE -> StatsPair(
-                    level = if (loggedIn) mine.level?.let { "Lv.$it" } ?: "—" else "—",
-                    minutes = if (loggedIn) formatHours(mine.estimatedListeningMinutes) else "—",
-                    // 0.1.17 第 17 项：网易云行点听歌时长进收听报告页。
-                    onMinutesClick = onOpenNeteaseReport,
-                    // 本轮（0136）第 4 条：估算徽章（见 StatsPair 注释）。
-                    minutesBadge = stringResource(R.string.library_estimate_badge),
-                )
-                LibraryStatsSource.QQ -> StatsPair(
-                    level = "Lv.${localStats.level}",
-                    minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
-                    onMinutesClick = onOpenListeningStats,
-                    onLevelClick = onOpenLevelDetail,
-                    levelBadge = "beta",
-                    leadingIconRes = R.drawable.ic_local_music,
-                )
-                LibraryStatsSource.LOCAL -> StatsPair(
-                    level = "Lv.${localStats.level}",
-                    minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
-                    // 0.1.17 第 14 项补：本地模式的 tokimusic 行同样点进听歌时长页。
-                    onMinutesClick = onOpenListeningStats,
-                    onLevelClick = onOpenLevelDetail,
-                    levelBadge = "beta",
-                    leadingIconRes = R.drawable.ic_local_music,
-                )
-                LibraryStatsSource.BOTH -> Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    StatsPair(
-                        level = if (loggedIn) mine.level?.let { "Lv.$it" } ?: "—" else "—",
-                        minutes = if (loggedIn) formatHours(mine.estimatedListeningMinutes) else "—",
-                        // 0.1.17 第 17 项：网易云行点听歌时长进收听报告页。
-                        onMinutesClick = onOpenNeteaseReport,
-                        leadingIconRes = R.drawable.ic_source_netease,
-                        modifier = Modifier.fillMaxWidth(),
-                        // 本轮（0136）第 4 条：估算徽章（见 StatsPair 注释）。
-                        minutesBadge = stringResource(R.string.library_estimate_badge),
-                    )
-                    StatsPair(
-                        level = "Lv.${localStats.level}",
-                        minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
-                        onMinutesClick = onOpenListeningStats,
-                        onLevelClick = onOpenLevelDetail,
-                        levelBadge = "beta",
-                        leadingIconRes = R.drawable.ic_local_music,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
+    // 2026-12-11 第 8 项：网易云等级/听歌时长同步删除——媒体库
+    // 只显示本地 TokiMusic 等级与本机听歌时长。
+    item {
+        StatsPair(
+            level = "Lv.${localStats.level}",
+            minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
+            onMinutesClick = onOpenListeningStats,
+            onLevelClick = onOpenLevelDetail,
+            levelBadge = "beta",
+            leadingIconRes = R.drawable.ic_local_music,
+        )
     }
     // 0.1.21：分区卡照常显示（不再按本地模式整组隐藏）；本地模式
     // 下也可进入（展示用既有本地状态数据，播放受门控）。
@@ -582,22 +533,29 @@ internal fun LazyListScope.libraryRecentAndRankingItems(
     onOpenArtist: (Long) -> Unit,
     onRecentTitleY: (Float) -> Unit,
     onRecordTitleY: (Float) -> Unit,
+    // 大改版 Phase A：最近添加迁探索页后媒体库传 false，只留排行。
+    showRecent: Boolean = true,
 ) {
     if (!loggedIn) return
-    item {
+    if (showRecent) item {
         Box(
             Modifier.onGloballyPositioned { onRecentTitleY(it.positionInRoot().y) },
         ) { SectionTitle(stringResource(R.string.library_recently_added)) }
     }
     val coverColumns = gridColumnsFor(contentWidthDp, GridCellBounds.COVER_MIN_DP)
     val coverCellDp = gridCellWidthDp(contentWidthDp, GridCellBounds.COVER_MIN_DP, GridCellBounds.COVER_MAX_DP)
-    items(myPlaylists.chunked(coverColumns)) { pair ->
+    if (showRecent) items(myPlaylists.chunked(coverColumns)) { pair ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             pair.forEach { playlist ->
-                Column(Modifier.width(coverCellDp.dp).clickable { onOpenPlaylist(playlist.id) }) {
+                val cardInteraction = remember { MutableInteractionSource() }
+                Column(
+                    Modifier.width(coverCellDp.dp)
+                        .clickable(interactionSource = cardInteraction, indication = null) { onOpenPlaylist(playlist.id) }
+                        .pressCard(cardInteraction, dimAlpha = 0f),
+                ) {
                     Box(Modifier.width(coverCellDp.dp).aspectRatio(1f)) {
                         AsyncImage(
                             playlist.coverUrl, playlist.name,
@@ -657,7 +615,8 @@ private fun LibraryRankingRow(
     horizontalPadding: Dp,
 ) {
     val blocked = vm.songBlockedLabel(r.song)
-    SongRow(r.song, index, trailingText = AppStrings.getOrFallback(R.string.library_play_count, "%1\$d 次", r.playCount), onOpenArtist = onOpenArtist, onLongPress = { vm.openSongActions(it) }, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, horizontalPadding = horizontalPadding) {
+    val playerState by vm.player.state.collectAsState()
+    SongRow(r.song, index, trailingText = AppStrings.getOrFallback(R.string.library_play_count, "%1\$d 次", r.playCount), onOpenArtist = onOpenArtist, onLongPress = { vm.openSongActions(it) }, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, horizontalPadding = horizontalPadding, isCurrent = r.song.isCurrentOf(playerState.current), isPlaying = playerState.isPlaying) {
         val playable = top.map { it.song }.filter { vm.songBlockedLabel(it) == null }
         val idx = playable.indexOf(r.song)
         if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_ranking, "听歌排行"))
@@ -677,7 +636,6 @@ fun LibraryMasterPane(
     onOpenSettings: () -> Unit,
     onOpenLevelDetail: () -> Unit,
     onOpenListeningStats: () -> Unit,
-    onOpenNeteaseReport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val profile by vm.profile.collectAsState()
@@ -687,13 +645,12 @@ fun LibraryMasterPane(
     val localStats by vm.localStats.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
-    val youtubeEnabled by vm.youtubeEnabled.collectAsState()
     val effectiveStats = resolveLibraryStatsSource(neteaseEnabled, qqEnabled, LibraryStatsSource.BOTH)
     LaunchedEffect(effectiveStats) { if (effectiveStats != LibraryStatsSource.NETEASE) vm.refreshLocalStats() }
     LaunchedEffect(qqLoggedIn) { if (qqLoggedIn) vm.loadQqLibrary() }
     val loggedIn = profile != null
     val anyLoggedIn = loggedIn || qqLoggedIn
-    val localMode = !neteaseEnabled && !qqEnabled && !youtubeEnabled
+    val localMode = !neteaseEnabled && !qqEnabled
     val likedCount = (if (loggedIn) mine.likeCount else 0) + (qqLibrary?.favSongs?.size ?: 0)
     val playlistCount = (if (loggedIn) mine.playlistCount else 0) + (qqLibrary?.playlists?.size ?: 0)
     val statsVisible = when (effectiveStats) {
@@ -707,7 +664,7 @@ fun LibraryMasterPane(
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenNeteaseReport, onOpenSection, onOpenSettings)
+        librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
     }
 }
 
@@ -717,6 +674,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.likedSongsSection(
     showSourceBadge: Boolean = false,
     onLongPressSong: (com.tokimusic.app.data.model.Song) -> Unit,
     blockedLabel: (com.tokimusic.app.data.model.Song) -> String? = { null },
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onPlay: (com.tokimusic.app.data.model.Song) -> Unit,
 ) {
     if (likedSongs.isEmpty()) {
@@ -731,7 +690,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.likedSongsSection(
     } else {
         itemsIndexed(likedSongs) { i, song ->
             val blocked = blockedLabel(song)
-            SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked) { onPlay(song) }
+            SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
         }
     }
 }
@@ -772,11 +731,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
         items(list) { playlist ->
         // 0.1.17 第 8 项：Monet 已删——歌单行底色改回默认
         // surfaceContainer（20dp 圆角，16dp 横向内边距，与歌单详情页同款）。
+        val rowInteraction = remember { MutableInteractionSource() }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable { onOpenPlaylist(playlist.id) }
+                .clickable(interactionSource = rowInteraction, indication = null) { onOpenPlaylist(playlist.id) }
+                .pressCard(rowInteraction)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -832,9 +793,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistsSection(
         // 行右端 chevron 进详情图标。点按路由不变：QQ 按 mid 进 QQ
         // 歌手页，网易云按 id 进网易云歌手页。
         items(artists) { artist ->
+            val rowInteraction = remember { MutableInteractionSource() }
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable { if (artist.mid.isNotBlank()) onOpenQqArtist(artist.mid) else onOpenArtist(artist.id) }
+                    .clickable(interactionSource = rowInteraction, indication = null) { if (artist.mid.isNotBlank()) onOpenQqArtist(artist.mid) else onOpenArtist(artist.id) }
+                    .pressDim(rowInteraction)
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -883,6 +846,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.songsSection(
     showSourceBadge: Boolean = false,
     onLongPressSong: (com.tokimusic.app.data.model.Song) -> Unit,
     blockedLabel: (com.tokimusic.app.data.model.Song) -> String? = { null },
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
     onPlay: (com.tokimusic.app.data.model.Song) -> Unit,
 ) {
     // “歌曲”行定义（PLAN 默认）：最近播放全量列表。
@@ -900,15 +865,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.songsSection(
     } else {
         itemsIndexed(recent) { i, song ->
             val blocked = blockedLabel(song)
-            SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked) { onPlay(song) }
+            SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
         }
     }
 }
 
 @Composable
 private fun AlbumRow(album: Album, onClick: () -> Unit) {
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth()
+            .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
+            .pressDim(rowInteraction)
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
@@ -953,6 +922,7 @@ private fun AlbumRow(album: Album, onClick: () -> Unit) {
 private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp, onOpenPlaylist: (Long) -> Unit) {
     val context = LocalContext.current
     val tracks by vm.localTracks.collectAsState()
+    val playerState by vm.player.state.collectAsState()
     // 本轮（0124）第 9 项：已下载歌单登记（LazyColumn 作用域非 Composable，订阅提这里）。
     val downloadedEntries by vm.downloadedPlaylists.collectAsState()
     val report by vm.localImportReport.collectAsState()
@@ -1146,6 +1116,8 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
                         }
                     },
                     onLongPress = { vm.openSongActions(it) },
+                    isCurrent = song.isCurrentOf(playerState.current),
+                    isPlaying = playerState.isPlaying,
                 ) {
                     val playableDevice = deviceTracks.mapNotNull { t -> allSongs.getOrNull(tracks.indexOf(t)) }
                     val idx = playableDevice.indexOf(song)
@@ -1195,12 +1167,14 @@ private fun LocalBucketImportRow(
         LocalBucket.QQ -> QqBadgeBackground
         LocalBucket.DOWNLOAD -> LocalBadgeBackground
     }
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
+            .pressCard(rowInteraction)
             .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1235,11 +1209,13 @@ private fun LocalPlaylistRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
 ) {
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
+            .pressCard(rowInteraction)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

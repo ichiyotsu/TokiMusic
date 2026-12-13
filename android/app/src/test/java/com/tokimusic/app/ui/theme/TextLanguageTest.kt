@@ -42,15 +42,11 @@ class TextLanguageTest {
 
     @Test
     fun fontFamilySelection() {
-        assertSame(JpBoldFamily, fontFamilyForText("夜に駆ける"))
-        assertSame(JpBoldFamily, fontFamilyForText("さくら", CjkBoldFamily))
-        // 本轮（0131）：中文不再返回 null/默认值——含汉字整段走
-        // CjkBoldFamily（苹方真粗体），且覆盖调用处传的默认族
-        // （歌词行传 InterFamily 时中文翻译/原词行同理）。
-        assertSame(CjkBoldFamily, fontFamilyForText("青花瓷"))
-        assertSame(CjkBoldFamily, fontFamilyForText("青花瓷", CjkBoldFamily))
-        assertSame(CjkBoldFamily, fontFamilyForText("青花瓷", InterFamily))
-        assertSame(CjkBoldFamily, fontFamilyForText("赵本山 · 慌啥子嘛"))
+        // 第 7 项：系统字体直通——不按语言路由，返回调用方默认。
+        assertNull(fontFamilyForText("夜に駆ける"))
+        assertSame(CjkBoldFamily, fontFamilyForText("さくら", CjkBoldFamily))
+        assertNull(fontFamilyForText("青花瓷"))
+        assertSame(InterFamily, fontFamilyForText("青花瓷", InterFamily))
         assertNull(fontFamilyForText("Hello"))
     }
 }

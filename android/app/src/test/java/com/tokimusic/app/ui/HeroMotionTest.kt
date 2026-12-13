@@ -81,7 +81,7 @@ class HeroMotionTest {
 
     @Test
     fun sharedKeysAreStable() {
-        assertEquals("npCover", HeroMotion.NOW_PLAYING_COVER_KEY)
+        // T1 共享键已随 Phase C 第 2 步 sheet 化退役，只剩 T3 歌单键。
         assertEquals("playlistCover:42", HeroMotion.playlistCoverKey(42L))
         assertEquals("playlistCover:-1", HeroMotion.playlistCoverKey(-1L))
     }

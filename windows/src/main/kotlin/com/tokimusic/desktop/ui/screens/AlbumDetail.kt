@@ -48,12 +48,14 @@ import com.tokimusic.desktop.data.Album
 import com.tokimusic.desktop.data.DemoData
 import com.tokimusic.desktop.data.Song
 import com.tokimusic.desktop.ui.components.AsyncCover
-import com.tokimusic.desktop.ui.components.SongRow
+import com.tokimusic.desktop.ui.components.DetailPlayControls
+import com.tokimusic.desktop.ui.components.DetailSongRow
+import com.tokimusic.desktop.ui.components.DownloadStatusDialog
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.components.formatTotalDurationMs
 import com.tokimusic.desktop.ui.components.rememberCoverColors
-import com.tokimusic.desktop.ui.theme.TokiPlayKey
-import com.tokimusic.desktop.ui.theme.TokiPlayKeyIcon
+import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
 import com.tokimusic.desktop.ui.theme.detailGradientColorAt
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.tokiPageColor
@@ -107,6 +109,9 @@ fun AlbumDetailScreen(
     val (album, tracks) = detail ?: (Album(albumId, "加载中…") to emptyList())
     LaunchedEffect(album.name) { onTitle(album.name) }
     val coverColors = rememberCoverColors(album.coverUrl)
+    val detailTheme = detailCoverThemeOrNull(coverColors, album.coverUrl, lightMode = !LocalDarkTheme.current)
+    LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
+    var showDownloadStatus by remember(albumId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     // 标题行（第 0 项）滑出可视区后，通知外层显示悬浮标题。
     val showFloatingTitle by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
@@ -165,7 +170,7 @@ fun AlbumDetailScreen(
                                     TokiText(
                                         album.artistText,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = coverColors.onCoverTextDim(),
+                                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = if (albumArtistId != null) {
@@ -184,31 +189,30 @@ fun AlbumDetailScreen(
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = fontFamilyForText(album.name),
-                                    color = coverColors.onCoverText(),
+                                    color = detailTheme?.title ?: coverColors.onCoverText(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     if (tracks.isNotEmpty()) {
-                                        // 纯图标胶囊播放键（与歌单详情同款）。
-                                        Box(
-                                            Modifier
-                                                .height(56.dp)
-                                                .clip(RoundedCornerShape(percent = 50))
-                                                .background(TokiPlayKey)
-                                                .clickable { state.playSongs(tracks, 0, null, album.name) }
-                                                .padding(horizontal = 20.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = "播放全部", tint = TokiPlayKeyIcon, modifier = Modifier.size(28.dp))
-                                        }
+                                        DetailPlayControls(
+                                            playMode = state.playMode,
+                                            modeButtonBg = coverColors.onCoverButtonBg(),
+                                            modeIconTint = coverColors.onCoverText(),
+                                            onPlayAll = { state.playSongs(tracks, 0, "album:$albumId", album.name) },
+                                            onToggleMode = {
+                                                state.playMode = com.tokimusic.desktop.player.nextModeAfterSingleButtonTap(state.playMode)
+                                            },
+                                            onDownload = { showDownloadStatus = true },
+                                            theme = detailTheme,
+                                        )
                                         Spacer(Modifier.width(16.dp))
                                     }
                                     TokiText(
                                         "$count 首 · ${formatTotalDurationMs(totalMs)}",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = coverColors.onCoverTextDim(),
+                                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -216,11 +220,13 @@ fun AlbumDetailScreen(
                             }
                         }
                         itemsIndexed(tracks) { i, song ->
-                            SongRow(
-                                song, i,
+                            DetailSongRow(
+                                song, i, tracks.size,
+                                rowBackground = coverColors.onCoverButtonBg(),
+                                theme = detailTheme,
                                 onOpenArtist = { id -> state.openArtist(id) },
                                 onLongPress = { state.openSongActions(it) },
-                            ) { state.playSongs(tracks, i, null, album.name) }
+                            ) { state.playSongs(tracks, i, "album:$albumId", album.name) }
                         }
                         if (detail != null && tracks.isEmpty()) {
                             item {
@@ -228,7 +234,7 @@ fun AlbumDetailScreen(
                                     "暂无歌曲",
                                     Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = coverColors.onCoverTextDim(),
+                                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
                                 )
                             }
                         }
@@ -246,5 +252,8 @@ fun AlbumDetailScreen(
                 }
             }
         }
+    }
+    if (showDownloadStatus) {
+        DownloadStatusDialog(album.name, count) { showDownloadStatus = false }
     }
 }

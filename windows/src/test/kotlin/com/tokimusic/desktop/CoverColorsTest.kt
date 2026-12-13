@@ -30,13 +30,12 @@ class CoverColorsTest {
     }
 
     @Test fun saturatedCoverScalesByClampedFactor() {
-        // Pure red: max = 1.0 -> scale = 0.45 coerced up to 0.5; channels are
-        // packed with toInt() truncation: top red = 0.5*255 -> 127,
-        // bottom red = 0.5*0.45*255 -> 57.
+        // Pure red（加强口径）：饱和外推后 max=1.0，scale=0.58；
+        // top red = 0.58*255 -> 147，bottom = top*0.52 -> 76。
         val colors = coverColorsFromPixels(IntArray(48 * 48) { 0xFFFF0000.toInt() })
-        assertEquals(127f / 255f, colors.top.red, 0.001f)
+        assertEquals(147f / 255f, colors.top.red, 0.001f)
         assertEquals(0f, colors.top.green, 0.001f)
-        assertEquals(57f / 255f, colors.bottom.red, 0.001f)
+        assertEquals(76f / 255f, colors.bottom.red, 0.001f)
     }
 
     @Test fun transparentPixelsAreIgnored() {

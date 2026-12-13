@@ -1,3 +1,4 @@
+// 2026-12-11 第 7 项：内置字体全部移除，全 App 使用系统当前字体。
 package com.tokimusic.app.ui.theme
 
 import androidx.compose.ui.text.font.Font
@@ -37,7 +38,7 @@ import com.tokimusic.app.R
  * 都在内，兼容字 FA10 塚 也在内（SC 没有它）；不含谚文、半角片假名、
  * FA6D 与 FAD0/FAD6。注意该文件 OS/2.usWeightClass 写的是 400（族名虽
  * 是 Bold，元数据仍标 Regular）——文件未做任何改动：声明沿用 0.1.15/
- * 0.1.16 歌词字体预设同款 `Font(R.font.pingfang_bold, FontWeight.Bold)`，
+ * 0.1.16 歌词字体预设同款 `内置苹方 Bold（已删）`，
  * 用户当时已看过这个文件的渲染效果，沿用即是他要的样子。
  *
  * 日 / 韩 / 繁中回退分工（0.1.18 第 3 项定链，0.1.19 第 3 项换序）：
@@ -125,18 +126,13 @@ import com.tokimusic.app.R
  * 0.1.19 曾把 JP 子集排第一让日文假名默认走 JP，但子集不含一般汉字、
  * 且对中文有字形污染风险；0.1.21 起日语文本由 fontFamilyForText
  * 整段选 JpBoldFamily，通用链回到苹方优先（0.1.18 的顺序）。 */
-internal val cjkFallbackOrder = listOf(R.font.pingfang_bold, R.font.noto_sans_jp_bold, R.font.noto_sans_kr)
 
 /**
  * 日语文本专用字体族（0.1.21）：内置 Noto Sans JP Bold 在第一位——
  * 含假名的文本整段经它渲染，汉字也取日文字形；JP 仍缺的字（如
  * FAD0/FAD6）才落苹方/KR。只声明 Bold 一个字重，与全局一致。
  */
-val JpBoldFamily: FontFamily = FontFamily(
-    Font(R.font.noto_sans_jp_bold, weight = FontWeight.Bold),
-    Font(R.font.pingfang_bold, weight = FontWeight.Bold),
-    Font(R.font.noto_sans_kr, weight = FontWeight.Bold),
-)
+val JpBoldFamily: FontFamily = FontFamily.Default
 
 /** 文本是否含假名（0.1.21，纯函数可单测）：平假名 U+3040–309F、
  * 片假名 U+30A0–30FF、片假名语音扩展 U+31F0–31FF、半角片假名
@@ -187,11 +183,7 @@ fun containsHan(text: String): Boolean {
  * 内置 Noto Sans KR（静态 Bold，包内既有文件）第一位——含谚文的
  * 文本整段经它渲染；KR 仍缺的字才落苹方/JP。只声明 Bold。
  */
-val KrBoldFamily: FontFamily = FontFamily(
-    Font(R.font.noto_sans_kr, weight = FontWeight.Bold),
-    Font(R.font.pingfang_bold, weight = FontWeight.Bold),
-    Font(R.font.noto_sans_jp_bold, weight = FontWeight.Bold),
-)
+val KrBoldFamily: FontFamily = FontFamily.Default
 
 /** 文本的字体判定结果（纯函数，单测覆盖判定本身，不碰 Font 构造）。 */
 enum class TextFontKind { JP, KR, CN, DEFAULT }
@@ -214,7 +206,9 @@ fun textFontKind(text: String): TextFontKind = when {
  * 不出包内 CJK 文件，见文件头 0131 段）；否则返回 [default]
  * （null = 用调用处原本的主题字体）。渲染歌名/歌手名/歌单名/
  * 歌词原词行时统一经它取值——各语言覆盖自动落在全部既有接入点。 */
-fun fontFamilyForText(text: String, default: FontFamily? = null): FontFamily? =
+fun fontFamilyForText(text: String, default: FontFamily? = null): FontFamily? = default // 系统字体直通
+@Suppress("UNUSED_PARAMETER")
+private fun fontFamilyForTextLegacy(text: String, default: FontFamily? = null): FontFamily? =
     when (textFontKind(text)) {
         TextFontKind.JP -> JpBoldFamily
         TextFontKind.KR -> KrBoldFamily
@@ -226,13 +220,6 @@ fun fontFamilyForText(text: String, default: FontFamily? = null): FontFamily? =
  * usWeightClass 700；PingFang 的 OS/2 写 400 但族名与轮廓都是 Bold，见上），
  * 声明时只给 weight，不传 variationSettings——静态文件没有 fvar 可调，
  * 传了也会被资源字体加载路径忽略。 */
-private fun cjkBoldFonts(): List<Font> =
-    cjkFallbackOrder.map { Font(it, weight = FontWeight.Bold) }
-
-private fun latinVariableFont(resId: Int, weight: FontWeight): Font {
-    val variation = FontVariation.Settings(FontVariation.weight(weight.weight))
-    return Font(resId, weight = weight, variationSettings = variation)
-}
 
 /**
  * CJK 粗体优先的字体族（0.1.17 第 2 项）：只有三个 CJK 静态 Bold 文件，
@@ -241,7 +228,7 @@ private fun latinVariableFont(resId: Int, weight: FontWeight): Font {
  * InterFamily 里 Inter 条目排在 CJK 之前，Bold 请求永远解析成 Inter，
  * CJK 静态 Bold 文件从未被选中）。标题里的少量拉丁文走 PingFang SC Bold 的拉丁字形。
  */
-val CjkBoldFamily: FontFamily = FontFamily(cjkBoldFonts())
+val CjkBoldFamily: FontFamily = FontFamily.Default
 
 /**
  * 第五轮第 2 项（用户 2026-11-23 定稿“Google Inter 字体”）；0.1.18 第 3 项
@@ -250,13 +237,7 @@ val CjkBoldFamily: FontFamily = FontFamily(cjkBoldFonts())
  * 歌词字体预设已在 0.1.17 第 8 项删除，其 Bold 字体文件随之删除。
  * 日 / 韩 / 繁中回退链见文件头注释。
  */
-val InterFamily: FontFamily = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
-        .map { latinVariableFont(R.font.inter, it) } +
-        // 0.1.15 第 8 项：CJK 只声明一次 Bold（静态文件本身就是 Bold，
-        // 任意字重请求都落到它，全局粗体）。
-        cjkBoldFonts(),
-)
+val InterFamily: FontFamily = FontFamily.Default
 
 /**
  * 本轮（0133）第 2 条（用户真机 0.1.28 反馈：中文仍不是苹方 Bold，
@@ -290,15 +271,8 @@ val InterFamily: FontFamily = FontFamily(
  * 是苹方。JP/KR 排在苹方之后、Inter 之前：仅作苹方加载失败时
  * 的族内兜底顺序（与 cjkFallbackOrder 同序），Inter 垫底。
  */
-internal val chromeFontOrder = listOf(
-    R.font.pingfang_bold, R.font.noto_sans_jp_bold, R.font.noto_sans_kr, R.font.inter,
-)
 
-val ChromeFamily: FontFamily = FontFamily(
-    chromeFontOrder.map { res ->
-        if (res == R.font.inter) latinVariableFont(res, FontWeight.Bold) else Font(res, weight = FontWeight.Bold)
-    },
-)
+val ChromeFamily: FontFamily = FontFamily.Default
 
 /**
  * 本轮（0133）第 3 条：页名专用展示字体 Fredoka SemiBold（用户截
@@ -311,9 +285,7 @@ val ChromeFamily: FontFamily = FontFamily(
  * fvar），SIL Open Font License 1.1（OFL，可打包分发）。只含
  * 拉丁字形（335 字形）——页名是纯拉丁文，不参与 CJK 路由。
  */
-val FredokaFamily: FontFamily = FontFamily(
-    Font(R.font.fredoka_semibold, weight = FontWeight.SemiBold),
-)
+val FredokaFamily: FontFamily = FontFamily.Default
 
 /**
  * 本轮（0132）第 11 条（用户 21:38 全局口径，覆盖 0131 的「中文整段
@@ -499,17 +471,4 @@ fun segmentTextRuns(text: String): List<TextRun> {
  * fontFamily——字重仍由段落请求值决定，拉丁段即以请求字重的
  * Inter 出字。无 Inter 段时原样返回。TokiText 与 SongRow 的
  * ClickableText 副标题共用。 */
-fun androidx.compose.ui.text.AnnotatedString.withInterRuns(): androidx.compose.ui.text.AnnotatedString {
-    val runs = segmentTextRuns(text)
-    if (runs.none { it.inter }) return this
-    val builder = androidx.compose.ui.text.AnnotatedString.Builder(this)
-    for (run in runs) {
-        if (run.inter) {
-            builder.addStyle(
-                androidx.compose.ui.text.SpanStyle(fontFamily = InterFamily),
-                run.start, run.end,
-            )
-        }
-    }
-    return builder.toAnnotatedString()
-}
+fun androidx.compose.ui.text.AnnotatedString.withInterRuns(): androidx.compose.ui.text.AnnotatedString = this

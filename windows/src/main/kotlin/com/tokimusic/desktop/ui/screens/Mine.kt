@@ -59,7 +59,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,7 +91,9 @@ import com.tokimusic.desktop.ui.components.SettingsRow
 import com.tokimusic.desktop.ui.components.TokiDialog
 import com.tokimusic.desktop.ui.components.TokiGlassIconButton
 import com.tokimusic.desktop.ui.components.TokiSettingsCard
+import com.tokimusic.desktop.ui.components.TokiSwitch
 import com.tokimusic.desktop.ui.components.TokiText
+import com.tokimusic.desktop.ui.components.TwoDetentSheet
 import com.tokimusic.desktop.ui.components.positionOf
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.components.segmentedCorners
@@ -121,7 +122,6 @@ private sealed interface SourceConfirm {
     data object Logout : SourceConfirm
     data class QqToggle(val enable: Boolean) : SourceConfirm
     data object QqLogout : SourceConfirm
-    data class YtToggle(val enable: Boolean) : SourceConfirm
 }
 
 /** 与 windows/build.gradle.kts 的 version 同步（关于 / 检查更新用）。 */
@@ -133,9 +133,6 @@ private val NeteaseBrand = Color(0xFFFF5757)
 
 /** QQ 音乐品牌绿（Android SourceBadge 的 QQ 色口径）。 */
 private val QqBrand = Color(0xFF31C27C)
-
-/** YouTube 品牌红（Android SourceBadge 的 YT 色口径）。 */
-private val YtBrand = Color(0xFFFF0000)
 
 /**
  * 「我的」下拉面板（0148，用户定版形态，取代 0141 的全屏页）：
@@ -182,46 +179,10 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
         ?: MaterialTheme.colorScheme.surfaceContainerLow
 
     val open = state.minePanelOpen
-    // ---- click-outside catcher (no scrim colour: the mock's panel
-    // floats over the plain page; the catcher only takes the clicks) ----
-    AnimatedVisibility(
-        visible = open,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(180)),
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { state.closeMine() },
-        )
-    }
-    // ---- the panel: pulls down from under the avatar (top-right) ----
-    AnimatedVisibility(
-        visible = open,
-        enter = expandVertically(
-            animationSpec = tween(if (state.reduceMotion) 0 else 280, easing = FastOutSlowInEasing),
-            expandFrom = Alignment.Top,
-        ) + fadeIn(tween(200)),
-        exit = shrinkVertically(
-            animationSpec = tween(if (state.reduceMotion) 0 else 220, easing = FastOutSlowInEasing),
-            shrinkTowards = Alignment.Top,
-        ) + fadeOut(tween(160)),
-        modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(top = 128.dp, end = 24.dp, bottom = 24.dp)
-            .width(380.dp)
-            .fillMaxHeight(),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = sheetBg,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxSize(),
-        ) {
+    // 两档面板（大改版第 7 项）：头像触发，默认 2/3 窗高、拖手柄
+    // 撑满；标题固定「我的」（二级页显示其名）。玻璃同帧出现。
+    if (open) {
+        TwoDetentSheet(onDismiss = { state.closeMine() }) {
             Column(Modifier.fillMaxSize()) {
                 // Panel header: title follows the sub page (with the beta
                 // badge on 账号/成就, as the old page header did); the
@@ -338,7 +299,6 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
                     SourceConfirm.Logout -> state.logout()
                     is SourceConfirm.QqToggle -> state.qqEnabled = confirm.enable
                     SourceConfirm.QqLogout -> state.qqLogout()
-                    is SourceConfirm.YtToggle -> state.youtubeEnabled = confirm.enable
                 }
                 sourceConfirm = null
             },
@@ -600,10 +560,9 @@ private fun LazyListScope.mainAccountSections(
             }
         }
     }
-    // 源行组（stagger 第 1 档）：0148 起三源三行（差异 #25 销账）——
-    // NeteaseMusic / QQMusic / YouTubeMusic，各自开关 + 登录态。
-    // QQ 登录走短信验证码对话框；YT 无登录（匿名 InnerTube），行内
-    // 只留开关，账号位写明「无需登录」。
+    // 源行组（stagger 第 1 档）：NeteaseMusic / QQMusic 两行，
+    // 各自开关 + 登录态（YouTubeMusic 源已于大改版删除）。
+    // QQ 登录走短信验证码对话框。
     item {
         Column(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-sources", 1, shownGroups)),
@@ -627,21 +586,9 @@ private fun LazyListScope.mainAccountSections(
                 onToggle = { onRequestConfirm(SourceConfirm.QqToggle(it)) },
                 onLogout = { onRequestConfirm(SourceConfirm.QqLogout) },
                 onLogin = onQqLogin,
-                position = SegmentPosition.Middle,
-                toggleEnabled = true,
-                brandColor = QqBrand,
-            )
-            SourceRow(
-                name = "YouTubeMusic",
-                accountText = "无需登录",
-                loggedIn = false,
-                enabled = state.youtubeEnabled,
-                onToggle = { onRequestConfirm(SourceConfirm.YtToggle(it)) },
-                onLogout = {},
-                onLogin = null,
                 position = SegmentPosition.Last,
                 toggleEnabled = true,
-                brandColor = YtBrand,
+                brandColor = QqBrand,
             )
         }
     }
@@ -786,7 +733,7 @@ private fun SourceRow(
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "退出登录", tint = TokiLogoutRed)
                 }
             }
-            Switch(checked = enabled, onCheckedChange = onToggle, enabled = toggleEnabled)
+            TokiSwitch(checked = enabled, onCheckedChange = onToggle, enabled = toggleEnabled)
             if (!loggedIn && onLogin != null) {
                 TextButton(onClick = onLogin) { TokiText("登录") }
             }
@@ -818,11 +765,6 @@ private fun SourceConfirmDialog(confirm: SourceConfirm, onDismiss: () -> Unit, o
             "退出后该源的歌单与收藏不再显示，本地播放不受影响。",
             true,
         )
-        is SourceConfirm.YtToggle -> if (confirm.enable) {
-            Triple("启用YouTubeMusic？", "启用后搜索将可切换到 YouTubeMusic 源（无需登录）。", false)
-        } else {
-            Triple("停用YouTubeMusic？", "停用后该源的内容不再显示，本地播放不受影响。", false)
-        }
     }
     TokiDialog(
         icon = if (isLogout) Icons.AutoMirrored.Rounded.Logout else Icons.Rounded.SwapHoriz,
@@ -852,7 +794,7 @@ private fun LazyListScope.generalSection(
         TokiSettingsCard(onClick = { val nv = !scrobble; scrobble = nv; state.settings.scrobbleEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText("听歌记录上报", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = scrobble,
                     onCheckedChange = { scrobble = it; state.settings.scrobbleEnabled = it },
                 )
@@ -880,7 +822,7 @@ private fun LazyListScope.generalSection(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                 )
-                Switch(
+                TokiSwitch(
                     checked = state.settings.algorithmRecommendEnabled,
                     onCheckedChange = null,
                     enabled = false,
@@ -901,7 +843,7 @@ private fun LazyListScope.generalSection(
         TokiSettingsCard(onClick = { val nv = !checkOnLaunch; checkOnLaunch = nv; state.settings.checkUpdateOnLaunch = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText("启动时检查更新", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = checkOnLaunch,
                     onCheckedChange = { checkOnLaunch = it; state.settings.checkUpdateOnLaunch = it },
                 )
@@ -1038,13 +980,13 @@ private fun LazyListScope.personalizeSection(state: AppState) {
             TokiSettingsCard(SegmentPosition.First, onClick = { state.darkTheme = !state.darkTheme }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText("浅色模式", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = !state.darkTheme, onCheckedChange = { state.darkTheme = !it })
+                    TokiSwitch(checked = !state.darkTheme, onCheckedChange = { state.darkTheme = !it })
                 }
             }
             TokiSettingsCard(SegmentPosition.Last, onClick = { state.reduceMotion = !state.reduceMotion }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText("减少动效", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = state.reduceMotion, onCheckedChange = { state.reduceMotion = it })
+                    TokiSwitch(checked = state.reduceMotion, onCheckedChange = { state.reduceMotion = it })
                 }
             }
         }
@@ -1106,7 +1048,7 @@ private fun LazyListScope.audioSection(state: AppState) {
         }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText("空间音频", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(
+                TokiSwitch(
                     checked = spatialAudio,
                     onCheckedChange = {
                         spatialAudio = it
@@ -1131,10 +1073,8 @@ private fun LazyListScope.audioSection(state: AppState) {
  * 一组（分段圆角），开关直接写真存储（AppState 状态镜像设置文件，
  * 播放器歌词参数从设置读）。Android 的实时歌词 / 锁屏歌词 / 悬浮
  * 歌词三行依赖通知、锁屏页与悬浮窗，桌面均无对应功能，整行省略
- * （见 NOTES 平台差异）；卡拉 OK / 距离模糊 / 时移三参数在 Android
- * 由更多面板写同一存储，桌面更多面板已于 0141 节点 4 接入同一批
- * 写入点（AppState 的 karaokeHighlight / lyricDistanceBlur /
- * lyricTimingOffsetMs 状态镜像）。
+ * （见 NOTES 平台差异）；距离模糊由更多面板写同一存储。逐字高亮
+ * 与逐字时序已随整句歌词删除。
  */
 private fun LazyListScope.lyricsSection(state: AppState) {
     item {
@@ -1142,7 +1082,7 @@ private fun LazyListScope.lyricsSection(state: AppState) {
             TokiSettingsCard(SegmentPosition.First, onClick = { state.showTranslation = !state.showTranslation }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText("翻译显示", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(
+                    TokiSwitch(
                         checked = state.showTranslation,
                         onCheckedChange = { state.showTranslation = it },
                     )
@@ -1151,7 +1091,7 @@ private fun LazyListScope.lyricsSection(state: AppState) {
             TokiSettingsCard(SegmentPosition.Last, onClick = { state.showRomaji = !state.showRomaji }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText("罗马音显示", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(
+                    TokiSwitch(
                         checked = state.showRomaji,
                         onCheckedChange = { state.showRomaji = it },
                     )

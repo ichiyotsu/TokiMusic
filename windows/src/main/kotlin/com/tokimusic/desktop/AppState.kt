@@ -20,7 +20,6 @@ import com.tokimusic.desktop.data.api.DesktopApiSettings
 import com.tokimusic.desktop.data.api.NeteaseClient
 import com.tokimusic.desktop.data.api.QqClient
 import com.tokimusic.desktop.data.api.QqProfile
-import com.tokimusic.desktop.data.api.YtMusicClient
 import com.tokimusic.desktop.data.local.LocalLibraryStore
 import com.tokimusic.desktop.player.MusicLevel
 import com.tokimusic.desktop.player.MusicLevelStore
@@ -45,6 +44,8 @@ import java.io.File
  *  like Android's PlaylistOrigin). */
 sealed interface Page {
     data object Home : Page
+    /** 探索一级页（2026-12-11 大改版：推荐歌单/推荐新歌/最近添加）。 */
+    data object Explore : Page
     data object Library : Page
     data object Player : Page
     data object LevelDetail : Page
@@ -52,8 +53,6 @@ sealed interface Page {
     data object Search : Page
     /** 听歌统计页（本地数据；0148 任务 3 ③）。 */
     data object ListeningStats : Page
-    /** 网易云收听报告页（0148 任务 3 ③）。 */
-    data object NeteaseReport : Page
     data class PlaylistDetail(val id: Long, val origin: PlaylistOrigin) : Page
     data class ArtistDetail(val id: Long) : Page
     data class AlbumDetail(val id: Long) : Page
@@ -69,20 +68,6 @@ enum class LibrarySection(val title: String) {
     Albums("专辑"), Songs("歌曲"), Local("本地"),
 }
 
-/** 资料库等级 / 听歌时长的显示源（Android LibraryStatsSource）。 */
-enum class LibraryStatsSource { NETEASE, QQ, BOTH, LOCAL }
-
-/**
- * 按源开关解析实际显示的统计源（Android resolveLibraryStatsSource
- * 逐字移植，纯函数）：两源都开时按 requested；只开一源时强制该源；
- * 都不开时本地。桌面只有网易云一源，qqEnabled 恒 false。
- */
-fun resolveLibraryStatsSource(neteaseEnabled: Boolean, qqEnabled: Boolean, requested: LibraryStatsSource): LibraryStatsSource {
-    if (!neteaseEnabled && !qqEnabled) return LibraryStatsSource.LOCAL
-    if (neteaseEnabled && !qqEnabled) return LibraryStatsSource.NETEASE
-    if (!neteaseEnabled && qqEnabled) return LibraryStatsSource.QQ
-    return requested
-}
 
 /**
  * 听歌记录上报的秒数决策（Android AppViewModel.scrobbleReportSeconds
@@ -119,13 +104,37 @@ fun backfilledFollowIds(timesByArtist: Map<Long, Long>): Set<Long> {
  *  get the 1:4:5 cover rail, Library gets 2:3:5, everything else plain 4:6. */
 enum class PlaylistOrigin { Home, Library, LibraryRecent, Other }
 
+/** Mix 种类（2026-12-11 大改版；Android AppViewModel.MixKind 同口径）。 */
+enum class MixKind { Frequent, Recent, Liked }
+
+/** 一组 Mix：种类 + 曲目（点卡直接以此队列播放）。 */
+data class MixPlaylist(val kind: MixKind, val songs: List<Song>)
+
+/**
+ * Mix 组装（Android buildMixes 逐字移植，纯函数）：常听/最近/喜欢
+ * 三组，各自按 (source, id) 去重、截 [limit] 首；不足 [minSongs]
+ * 首的组不生成（数据不够诚实缺席，不凑数）。
+ */
+fun buildMixes(
+    frequent: List<Song>,
+    recent: List<Song>,
+    liked: List<Song>,
+    minSongs: Int = 5,
+    limit: Int = 30,
+): List<MixPlaylist> = listOf(
+    MixKind.Frequent to frequent,
+    MixKind.Recent to recent,
+    MixKind.Liked to liked,
+).mapNotNull { (kind, songs) ->
+    val distinct = songs.distinctBy { it.source to it.id }.take(limit)
+    if (distinct.size < minSongs) null else MixPlaylist(kind, distinct)
+}
+
 class AppState(private val scope: CoroutineScope) {
     val settings = DesktopApiSettings()
     val client = NeteaseClient(settings)
     /** QQ 音乐客户端（0148 任务 3 ⑥；直连 CGI + QIMEI，登录态存 settings）。 */
     val qqClient = QqClient(com.tokimusic.desktop.data.api.DesktopQqSettings(settings))
-    /** YouTubeMusic 客户端（0148 任务 3 ⑥；匿名 InnerTube，无登录）。 */
-    val ytClient = YtMusicClient(settings)
     /** 本地音乐库（0148 任务 3 ②；扫描导入的文件 + 标签 + 内嵌歌词）。 */
     val localStore = LocalLibraryStore(File(settings.dataDir, "local-library.json"))
 
@@ -190,16 +199,6 @@ class AppState(private val scope: CoroutineScope) {
             if (value && qqProfile == null) refreshQqSession()
         }
 
-    private val youtubeEnabledState = mutableStateOf(settings.youtubeEnabled)
-
-    /** YouTubeMusic 源开关（0148 任务 3 ⑥；我的页源行第三行）。 */
-    var youtubeEnabled: Boolean
-        get() = youtubeEnabledState.value
-        set(value) {
-            youtubeEnabledState.value = value
-            settings.youtubeEnabled = value
-        }
-
     /** QQ 登录资料（昵称/头像；null = 未登录）。由 refreshQqSession 维护。 */
     var qqProfile: QqProfile? by mutableStateOf(null)
 
@@ -238,7 +237,7 @@ class AppState(private val scope: CoroutineScope) {
         private set
 
     fun openSearch() {
-        if (page == Page.Home || page == Page.Library) searchReturnPage = page
+        if (page == Page.Home || page == Page.Explore || page == Page.Library) searchReturnPage = page
         page = Page.Search
     }
 
@@ -258,17 +257,15 @@ class AppState(private val scope: CoroutineScope) {
         private set
     private var searchGeneration = 0
 
-    /** 已开启的在线源（搜索源选择器的候选，按 网易云/QQ/YT 序）。 */
+    /** 已开启的在线源（搜索源选择器的候选，按 网易云/QQ 序）。 */
     fun enabledOnlineSources(): List<MusicSource> = buildList {
         if (neteaseEnabled) add(MusicSource.NETEASE)
         if (qqEnabled) add(MusicSource.QQ)
-        if (youtubeEnabled) add(MusicSource.YOUTUBEMUSIC)
     }
 
     /**
      * 执行搜索（搜索页 400ms 防抖后调用）：按当前源分发——网易云
-     * cloudsearch（歌曲/歌单/歌手三路）、QQ CGI 搜索、YT InnerTube
-     * 搜索（YT 只有歌曲一路，歌单/歌手如实为空）。代际守卫丢弃过期
+     * cloudsearch（歌曲/歌单/歌手三路）、QQ CGI 搜索。代际守卫丢弃过期
      * 结果（快速打字时旧请求后到不覆盖新结果）。
      */
     fun search(query: String) {
@@ -291,7 +288,6 @@ class AppState(private val scope: CoroutineScope) {
                 when (source) {
                     MusicSource.NETEASE -> client.search(q, limit = 30)
                     MusicSource.QQ -> qqClient.searchSongs(q, limit = 30)
-                    MusicSource.YOUTUBEMUSIC -> ytClient.search(q, limit = 30)
                     MusicSource.LOCAL -> emptyList()
                 }
             }.getOrDefault(emptyList())
@@ -393,28 +389,12 @@ class AppState(private val scope: CoroutineScope) {
             settings.showRomaji = value
         }
 
-    private val karaokeHighlightState = mutableStateOf(settings.karaokeHighlight)
-    var karaokeHighlight: Boolean
-        get() = karaokeHighlightState.value
-        set(value) {
-            karaokeHighlightState.value = value
-            settings.karaokeHighlight = value
-        }
-
     private val lyricDistanceBlurState = mutableStateOf(settings.lyricDistanceBlur)
     var lyricDistanceBlur: Boolean
         get() = lyricDistanceBlurState.value
         set(value) {
             lyricDistanceBlurState.value = value
             settings.lyricDistanceBlur = value
-        }
-
-    private val lyricTimingOffsetMsState = mutableStateOf(settings.lyricTimingOffsetMs)
-    var lyricTimingOffsetMs: Int
-        get() = lyricTimingOffsetMsState.value
-        set(value) {
-            lyricTimingOffsetMsState.value = value
-            settings.lyricTimingOffsetMs = value
         }
 
     /** True when pages are showing DemoData because there is no usable session/data. */
@@ -425,6 +405,13 @@ class AppState(private val scope: CoroutineScope) {
     var recommend: List<Playlist> by mutableStateOf(emptyList())
     var newSongs: List<Song> by mutableStateOf(emptyList())
     var dailySongs: List<Song> by mutableStateOf(emptyList())
+    /** 私人雷达（网易云周榜 top 组装，Android 同口径；无数据为空）。 */
+    var radarSongs: List<Song> by mutableStateOf(emptyList())
+    /** QQ 探索/主页数据（QQ 源开启时加载；接口为 QqClient 既有推荐口）。 */
+    var qqRecommendPlaylists: List<Playlist> by mutableStateOf(emptyList())
+    var qqNewSongs: List<Song> by mutableStateOf(emptyList())
+    var qqDailySongs: List<Song> by mutableStateOf(emptyList())
+    var qqRadarSongs: List<Song> by mutableStateOf(emptyList())
     var myPlaylists: List<Playlist> by mutableStateOf(emptyList())
     /** 最近播放 = 本机 PlayEventLog 解析（Android mine.recent，0124 第
      *  22 项起不读云端记录）；由 resolveLocalRecent 维护。 */
@@ -438,7 +425,7 @@ class AppState(private val scope: CoroutineScope) {
     var albums: List<Album> by mutableStateOf(emptyList())
     /** 听歌排行（userRecord 全部时段）。 */
     var record: List<RecordItem> by mutableStateOf(emptyList())
-    /** 本周听歌排行（userRecord type=1；收听报告页周档，0148 ③）。 */
+    /** 本周听歌排行（userRecord type=1；私人雷达组装用）。 */
     var weeklyRecord: List<RecordItem> by mutableStateOf(emptyList())
         private set
 
@@ -448,21 +435,12 @@ class AppState(private val scope: CoroutineScope) {
             runCatching { client.userRecord(uid, weekly = true) }.getOrNull()?.let { weeklyRecord = it }
         }
     }
-    /** 网易云账号等级（userLevel；取不到为 null，等级块显示 "—"）。 */
-    var neteaseLevel: Int? by mutableStateOf(null)
-    /** 网易云听歌时长估算（record 的 Σ时长×次数 / 60000，UI 带「估算」徽章）。 */
-    var estimatedListeningMinutes: Long by mutableStateOf(0L)
     /** 本地统计（等级 store 的真实等级 + 本地累计分钟；refreshLocalStats 维护）。 */
     var localStats: SourceStats by mutableStateOf(SourceStats(level = 1, minutes = 0L))
         private set
     /** 当前打开的资料库分区（提升到壳，与 Android 同理）。 */
     var librarySection: LibrarySection? by mutableStateOf(null)
     private val loadedLibrarySections = mutableSetOf<LibrarySection>()
-
-    /** 资料库统计的实际显示源（0148 起接真实 qqEnabled；QQ 统计行在
-     *  资料库的呈现仍走 Android 的 QQ 分支口径——未登录 QQ 时不显）。 */
-    fun effectiveStatsSource(): LibraryStatsSource =
-        resolveLibraryStatsSource(neteaseEnabled, qqEnabled, requested = LibraryStatsSource.BOTH)
 
     fun refreshLocalStats() {
         localStats = SourceStats(
@@ -506,7 +484,7 @@ class AppState(private val scope: CoroutineScope) {
      * 按源泛化）：PlayEventLog 全量事件按时间倒序去重 → SongCacheStore
      * 按 (source, id) 解析（播过的歌都登记过缓存，这是主路径）→ 缓存
      * 缺失的网易云歌在已登录且源开启时走 songDetail 兜底（最多 200 个
-     * id）；QQ/YT/本地歌没有按 id 批量回查的等价接口，缓存缺失即跳过
+     * id）；QQ/本地歌没有按 id 批量回查的等价接口，缓存缺失即跳过
      * （如实缺席，不造假）。云端播放记录不参与。
      */
     private suspend fun resolveLocalRecent(limit: Int = 60): List<Song> {
@@ -528,6 +506,43 @@ class AppState(private val scope: CoroutineScope) {
 
     private fun refreshRecentAsync() {
         scope.launch(Dispatchers.IO) { recentSongs = resolveLocalRecent() }
+    }
+
+    /** 常听歌（全时段事件计数 top，经歌曲缓存解析；Mix 用）。 */
+    var frequentSongs: List<Song> by mutableStateOf(emptyList())
+        private set
+
+    private suspend fun resolveFrequent(limit: Int = 30): List<Song> {
+        val counts = playEventLog.recentEvents(PlayEventLog.MAX_RAW_EVENTS)
+            .groupingBy { it.source to it.songId }.eachCount()
+        if (counts.isEmpty()) return emptyList()
+        val byKey = songCache.all()
+        return counts.entries.sortedByDescending { it.value }
+            .mapNotNull { byKey[it.key] }.take(limit)
+    }
+
+    /** 主页 Mix（本地生成；数据不够的组诚实缺席）。 */
+    val mixes: List<MixPlaylist>
+        get() = buildMixes(frequentSongs, recentSongs, likedSongs + qqFavSongs)
+
+    /** 探索/主页推荐数据加载（QQ 四路 + 网易云雷达；源关不拉）。 */
+    fun loadExploreData() {
+        scope.launch(Dispatchers.IO) {
+            frequentSongs = resolveFrequent()
+            if (qqEnabled) {
+                runCatching { qqClient.recommendPlaylists() }.getOrNull()?.let { qqRecommendPlaylists = it }
+                runCatching { qqClient.recommendNewSongs() }.getOrNull()?.let { qqNewSongs = it }
+                runCatching { qqClient.recommendDaily() }.getOrNull()?.let { qqDailySongs = it }
+                runCatching { qqClient.recommendRadar() }.getOrNull()?.let { qqRadarSongs = it }
+            }
+            val uid = profile?.uid
+            if (neteaseEnabled && uid != null) {
+                runCatching { client.userRecord(uid, weekly = true) }.getOrNull()?.let { weekly ->
+                    weeklyRecord = weekly
+                    radarSongs = weekly.take(30).map { it.song }
+                }
+            }
+        }
     }
 
     var playerTick: Int by mutableIntStateOf(0)
@@ -567,11 +582,6 @@ class AppState(private val scope: CoroutineScope) {
                             com.tokimusic.desktop.data.lyric.YrcParser.parse(null, p.lrc, p.tlyric, p.romalrc)
                         }
                     }
-                    MusicSource.YOUTUBEMUSIC -> {
-                        val text = ytClient.lyrics(song.sourceId)
-                        if (text.isNullOrBlank()) emptyList()
-                        else com.tokimusic.desktop.data.lyric.YrcParser.parse(null, text, null, null)
-                    }
                     MusicSource.LOCAL -> {
                         // 本地歌词 = 文件内嵌歌词（导入时随标签落盘）。
                         val text = localStore.lyricsFor(song)
@@ -598,7 +608,6 @@ class AppState(private val scope: CoroutineScope) {
                             // 一律 null（引擎按取不到 URL 报错），不伪造。
                             else -> null
                         }
-                        MusicSource.YOUTUBEMUSIC -> ytClient.songUrl(song.sourceId)
                         // 本地文件：sourceId 是绝对路径 → file: URI
                         // （JLayer 走连接流、VLC 直接收 file URL）。
                         MusicSource.LOCAL -> File(song.sourceId).toURI().toString()
@@ -728,7 +737,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     /** 0.1.17 第 13 项：上报静默发送（不重试、不打扰）；sourceId 恒 0（Android 口径）。
-     *  0148：scrobble 是网易云接口，只对网易云歌曲上报（QQ/YT/本地歌的
+     *  0148：scrobble 是网易云接口，只对网易云歌曲上报（QQ/本地歌的
      *  id 不是网易云 id，上报只会污染云端记录）。 */
     private fun reportScrobble(song: Song, seconds: Int) {
         if (song.source != MusicSource.NETEASE) return
@@ -974,6 +983,21 @@ class AppState(private val scope: CoroutineScope) {
         playerTick++
     }
 
+    /** 当前详情页的封面莫奈主题（顶栏返回/收藏/标题/MiniPlayer 共用；
+     *  详情页写入、离开详情由壳清掉）。 */
+    var detailHeaderTheme: com.tokimusic.desktop.ui.theme.DetailCoverTheme? by mutableStateOf(null)
+
+    /** 虚拟歌单（主页四入口）：-1 每日推荐 / -2 私人雷达 /
+     *  -3 QQ Daily 30 / -4 QQ For You（Android 同 id 口径）。
+     *  返回 (歌单, 歌曲)；非虚拟 id 返回 null。数据为空如实为空。 */
+    fun virtualPlaylist(id: Long): Pair<Playlist, List<Song>>? = when (id) {
+        -1L -> Playlist(id, "每日推荐", dailySongs.firstOrNull()?.picUrl ?: "", dailySongs.size, "NeteaseMusic") to dailySongs
+        -2L -> Playlist(id, "私人雷达", radarSongs.firstOrNull()?.picUrl ?: "", radarSongs.size, "NeteaseMusic") to radarSongs
+        -3L -> Playlist(id, "Daily 30", qqDailySongs.firstOrNull()?.picUrl ?: "", qqDailySongs.size, "QQMusic", source = MusicSource.QQ) to qqDailySongs
+        -4L -> Playlist(id, "For You", qqRadarSongs.firstOrNull()?.picUrl ?: "", qqRadarSongs.size, "QQMusic", source = MusicSource.QQ) to qqRadarSongs
+        else -> null
+    }
+
     /** Playlist lookup across everything loaded so far (+ demo), for detail pages. */
     fun playlistById(id: Long): Playlist? =
         (recommend + myPlaylists + qqPlaylists + DemoData.playlists).firstOrNull { it.id == id }
@@ -1037,6 +1061,7 @@ class AppState(private val scope: CoroutineScope) {
                 recentSongs = resolveLocalRecent()
             }
             // Anonymous recommend works without a login too; prefer real data when it loads.
+            loadExploreData()
             if (demoMode && neteaseEnabled) {
                 runCatching { client.personalized(30) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
                     recommend = it
@@ -1050,17 +1075,15 @@ class AppState(private val scope: CoroutineScope) {
         runCatching { client.newSongs() }.getOrNull()?.let { newSongs = it }
         runCatching { client.dailySongs() }.getOrNull()?.let { dailySongs = it }
         runCatching { client.userPlaylists(uid) }.getOrNull()?.let { myPlaylists = it }
-        // 资料库（Android loadMine 的六路并行在桌面串行等价）：等级 /
-        // 听歌排行（含估算时长）/ 喜欢全量 / 本地最近。
-        runCatching { client.userLevel() }.getOrNull()?.let { neteaseLevel = it }
+        // 资料库：听歌排行 / 喜欢全量 / 本地最近。网易云等级与
+        // 听歌时长同步已删除（2026-12-11 第 8 项），只显示本地等级。
         runCatching { client.userRecord(uid, weekly = false) }.getOrNull()?.let { rec ->
             record = rec
-            // 听歌时长是估算：Σ（时长 × 播放次数）/ 60000（UI 带「估算」徽章）。
-            estimatedListeningMinutes = rec.sumOf { it.song.durationMs * it.playCount } / 60_000
         }
         refreshLikedSongs()
         recentSongs = resolveLocalRecent()
         refreshLocalStats()
+        loadExploreData()
     }
 
     fun onLoggedIn() {
@@ -1095,8 +1118,8 @@ class AppState(private val scope: CoroutineScope) {
         songActions = null
         albums = emptyList()
         record = emptyList()
-        neteaseLevel = null
-        estimatedListeningMinutes = 0L
+        radarSongs = emptyList()
+        weeklyRecord = emptyList()
         loadedLibrarySections.clear()
         refreshRecentAsync()
         // 0148：退出登录同样就地刷新面板，不切页。
@@ -1119,7 +1142,6 @@ class AppState(private val scope: CoroutineScope) {
             val blocked = when (target.source) {
                 MusicSource.NETEASE -> profile != null && !neteaseEnabled
                 MusicSource.QQ -> !qqEnabled
-                MusicSource.YOUTUBEMUSIC -> !youtubeEnabled
                 MusicSource.LOCAL -> false
             }
             if (blocked) return

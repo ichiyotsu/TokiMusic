@@ -51,9 +51,13 @@ import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.qqAlbumId
 import com.tokimusic.app.ui.AppViewModel
+import androidx.compose.runtime.collectAsState
 import com.tokimusic.app.ui.components.SongRow
+import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.detailCoverThemeOrNull
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.TokiPlayKey
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
@@ -79,6 +83,8 @@ fun AlbumDetailScreen(
     // 歌曲都从 QqClient 取；QQ 模式下 albumId 传 0L 占位）。
     qqMid: String? = null,
     onOpenQqArtist: (String) -> Unit = {},
+    // 2026-12-11 第 1 项：上报封面取色给根层（顶栏/MiniPlayer 主题色）。
+    onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
 ) {
     var detail by remember { mutableStateOf<Pair<Album, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -117,152 +123,129 @@ fun AlbumDetailScreen(
         }
     }
     val coverColors = rememberCoverColors(if (isQq) qqAlbumId(qqMid!!) else albumId, album.coverUrl)
-    val listState = rememberLazyListState()
-    // 标题行（第 0 项）滑出可视区后，通知外层显示悬浮标题。
-    val showFloatingTitle by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-    LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
+    val lightMode = !LocalDarkTheme.current
+    val detailTheme = detailCoverThemeOrNull(coverColors, album.coverUrl, lightMode)
+    LaunchedEffect(coverColors, album.coverUrl) {
+        onCoverColors(if (detailTheme != null) coverColors else null)
+    }
+    val playerState by vm.player.state.collectAsState()
+    val likedIds by vm.likedIds.collectAsState()
+    val playMode by vm.player.playMode.collectAsState()
+    var expandedIndex by remember(tracks) { mutableStateOf<Int?>(null) }
     val totalMs = tracks.sumOf { it.durationMs }
     val count = if (tracks.isNotEmpty()) tracks.size else album.trackCount
-    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(coverColors.top, coverColors.bottom, tokiPageColor())))) {
-        val coverHeight = maxHeight * 0.25f
-        Column(Modifier.fillMaxSize()) {
-            // 封面占视口 1/4、完整显示。本轮第 10 条（与歌单/歌手页同
-            // 手法）：下缘向页面背景渐隐融合——淡出集中在封面下部，
-            // 终点取整页渐变在封面底边（0.25）处的真实颜色，不再传
-            // top（与底边页面色对不上、留硬分割线）。
-            Box(Modifier.fillMaxWidth().height(coverHeight)) {
-                AsyncImage(album.coverUrl, album.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                Box(
-                    Modifier.matchParentSize().background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                0.55f to Color.Transparent,
-                                1f to com.tokimusic.app.ui.theme.detailGradientColorAt(
-                                    coverColors.top, coverColors.bottom, tokiPageColor(), 0.25f,
-                                ),
-                            ),
-                        ),
-                    ),
-                )
+    // 2026-12-11 第 11 项：专辑页迁入统一「详情页」模板
+    // （DetailScaffold，与歌单/歌手同一骨架）：折叠封面、标题块、
+    // 播放行（播放/顺序模式，玻璃+莫奈主题色）、行内展开歌曲行。
+    com.tokimusic.app.ui.components.DetailScaffold(
+        coverUrl = album.coverUrl,
+        coverName = album.name,
+        coverColors = coverColors,
+        gradientBottom = tokiPageColor(),
+        bottomFadeTo = tokiPageColor(),
+        bottomFadeHeight = 32.dp,
+        bottomPadding = bottomPadding,
+        onHeaderVisible = onHeaderVisible,
+        loadError = loadError && detail == null,
+        errorContent = {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TokiText(stringResource(R.string.album_load_failed), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+                FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
             }
-            // 歌曲列表：上下各 32dp 淡出。淡出层没有触摸处理，不会挡住滚动。
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (loadError && detail == null) {
-                    Column(
-                        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TokiText(stringResource(R.string.album_load_failed), style = MaterialTheme.typography.titleMedium, color = Color.White)
-                        TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
-                        FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
-                    }
-                } else {
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding)) {
-                        item {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                                // 大排查 S10：专辑头部的歌手名可点进歌手页
-                                // （文档一直这么写，但之前是纯文本、点按无反
-                                // 应）。Album 本身不带歌手 id，用首曲的首位
-                                // 歌手（通常就是专辑歌手）；无曲目时保持纯文本。
-                                // 0.1.15 第 2 项：QQ 模式优先用专辑头返回的
-                                // 歌手 mid（qqSingerMid），没有时按首曲首位
-                                // 歌手的 id 查 mid；都没有则不可点。
-                                val albumArtistId = tracks.firstOrNull()?.artists?.firstOrNull()?.id
-                                val qqArtistMidForTap = if (isQq) {
-                                    qqSingerMid.takeIf { it.isNotBlank() }
-                                        ?: tracks.firstOrNull()?.artists?.firstOrNull()?.mid?.takeIf { it.isNotBlank() }
-                                } else null
-                                val artistClickable = if (isQq) qqArtistMidForTap != null else albumArtistId != null
-                                if (album.artistText.isNotBlank()) {
-                                    TokiText(
-                                        album.artistText,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = coverColors.onCoverTextDim(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = if (artistClickable) {
-                                            Modifier.clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) {
-                                                if (isQq) onOpenQqArtist(qqArtistMidForTap!!)
-                                                else onOpenArtist(albumArtistId!!)
-                                            }
-                                        } else Modifier,
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                }
-                                TokiText(
-                                    album.name,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(album.name),
-                                    color = coverColors.onCoverText(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(16.dp))
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    if (tracks.isNotEmpty()) {
-                                        // 纯图标胶囊播放键（与歌单详情第 6 项同款）。
-                                        Box(
-                                            Modifier
-                                                .height(56.dp)
-                                                .clip(RoundedCornerShape(percent = 50))
-                                                .background(TokiPlayKey)
-                                                .clickable { vm.play(tracks, 0, album.name) }
-                                                .padding(horizontal = 20.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.common_play_all), tint = TokiPlayKeyIcon, modifier = Modifier.size(28.dp))
-                                        }
-                                        Spacer(Modifier.width(16.dp))
-                                    }
-                                    TokiText(
-                                        stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = coverColors.onCoverTextDim(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+        },
+        onListScrolling = { expandedIndex = null },
+        titleBlock = {
+            val albumArtistId = tracks.firstOrNull()?.artists?.firstOrNull()?.id
+            val qqArtistMidForTap = if (isQq) {
+                qqSingerMid.takeIf { it.isNotBlank() }
+                    ?: tracks.firstOrNull()?.artists?.firstOrNull()?.mid?.takeIf { it.isNotBlank() }
+            } else null
+            val artistClickable = if (isQq) qqArtistMidForTap != null else albumArtistId != null
+            if (album.artistText.isNotBlank()) {
+                TokiText(
+                    album.artistText,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (artistClickable) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (isQq) onOpenQqArtist(qqArtistMidForTap!!)
+                            else onOpenArtist(albumArtistId!!)
                         }
-                        // QQ 模式：行内歌手名点按按 Long id 标注，查本页
-                        // 曲目的歌手 mid 后进 QQ 歌手页（0.1.15 第 2 项）。
-                        val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(tracks, id, onOpenArtist, onOpenQqArtist) }
-                        itemsIndexed(tracks) { i, song -> SongRow(song, i, onOpenArtist = openArtistForRows, onLongPress = { vm.openSongActions(it) }) { vm.play(tracks, i, album.name) } }
-                        // 大排查 B4：专辑加载成功但无曲目时给一句空态
-                        // （之前只有标题区，下方一片空白）。
-                        if (detail != null && tracks.isEmpty()) {
-                            item {
-                                TokiText(
-                                    stringResource(R.string.common_no_songs),
-                                    Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = coverColors.onCoverTextDim(),
-                                )
-                            }
-                        }
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().height(32.dp).align(Alignment.TopCenter).background(
-                            Brush.verticalGradient(
-                                listOf(coverColors.top, Color.Transparent),
-                            ),
-                        ),
-                    )
-                    Box(
-                        Modifier.fillMaxWidth().height(32.dp).align(Alignment.BottomCenter).background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, tokiPageColor()),
-                            ),
-                        ),
+                    } else Modifier,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            com.tokimusic.app.ui.components.DetailTitle(
+                album.name,
+                detailTheme?.title ?: coverColors.onCoverText(),
+            )
+            Spacer(Modifier.height(16.dp))
+            if (tracks.isNotEmpty()) {
+                com.tokimusic.app.ui.components.DetailPlayControls(
+                    playMode = playMode,
+                    modeButtonBg = detailTheme?.container ?: coverColors.onCoverButtonBg(),
+                    modeIconTint = detailTheme?.onContainer ?: coverColors.onCoverText(),
+                    playButtonBg = detailTheme?.accent,
+                    playIconTint = detailTheme?.accentOn,
+                    onPlayAll = { vm.play(tracks, 0, album.name) },
+                    onToggleMode = {
+                        vm.player.setPlayMode(
+                            com.tokimusic.app.player.nextModeAfterSingleButtonTap(playMode),
+                        )
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            TokiText(
+                stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        listContent = {
+            val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(tracks, id, onOpenArtist, onOpenQqArtist) }
+            if (detail != null && tracks.isEmpty()) {
+                item {
+                    TokiText(
+                        stringResource(R.string.common_no_songs),
+                        Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = coverColors.onCoverTextDim(),
                     )
                 }
             }
-        }
-    }
+            itemsIndexed(tracks) { i, song ->
+                com.tokimusic.app.ui.components.DetailSongRow(
+                    song, i, tracks.size,
+                    rowBackground = coverColors.onCoverButtonBg(),
+                    onOpenArtist = openArtistForRows,
+                    onLongPress = { expandedIndex = if (expandedIndex == i) null else i },
+                    expanded = expandedIndex == i,
+                    liked = song.id in likedIds,
+                    isCurrent = song.isCurrentOf(playerState.current),
+                    isPlaying = playerState.isPlaying,
+                    theme = detailTheme,
+                    onPlayNext = { vm.playNext(song); expandedIndex = null },
+                    onToggleLike = { vm.toggleLike(song.id) },
+                    onMore = { expandedIndex = null; vm.openSongActions(song) },
+                    onClick = {
+                        expandedIndex = null
+                        vm.play(tracks, i, album.name)
+                    },
+                )
+            }
+        },
+    )
 }

@@ -73,7 +73,7 @@ class TokiUiThemeTest {
         assertFalse(nav.contains("solidStroke"))
         assertFalse(nav.contains("solidFill"))
         assertTrue(nav.contains("PlainTooltip") || nav.contains("TokiLongPressLabel"))
-        assertTrue(File("src/main/java/com/tokimusic/app/ui/theme/AppTypeface.kt").readText().contains("R.font.inter"))
+        assertFalse(File("src/main/java/com/tokimusic/app/ui/theme/AppTypeface.kt").readText().contains("Font(R.font")) // 第 7 项系统字体
         assertFalse(File("src/main/java/com/tokimusic/app/ui/theme/Shape.kt").exists())
         // TokiStudio 0.1.10 alignment: always-on header frost, emphasized
         // type scale, capsule + side button. 颜色不再走 TokiUI 动态取色：

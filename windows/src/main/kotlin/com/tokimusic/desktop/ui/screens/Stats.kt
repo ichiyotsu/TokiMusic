@@ -37,7 +37,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.desktop.AppState
-import com.tokimusic.desktop.data.RecordItem
 import com.tokimusic.desktop.data.Song
 import com.tokimusic.desktop.player.PlayEventLog
 import com.tokimusic.desktop.player.Retrospective
@@ -278,93 +277,3 @@ fun ListeningStatsScreen(
     }
 }
 
-// ---------------------------------------------------------------------------
-// 网易云收听报告
-// ---------------------------------------------------------------------------
-
-private enum class ReportRange(val label: String) { Week("周"), Year("年") }
-
-/**
- * 网易云收听报告页（0148 任务 3 ③；Android ui/stats/
- * NeteaseReportScreen.kt 逐口径移植）：周 = 本周榜单（user/record
- * type=1）、年 = 累计榜单（type=0）——网易云接口只提供这两档，没有
- * 按月切片（月档位在 Android 已删除，桌面不复活）。时长是榜单内
- * Σ（单曲时长 × 播放次数）的估算（带「估算」标注）；年档当累计
- * 听歌首数大于榜单返回条数时明示覆盖缺口，不伪造总数。
- */
-@Composable
-fun NeteaseReportScreen(
-    state: AppState,
-    topPadding: Dp,
-    bottomPadding: Dp,
-) {
-    var range by remember { mutableStateOf(ReportRange.Week) }
-    LaunchedEffect(Unit) { state.loadWeeklyRecord() }
-    val records: List<RecordItem> = when (range) {
-        ReportRange.Week -> state.weeklyRecord
-        ReportRange.Year -> state.record
-    }
-    val totalMs = records.sumOf { it.song.durationMs * it.playCount }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                TokiPillGroup(
-                    options = ReportRange.entries.map { it.label },
-                    selectedIndex = ReportRange.entries.indexOf(range),
-                    onSelect = { range = ReportRange.entries[it] },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                )
-            }
-            item {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    TokiText(formatLongDuration(totalMs), style = MaterialTheme.typography.headlineLarge)
-                    TokiText(
-                        if (range == ReportRange.Week) "本周听歌时长（估算）" else "累计听歌时长（估算）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TokiText(
-                        "按榜单内歌曲的播放次数 × 时长估算，网易云没有权威总时长字段",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val listenSongs = state.profile?.listenSongs ?: -1
-                    if (range == ReportRange.Year && listenSongs > records.size) {
-                        TokiText(
-                            "榜单只返回 ${records.size} 首，账号累计听歌 ${listenSongs} 首，榜外部分未计入上面的估算",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            if (records.isEmpty()) {
-                item {
-                    TokiText(
-                        "还没有听歌记录",
-                        Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                itemsIndexed(records) { i, r ->
-                    SongRow(
-                        r.song,
-                        index = i,
-                        trailingText = "${r.playCount} 次",
-                        onOpenArtist = { id -> state.openArtist(id) },
-                        onLongPress = { state.openSongActions(it) },
-                    ) { state.playSongs(records.map { it.song }, i) }
-                }
-            }
-        }
-    }
-}

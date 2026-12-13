@@ -5,41 +5,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 本轮（0133）第 3 条：悬浮标题的 Fredoka 页名判定——只有一级页
- * 且标题恰为默认页名（Home / Library）时才是页名；分区标题、
- * 二级页（哪怕标题恰好同名）都不算。
+ * 四个一级页的固定悬浮标题页名判定：标题恰为该页区域名时用
+ * Fredoka SemiBold；二级页（哪怕标题恰好同名）不算。
  */
 class PageNameTitleTest {
-    private val home = "Home"
-    private val library = "Library"
+    private fun check(dest: Dest, second: Boolean, title: String) = isPageNameTitle(
+        dest, second, title,
+        homeTitle = "TokiMusic",
+        libraryTitle = "媒体库",
+        exploreTitle = "探索",
+        searchTitle = "搜索",
+    )
 
     @Test
-    fun homePageNameMatches() {
-        assertTrue(isPageNameTitle(Dest.Home, false, "Home", home, library))
-    }
-
-    @Test
-    fun libraryPageNameMatches() {
-        assertTrue(isPageNameTitle(Dest.Library, false, "Library", home, library))
-    }
-
-    @Test
-    fun sectionTitlesAreNotPageNames() {
-        assertFalse(isPageNameTitle(Dest.Home, false, "推荐歌单", home, library))
-        assertFalse(isPageNameTitle(Dest.Library, false, "最近添加", home, library))
+    fun fourPageNamesMatch() {
+        assertTrue(check(Dest.Home, false, "TokiMusic"))
+        assertTrue(check(Dest.Explore, false, "探索"))
+        assertTrue(check(Dest.Library, false, "媒体库"))
+        assertTrue(check(Dest.Search, false, "搜索"))
     }
 
     @Test
     fun secondLevelIsNeverPageName() {
-        // 歌单恰好叫 "Home" 时也不能把详情页标题染成页名字体。
-        assertFalse(isPageNameTitle(Dest.Home, true, "Home", home, library))
-        assertFalse(isPageNameTitle(Dest.Library, true, "Library", home, library))
+        assertFalse(check(Dest.Home, true, "TokiMusic"))
+        assertFalse(check(Dest.Library, true, "媒体库"))
     }
 
     @Test
-    fun crossDestAndSearchNeverMatch() {
-        assertFalse(isPageNameTitle(Dest.Home, false, "Library", home, library))
-        assertFalse(isPageNameTitle(Dest.Library, false, "Home", home, library))
-        assertFalse(isPageNameTitle(Dest.Search, false, "Home", home, library))
+    fun crossDestAndSectionTitlesNeverMatch() {
+        assertFalse(check(Dest.Home, false, "媒体库"))
+        assertFalse(check(Dest.Library, false, "TokiMusic"))
+        assertFalse(check(Dest.Library, false, "听歌排行"))
     }
 }

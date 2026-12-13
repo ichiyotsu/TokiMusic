@@ -23,10 +23,15 @@ fun TokiLongPressLabel(
     modifier: Modifier = Modifier,
     labelFontFamily: FontFamily? = null,
     labelFontWeight: FontWeight? = null,
+    // 2026-12-13 第 3 项：顶部区域按钮的指示文本改到按钮下方
+    // 显示（上方会被屏幕顶边裁掉）；底部/行内按钮维持上方。
+    below: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+            if (below) TooltipAnchorPosition.Below else TooltipAnchorPosition.Above,
+        ),
         tooltip = { PlainTooltip { TokiText(label, fontFamily = labelFontFamily, fontWeight = labelFontWeight) } },
         state = rememberTooltipState(),
         modifier = modifier,

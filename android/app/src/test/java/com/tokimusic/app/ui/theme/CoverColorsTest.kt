@@ -19,9 +19,10 @@ class CoverColorsTest {
         val (top, bottom) = coverGradientFromPixels(pixels)
         assertTrue(channel(top, 16) > channel(top, 8))
         assertTrue(channel(top, 8) > channel(top, 0))
-        // 最亮通道缩放到 0.45 左右（0.45*255≈115），保证白字对比度。
-        assertTrue(channel(top, 16) in 100..130)
-        assertTrue(channel(bottom, 16) < channel(top, 16) / 2 + 8)
+        // 最亮通道缩放到 0.58 左右（0.58*255≈148，2026-12-12
+        // 第 7 项主题色加强），保证白字对比度。
+        assertTrue(channel(top, 16) in 135..165)
+        assertTrue(channel(bottom, 16) < channel(top, 16) * 3 / 5)
         assertEquals(0xFF, channel(top, 24))
     }
 
@@ -50,10 +51,10 @@ class CoverColorsTest {
 
     @Test
     fun vividCoverIsClampedNotBlownOut() {
-        // 纯红封面：最亮通道压到 0.45，不会满格刺眼。
+        // 纯红封面：最亮通道压到 0.58，不会满格刺眼。
         val pixels = IntArray(64) { argb(0xFF, 0xFF, 0x00, 0x00) }
         val (top, bottom) = coverGradientFromPixels(pixels)
-        assertTrue(channel(top, 16) in 100..130)
+        assertTrue(channel(top, 16) in 135..165)
         assertEquals(0, channel(top, 8))
         assertTrue(channel(bottom, 16) < channel(top, 16))
     }
@@ -175,13 +176,13 @@ class CoverColorsTest {
     @Test
     fun moreSheetVeilComesFromCoverColorsAndFollowsMode() {
         // 本轮第 9 条：更多面板底色取播放器主题色（封面渐变中点），
-        // 深色模式压深、浅色模式提亮，alpha 同为 0.78。
+        // 深色模式压深、浅色模式提亮，alpha 同为全局 veil 强度 0.45。
         val top = androidx.compose.ui.graphics.Color(0xFF8A4A22)
         val bottom = androidx.compose.ui.graphics.Color(0xFF3A2010)
         val dark = moreSheetGlassVeil(top, bottom, lightMode = false)
         val light = moreSheetGlassVeil(top, bottom, lightMode = true)
-        assertEquals(0.78f, dark.alpha, 0.001f)
-        assertEquals(0.78f, light.alpha, 0.001f)
+        assertEquals(0.45f, dark.alpha, 0.001f)
+        assertEquals(0.45f, light.alpha, 0.001f)
         // 深色版整体比渐变中点暗、浅色版整体比中点亮。
         val mid = androidx.compose.ui.graphics.lerp(top, bottom, 0.5f)
         assertTrue(dark.red < mid.red && dark.green < mid.green)
@@ -208,7 +209,7 @@ class CoverColorsTest {
         )
         val settingsDark = settingsSheetGlassVeil(colors, lightMode = false)!!
         val moreDark = moreSheetGlassVeil(colors.top, colors.bottom, lightMode = false)
-        assertEquals(0.78f, settingsDark.alpha, 0.001f)
+        assertEquals(0.45f, settingsDark.alpha, 0.001f)
         // 深灰配方比更多面板的纯黑压法明显更亮（与页底分隔），但仍是深色。
         assertTrue(settingsDark.red > moreDark.red + 0.03f)
         assertTrue(settingsDark.green > moreDark.green + 0.03f)
@@ -270,5 +271,53 @@ class CoverColorsTest {
         assertEquals(1f, lightFb.alpha, 0.001f)
         assertTrue(darkFb.red < mid.red)
         assertTrue(lightFb.red > mid.red)
+    }
+
+    @Test
+    fun detailCoverThemeLightIsPaleDarkIsDarkAndReadable() {
+        // 2026-12-11 第 1 项：封面主题色板——浅色淡系、深色暗系，
+        // 容器与 on 色明暗拉开（可读），且保留封面色相（红封面 r 最大）。
+        val top = Color(0.45f, 0.10f, 0.08f)
+        val bottom = Color(0.20f, 0.05f, 0.04f)
+        val light = detailCoverTheme(top, bottom, lightMode = true)
+        val dark = detailCoverTheme(top, bottom, lightMode = false)
+        assertTrue(light.container.relativeLuminance() > 0.55)
+        assertTrue(light.onContainer.relativeLuminance() < 0.08)
+        assertTrue(dark.container.relativeLuminance() < 0.09) // 莫奈 tone30
+        assertTrue(dark.onContainer.relativeLuminance() > 0.55)
+        // 强档比容器更饱和一档（浅色更深、深色更亮），层级不糊。
+        assertTrue(light.containerStrong.relativeLuminance() < light.container.relativeLuminance())
+        assertTrue(dark.containerStrong.relativeLuminance() > dark.container.relativeLuminance())
+        // 标题压在偏暗的封面渐变上：两模式都取浅色相字，浅色更淡。
+        assertTrue(light.title.relativeLuminance() > dark.title.relativeLuminance())
+        assertTrue(dark.title.relativeLuminance() > 0.3)
+        // 色相保留：红封面的容器仍 r>g、r>b（中和不抹色相）。
+        assertTrue(light.container.red > light.container.green)
+        assertTrue(dark.container.red > dark.container.blue)
+    }
+
+    @Test
+    fun monetTonalPaletteKeepsHueAcrossTones() {
+        // 莫奈取色：同一种子不同 tone 色相一致（蓝种子各档 b 最大），
+        // tone 越高越亮（L* 单调）。
+        val blue = Color(0.10f, 0.20f, 0.45f)
+        val (hue, chroma) = seedHueChroma(blue)
+        assertTrue(chroma > 20f)
+        val t30 = lchToColor(30f, 36f, hue)
+        val t90 = lchToColor(90f, 36f, hue)
+        assertTrue(t30.blue > t30.red)
+        assertTrue(t90.blue >= t90.red)
+        assertTrue(t90.relativeLuminance() > t30.relativeLuminance())
+        // 灰度种子色度归零 → 中性灰。
+        val grey = detailCoverTheme(Color(0.4f, 0.4f, 0.4f), Color(0.2f, 0.2f, 0.2f), lightMode = false)
+        assertTrue(kotlin.math.abs(grey.container.red - grey.container.blue) < 0.02f)
+    }
+
+    @Test
+    fun detailCoverThemeOrNullFallsBackWithoutCover() {
+        val colors = CoverColors(Color(0.45f, 0.1f, 0.08f), Color(0.2f, 0.05f, 0.04f))
+        assertTrue(detailCoverThemeOrNull(colors, "https://x/y.jpg", lightMode = true) != null)
+        assertTrue(detailCoverThemeOrNull(colors, "", lightMode = true) == null)
+        assertTrue(detailCoverThemeOrNull(CoverColorsFallback, "https://x/y.jpg", lightMode = false) == null)
     }
 }

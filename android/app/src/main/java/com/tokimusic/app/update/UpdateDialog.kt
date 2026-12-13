@@ -67,8 +67,9 @@ fun UpdateDialog(
     totalBytes: Long = -1L,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
-    TokiSheetContainer(onDismiss = onDismiss) {
+    TokiSheetContainer(onDismiss = onDismiss, hazeState = hazeState) {
         // 本轮第 3 条：beta/alpha 版本同样是正常更新，但标题明示
         // 「发现测试版本」；正式版维持「发现新版本」。
         val testVersion = isTestVersion(release.version)
@@ -143,7 +144,7 @@ fun UpdateDialog(
 /** 带下载状态的提醒弹窗：设置页手动检查与启动自动检查共用。
  * 点“立即更新”后先确认“安装未知应用”权限，再下载并调起安装器。 */
 @Composable
-fun UpdatePrompt(release: LatestRelease, currentVersion: String, onDismiss: () -> Unit) {
+fun UpdatePrompt(release: LatestRelease, currentVersion: String, hazeState: dev.chrisbanes.haze.HazeState? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var downloading by remember { mutableStateOf(false) }
@@ -191,6 +192,7 @@ fun UpdatePrompt(release: LatestRelease, currentVersion: String, onDismiss: () -
                 }
             }
         },
+        hazeState = hazeState,
         onDismiss = onDismiss,
     )
 }

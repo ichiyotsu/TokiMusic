@@ -22,6 +22,12 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +57,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.tokimusic.app.ui.pressCard
+import com.tokimusic.app.ui.pressDim
+import com.tokimusic.app.ui.pressGeneric
 import com.tokimusic.app.ui.pressScale
+import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.isCurrentSongId
 import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import com.tokimusic.app.R
@@ -92,9 +103,16 @@ import com.tokimusic.app.ui.theme.withInterRuns
     // 第三轮第 1 项：警示行用红色标题（如退出登录）。
     headlineColor: Color = Color.Unspecified,
 ) {
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .let {
+                if (onClick != null) it.clickable(
+                    interactionSource = rowInteraction,
+                    indication = null,
+                    onClick = onClick,
+                ).pressDim(rowInteraction) else it
+            }
             .heightIn(min = 64.dp)
             .padding(horizontal = horizontalPadding, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -122,7 +140,9 @@ fun TokiSettingsCard(
     horizontalMargin: Dp = 4.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val cardInteraction = remember { MutableInteractionSource() }
     val cardModifier = Modifier.fillMaxWidth().padding(horizontal = horizontalMargin)
+        .let { if (onClick != null) it.pressCard(cardInteraction) else it }
     val cardShape = segmentedCorners(position, 28.dp)
     val cardColors = CardDefaults.cardColors(containerColor = containerColor)
     val cardContent: @Composable ColumnScope.() -> Unit = {
@@ -132,6 +152,7 @@ fun TokiSettingsCard(
         Card(
             onClick = onClick,
             modifier = cardModifier,
+            interactionSource = cardInteraction,
             shape = cardShape,
             colors = cardColors,
             content = cardContent,
@@ -216,7 +237,35 @@ fun resolveArtistTap(
     }
 }
 
-@Composable fun SongRow(song: Song, index: Int? = null, trailingText: String? = null, trailingAction: (@Composable () -> Unit)? = null, onOpenArtist: ((Long) -> Unit)? = null, onLongPress: ((Song) -> Unit)? = null, horizontalPadding: Dp = 24.dp, showSourceBadge: Boolean = false, leading: (@Composable () -> Unit)? = null, titleTrailing: (@Composable () -> Unit)? = null, dimmed: Boolean = false, dimmedLabel: String? = null, onClick: () -> Unit) {
+/** 当前播放判定：同源同 id（状态即形状接线共用）。 */
+fun Song.isCurrentOf(current: Song?): Boolean =
+    isCurrentSongId(id, source.name, current?.id, current?.source?.name)
+
+@Composable fun SongRow(song: Song, index: Int? = null, trailingText: String? = null, trailingAction: (@Composable () -> Unit)? = null, onOpenArtist: ((Long) -> Unit)? = null, onLongPress: ((Song) -> Unit)? = null, horizontalPadding: Dp = 24.dp, showSourceBadge: Boolean = false, leading: (@Composable () -> Unit)? = null, titleTrailing: (@Composable () -> Unit)? = null, dimmed: Boolean = false, dimmedLabel: String? = null, isCurrent: Boolean = false, isPlaying: Boolean = false,
+    // 2026-12-13 第 4 项：详情页行内文字主题色（标题/歌手/序号/
+    // 时长）；null = 原主题色口径，其余调用点不变。
+    titleColor: Color? = null, subtitleColor: Color? = null,
+    onClick: () -> Unit) {
+    // Phase C 第 3 步状态即形状（PixelMusic 第 8 节）：当前播放行
+    // 400ms 内底色转 primaryContainer、行圆角变胶囊、封面圆角变正
+    // 圆、尾部均衡器图标。颜色走 colorTween（400）、圆角走
+    // cirroSpring(400, 0.1) 位移档；非当前行底色透明、圆角 20dp
+    // （详情行外层分段圆角之上再叠一层同量级，不露边）。
+    val currentBg by animateColorAsState(
+        targetValue = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = TokiMotion.colorTween(),
+        label = "songRowCurrentBg",
+    )
+    val rowCorner by animateDpAsState(
+        targetValue = if (isCurrent) 50.dp else 20.dp,
+        animationSpec = TokiMotion.cirroSpring(400, 0.1f),
+        label = "songRowCorner",
+    )
+    val coverCorner by animateDpAsState(
+        targetValue = if (isCurrent) 24.dp else 14.dp,
+        animationSpec = TokiMotion.cirroSpring(400, 0.1f),
+        label = "songRowCoverCorner",
+    )
     // 第三轮第 12 项：副标题里的歌手名带 "artist" 注解，可点进歌手页；
     // 点副标题其他部分仍走行点击（播放）。不传 onOpenArtist 时副标题
     // 是普通文本（播放队列等处）。
@@ -236,16 +285,36 @@ fun resolveArtistTap(
     }
     // 第 6 项：长按打开歌曲操作弹窗；没传 onLongPress 的地方保持普通点击。
     // 0.1.21：dimmed（关源且无本地文件）时整行不可点、不可长按。
+    // 按压走 DimIndication 压暗替代 ripple（Cirro），与当前行胶囊
+    // 底同形裁剪。
+    val rowInteraction = remember { MutableInteractionSource() }
     val rowModifier = when {
         dimmed -> Modifier.fillMaxWidth()
-        onLongPress != null -> Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { onLongPress(song) })
-        else -> Modifier.fillMaxWidth().clickable(onClick = onClick)
+        onLongPress != null -> Modifier.fillMaxWidth().combinedClickable(
+            interactionSource = rowInteraction,
+            indication = null,
+            onClick = onClick,
+            onLongClick = { onLongPress(song) },
+        )
+        else -> Modifier.fillMaxWidth().clickable(
+            interactionSource = rowInteraction,
+            indication = null,
+            onClick = onClick,
+        )
     }
-    Row(rowModifier.padding(horizontal = horizontalPadding, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (index != null) { TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(28.dp)) }
+    Row(
+        rowModifier
+            .padding(horizontal = maxOf(0.dp, horizontalPadding - 8.dp), vertical = 2.dp)
+            .clip(RoundedCornerShape(rowCorner))
+            .background(currentBg)
+            .pressDim(rowInteraction)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (index != null) { TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(28.dp)) }
         // 0.1.13 第 23 项：双源同时展示时，封面左上角叠源徽标。
         Box(Modifier.size(48.dp).then(if (dimmed) Modifier.alpha(0.5f) else Modifier)) {
-            AsyncImage(song.picUrl, song.name, Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+            AsyncImage(song.picUrl, song.name, Modifier.matchParentSize().clip(RoundedCornerShape(coverCorner)), contentScale = ContentScale.Crop)
             if (showSourceBadge) SourceBadge(song.source, size = 20, modifier = Modifier.align(Alignment.TopStart).padding(2.dp))
         }
         Spacer(Modifier.width(12.dp))
@@ -262,7 +331,7 @@ fun resolveArtistTap(
             // 同一行、居中对齐；歌名 weight(fill=false) 先量，长名截断后
             // icon 仍紧贴可见文字之后。
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TokiText(song.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontFamily = fontFamilyForText(song.name), color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(song.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontFamily = fontFamilyForText(song.name), color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else titleColor ?: MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (titleTrailing != null) {
                     Spacer(Modifier.width(6.dp))
                     titleTrailing()
@@ -271,7 +340,7 @@ fun resolveArtistTap(
             if (onOpenArtist != null) {
                 ClickableText(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = fontFamilyForText(subtitle.text)),
+                    style = MaterialTheme.typography.bodySmall.copy(color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = fontFamilyForText(subtitle.text)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     onClick = { offset ->
@@ -280,18 +349,24 @@ fun resolveArtistTap(
                     },
                 )
             } else {
-                TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // 0.1.21：关源不可播标注（「本地模式暂不可用」/「源已关闭暂不可用」）。
             if (dimmed && dimmedLabel != null) {
                 TokiText(dimmedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
+        // 当前行尾部均衡器（状态即形状）：播放中跳动、暂停静止低位；
+        // 颜色取 onPrimaryContainer 与胶囊底成对。
+        if (isCurrent && !dimmed) {
+            EqualizerBars(active = isPlaying, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Spacer(Modifier.width(8.dp))
+        }
         // trailingText 优先（听歌排行显示“x 次”）；否则显示歌曲时长。
         // 第五轮第 10 项：可选尾部操作位（搜索行的小圆播放钮），其余调用点默认无。
         if (dimmed) Unit
-        else if (trailingText != null) TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else if (song.durationMs > 0) TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (trailingText != null) TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (song.durationMs > 0) TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
         if (trailingAction != null) { Spacer(Modifier.width(12.dp)); trailingAction() }
     }
 }
@@ -334,7 +409,12 @@ fun resolveArtistTap(
     // 0.1.17 第 2 项：标题与首数用 CJK-Bold-first 的 CjkBoldFamily——
     // InterFamily 里 Inter 条目排在 CJK 之前，Bold 请求永远解析成 Inter，
     // CJK 静态 Bold 文件从未被选中，日文假名只剩合成假粗体（见 NOTES.md）。
-    Column(Modifier.width(cardWidth).then(heroModifier).clickable(onClick = onClick)) {
+    val cardInteraction = remember { MutableInteractionSource() }
+    Column(
+        Modifier.width(cardWidth).then(heroModifier)
+            .clickable(interactionSource = cardInteraction, indication = null, onClick = onClick)
+            .pressCard(cardInteraction, dimAlpha = 0f),
+    ) {
         Box(Modifier.size(cardWidth)) {
             // 0.1.14 第 4 项：封面圆角改 20dp——与 28dp 源徽标（14dp
             // 半径）+ 6dp 间距同心等圆角（14 + 6 = 20），视觉统一。
@@ -379,7 +459,7 @@ fun SourceBadge(source: MusicSource, size: Int = 20, modifier: Modifier = Modifi
     val iconRes = when (source) {
         MusicSource.NETEASE -> R.drawable.ic_source_netease
         MusicSource.QQ -> R.drawable.ic_source_qq
-        MusicSource.YOUTUBEMUSIC -> R.drawable.ic_source_youtube
+        MusicSource.YOUTUBEMUSIC -> R.drawable.ic_local_music
         MusicSource.LOCAL -> R.drawable.ic_local_music
     }
     Box(
@@ -410,7 +490,7 @@ fun SourceIcon(source: MusicSource, size: Int = 20, modifier: Modifier = Modifie
     val iconRes = when (source) {
         MusicSource.NETEASE -> R.drawable.ic_source_netease
         MusicSource.QQ -> R.drawable.ic_source_qq
-        MusicSource.YOUTUBEMUSIC -> R.drawable.ic_source_youtube
+        MusicSource.YOUTUBEMUSIC -> R.drawable.ic_local_music
         MusicSource.LOCAL -> R.drawable.ic_local_music
     }
     Icon(
@@ -431,10 +511,12 @@ fun SourceIcon(source: MusicSource, size: Int = 20, modifier: Modifier = Modifie
 /** 40dp 圆形小播放钮（搜索行与推荐新歌行共用：时长保留，钮另加在最右）。 */
 @Composable
 fun SmallRoundPlayButton(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier.size(40.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .pressGeneric(interaction),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -452,24 +534,23 @@ fun SmallRoundPlayButton(onClick: () -> Unit) {
  * （titleMedium Bold），未选中 onSurfaceVariant 色字；选中底块随选择
  * 滑动。
  * 0.1.17 第 10 项（切换动画优化）：指示器只动画 x 偏移一个值（px），
- * 用 motionScheme.defaultSpatialSpec()（与底栏/播放器同款，走减弱动效
- * 切换；之前是手写 spring + offset/width 两个 animateDpAsState，会漂移，
+ * 用 TokiMotion.segmented()（250/0.1 小控件档；之前是手写 spring +
+ * offset/width 两个 animateDpAsState，会漂移，
  * 旋转时 width 也被弹簧带一下）；宽度直接由实测容器宽得出，不动画。
- * 标签颜色用 animateColorAsState + defaultEffectsSpec() 过渡（之前瞬间
+ * 标签颜色用 animateColorAsState + colorTween() 过渡（之前瞬间
  * 切换）；选项加 pressScale（与底栏/返回 chip 同款按压反馈）。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TokiPillGroup(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val motionScheme = MaterialTheme.motionScheme
     var containerWidthPx by remember { mutableStateOf(0) }
     val pillCount = options.size.coerceAtLeast(1)
     val innerPadding = 4.dp
     val pillWidthPx = if (containerWidthPx > 0) (containerWidthPx - with(density) { innerPadding.toPx() } * 2) / pillCount else 0f
     val indicatorOffsetPx by androidx.compose.animation.core.animateFloatAsState(
         targetValue = pillWidthPx * selectedIndex.coerceIn(0, pillCount - 1),
-        animationSpec = motionScheme.defaultSpatialSpec(),
+        animationSpec = TokiMotion.segmented(),
         label = "pillOffset",
     )
     Box(
@@ -494,7 +575,7 @@ fun TokiPillGroup(options: List<String>, selectedIndex: Int, onSelect: (Int) -> 
                 val interaction = remember { MutableInteractionSource() }
                 val labelColor by androidx.compose.animation.animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = motionScheme.defaultEffectsSpec(),
+                    animationSpec = TokiMotion.colorTween(),
                     label = "pillLabelColor",
                 )
                 Box(
@@ -644,12 +725,19 @@ fun TokiCardRow(
     backgroundColor: androidx.compose.ui.graphics.Color? = null,
     onClick: (() -> Unit)? = null,
 ) {
+    val cardInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = horizontalPadding)
             .clip(RoundedCornerShape(20.dp))
             .background(backgroundColor ?: MaterialTheme.colorScheme.surfaceContainer)
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .let {
+                if (onClick != null) it.clickable(
+                    interactionSource = cardInteraction,
+                    indication = null,
+                    onClick = onClick,
+                ).pressCard(cardInteraction) else it
+            }
             .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -684,10 +772,14 @@ fun TokiSheetContainer(
     // 右下停靠面板（宽 420dp、四角 28dp），不用 ModalBottomSheet
     // （宽屏居中限宽、靠不到右缘）。目前唯一调用方 SongActionsSheet。
     docked: Boolean = false,
+    // 2026-12-11 第 2 项：全局统一玻璃——传 hazeState 时面板走
+    // 底栏同款配方（32dp 模糊 + veil 45%）真采样底层页；动画
+    // 期间回退实色防跨窗采样卡顿（MoreSheet 先例）。null = 实色。
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val solidBg = containerColor
     if (docked) {
-        val scheme = MaterialTheme.motionScheme
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { visible = true }
         val scope = rememberCoroutineScope()
@@ -697,34 +789,42 @@ fun TokiSheetContainer(
                 closing = true
                 visible = false
                 scope.launch {
-                    delay(280)
+                    delay(160)
                     onDismiss()
                 }
             }
         }
         BackHandler { dismissAnimated() }
         Box(Modifier.fillMaxSize()) {
+            // 进弹簧、出 tween（Cirro）：scrim alpha 0.4 + tween200 进、
+            // 退场 exitTween150；面板大表面 400/0.15 进、150 tween 出。
             AnimatedVisibility(
                 visible = visible,
-                enter = fadeIn(scheme.defaultEffectsSpec()),
-                exit = fadeOut(scheme.defaultEffectsSpec()),
+                enter = fadeIn(TokiMotion.scrimTween()),
+                exit = fadeOut(TokiMotion.exitTween()),
             ) {
                 Box(
-                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = TokiMotion.SCRIM_ALPHA))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { dismissAnimated() },
                 )
             }
             AnimatedVisibility(
                 visible = visible,
-                enter = slideInVertically(scheme.defaultSpatialSpec()) { it } + fadeIn(scheme.defaultEffectsSpec()),
-                exit = slideOutVertically(scheme.defaultSpatialSpec()) { it } + fadeOut(scheme.defaultEffectsSpec()),
+                enter = slideInVertically(TokiMotion.surfaceEnter()) { it } + fadeIn(TokiMotion.scrimTween()),
+                exit = slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
                 modifier = Modifier.align(Alignment.BottomEnd),
             ) {
                 Box(
                     Modifier.padding(end = 24.dp, bottom = 24.dp).navigationBarsPadding()
                         .width(420.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .background(containerColor),
+                        .then(
+                            if (hazeState != null && visible && !closing) {
+                                com.tokimusic.app.ui.theme.tokiChromeGlassModifier(hazeState)
+                            } else {
+                                Modifier.background(solidBg)
+                            },
+                        ),
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 24.dp).padding(bottom = 28.dp),
@@ -736,17 +836,73 @@ fun TokiSheetContainer(
         }
         return
     }
+    // ModalBottomSheet 本体进出动画由 M3 内部驱动、不可定制（不为此
+    // 重写 sheet 框架）：scrim 对齐 Cirro 0.4，内容层补一档
+    // 400/0.15 弹簧上浮 + 透明度 tween200 的入场，退场随 sheet 本体
+    // 收走（content 不单独退场，避免双重位移）。
+    var contentVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { contentVisible = true }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 2026-12-13 第 8 项：玻璃首帧挂载——原等 sheet 落位才换
+    // 真模糊，模糊晚约 1 秒出现（同 MoreSheet 根源）。
+    val blurLive = hazeState != null
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = containerColor,
+        sheetState = sheetState,
+        containerColor = if (hazeState != null) Color.Transparent else containerColor,
+        scrimColor = Color.Black.copy(alpha = TokiMotion.SCRIM_ALPHA),
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         modifier = modifier,
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            content = content,
-        )
+        AnimatedVisibility(
+            visible = contentVisible,
+            enter = slideInVertically(TokiMotion.surfaceEnter()) { it / 8 } + fadeIn(TokiMotion.scrimTween()),
+            exit = fadeOut(TokiMotion.exitTween()),
+        ) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                    .then(
+                        when {
+                            blurLive -> com.tokimusic.app.ui.theme.tokiChromeGlassModifier(hazeState!!)
+                            hazeState != null -> Modifier.background(solidBg)
+                            else -> Modifier
+                        },
+                    ),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 均衡器动画（原 PlayerScreen 队列行私有，第 3 步抽取共用）：4 根条
+ * 错峰跳动，暂停时静止低位。当前播放行尾部与队列封面共用。
+ * 条高 tween 是无限循环的节拍动画、非转场规格，不进令牌表。
+ */
+@Composable
+fun EqualizerBars(active: Boolean, color: Color = Color.White) {
+    val transition = rememberInfiniteTransition(label = "equalizer")
+    val bar0 by transition.animateFloat(4f, 16f, infiniteRepeatable(androidx.compose.animation.core.tween(520), RepeatMode.Reverse), label = "eq0")
+    val bar1 by transition.animateFloat(4f, 14f, infiniteRepeatable(androidx.compose.animation.core.tween(640, delayMillis = 130), RepeatMode.Reverse), label = "eq1")
+    val bar2 by transition.animateFloat(4f, 17f, infiniteRepeatable(androidx.compose.animation.core.tween(470, delayMillis = 260), RepeatMode.Reverse), label = "eq2")
+    val bar3 by transition.animateFloat(4f, 13f, infiniteRepeatable(androidx.compose.animation.core.tween(580, delayMillis = 90), RepeatMode.Reverse), label = "eq3")
+    val heights = listOf(bar0, bar1, bar2, bar3)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(18.dp),
+    ) {
+        heights.forEach { h ->
+            Box(
+                Modifier.width(3.dp).height((if (active) h else 4f).dp)
+                    .background(color, RoundedCornerShape(1.5.dp)),
+            )
+        }
     }
 }

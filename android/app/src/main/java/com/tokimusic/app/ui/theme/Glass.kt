@@ -53,39 +53,37 @@ object TokiBlurCapability {
 // tokiContentChromeStrong；固定尺寸面走 tokiGlass）。
 // 0.1.21 第 4 项：chromeBlurActive 已删——玻璃模糊开关删除后不再有
 // 「设置 && 能力」的组合判断，各处直接看 TokiBlurCapability。
-/** 加强档 chrome（第二轮第 1 项）：32dp 模糊 + 45% veil，与底栏同配方。
+/** 全局 chrome 玻璃：32dp 模糊 + 45% veil，即先前底栏配方，全 App 同步。
  * 0.1.18 第 22 项：回 0.1.15 的样子——0.1.17 第 4 项换的主题紫
  * TokiNavBar（#5C4861）撤掉。0.1.21 第 4 项：玻璃关的实色分支删除，
  * 本函数只剩玻璃配方；采样不可用时 Haze 样式自带 fallback 上色兜底。 */
 @Composable
 fun tokiContentChromeStrong(state: HazeState): Modifier {
-    return Modifier.tokiContentGlassStrong(state).background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = TokiGlassParams.strongVeilAlpha))
+    return Modifier.tokiChromeGlass(state)
 }
 
 object TokiGlassParams {
-    val blurRadius: Dp = 24.dp
+    /**
+     * 全局唯一玻璃配方（2026-12-11 用户定调：以先前底栏效果为准，
+     * 全 App 同步这一套）：32dp 模糊 + surfaceContainer veil 45% +
+     * tint（深色白 30%；浅色暖深 #2A2622 16% → 白 46%）+ 噪点
+     * 0.02。底栏胶囊、MiniPlayer、悬浮标题栏、详情 chip、面板、
+     * 搜索栏等所有玻璃表面共用，不再有 24dp 普通档 / 85dp 强档
+     * 之分；主题色玻璃只换 veil 色相，强度仍为 [veilAlpha]。
+     */
+    val blurRadius: Dp = 32.dp
+    const val veilAlpha: Float = 0.45f
     const val noise: Float = 0.02f
+    const val darkTintAlpha: Float = 0.30f
 
-    /**
-     * 加强档（第二轮第 1 项）：底栏在亮背景下显透，磨砂要更强。
-     * 模糊半径 24dp → 32dp，surface veil 22% → 45%，深色 tint 白 20% → 30%。
-     * 底栏（导航胶囊 + 迷你播放器）与悬浮标题共用这一组参数；普通玻璃不动。
-     */
-    val strongBlurRadius: Dp = 32.dp
-    const val strongVeilAlpha: Float = 0.45f
-    const val strongDarkTintAlpha: Float = 0.30f
-
-    /**
-     * MiniPlayer 专用档（0.1.18 第 25 项）：模糊半径约 85dp（远强于
-     * strong 的 32dp）。0.1.19 第 5 项起不再是零底色：纯模糊在纯黑
-     * 背景上不可见，另加一层动态底（见 miniPlayerGlassVeil），底色
-     * 不进 Haze 的 colorEffects、由 tokiContentGlassMiniPlayer 以
-     * background 形式叠在模糊之上。
-     */
-    val miniPlayerBlurRadius: Dp = 85.dp
+    // 兼容旧命名：强档即全局档，数值与上面完全一致。
+    val strongBlurRadius: Dp = blurRadius
+    const val strongVeilAlpha: Float = veilAlpha
+    const val strongDarkTintAlpha: Float = darkTintAlpha
+    val miniPlayerBlurRadius: Dp = blurRadius
 
     fun tints(dark: Boolean): List<HazeColorEffect> = if (dark) {
-        listOf(HazeColorEffect.tint(Color.White.copy(alpha = 0.20f)))
+        listOf(HazeColorEffect.tint(Color.White.copy(alpha = darkTintAlpha)))
     } else {
         listOf(
             HazeColorEffect.tint(Color(0xFF2A2622).copy(alpha = 0.16f)),
@@ -93,27 +91,20 @@ object TokiGlassParams {
         )
     }
 
-    fun strongTints(dark: Boolean): List<HazeColorEffect> = if (dark) {
-        listOf(HazeColorEffect.tint(Color.White.copy(alpha = strongDarkTintAlpha)))
-    } else {
-        listOf(
-            HazeColorEffect.tint(Color(0xFF2A2622).copy(alpha = 0.16f)),
-            HazeColorEffect.tint(Color.White.copy(alpha = 0.46f)),
-        )
-    }
+    fun strongTints(dark: Boolean): List<HazeColorEffect> = tints(dark)
 
-    // 0.1.21 第 7 项：浅色回退改白色 72%（原来黑 30% 是深色时代的值，
-    // 浅色模式下会把标题片/底栏糊成一块灰黑）。深色黑 45% 不变。
+    // 采样不可用时的兜底上色（与底栏原配方一致）。
     fun fallback(dark: Boolean): Color =
         if (dark) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.72f)
 }
 
 internal fun tokiBlurStyle(dark: Boolean, fade: HazeProgressive? = null, strong: Boolean = false): HazeBlurStyle = HazeBlurStyle {
+    // strong 参数保留兼容旧调用方：全局只有一套配方，强弱无别。
     blurEnabled(true)
-    blurRadius(if (strong) TokiGlassParams.strongBlurRadius else TokiGlassParams.blurRadius)
+    blurRadius(TokiGlassParams.blurRadius)
     noiseFactor(TokiGlassParams.noise)
     backgroundColor(Color.Transparent)
-    colorEffects(if (strong) TokiGlassParams.strongTints(dark) else TokiGlassParams.tints(dark))
+    colorEffects(TokiGlassParams.tints(dark))
     fallbackColorEffect(HazeColorEffect.tint(TokiGlassParams.fallback(dark)))
     if (fade != null) progressive(fade)
 }
@@ -170,18 +161,30 @@ fun Modifier.tokiContentGlassStrong(state: HazeState): Modifier {
  */
 @Composable
 fun Modifier.tokiContentGlassMiniPlayer(state: HazeState, veil: Color): Modifier {
+    val dark = LocalDarkTheme.current
     return hazeBlur(
         input = HazeInput.Sources(state),
-        style = HazeBlurStyle {
-            blurEnabled(true)
-            blurRadius(TokiGlassParams.miniPlayerBlurRadius)
-            noiseFactor(TokiGlassParams.noise)
-            backgroundColor(Color.Transparent)
-            colorEffects(emptyList())
-            fallbackColorEffect(HazeColorEffect.tint(Color.Transparent))
-        },
+        style = tokiBlurStyle(dark),
         performanceMode = HazePerformanceMode.Quality,
-    ).background(veil)
+    ).background(veil.copy(alpha = TokiGlassParams.veilAlpha))
+}
+
+/**
+ * 全局玻璃 chrome（底栏同款）：统一模糊 + veil。veilColor 为空走
+ * surfaceContainer，主题色玻璃传主题色（只换色相、强度恒 45%）。
+ * 调用方必须位于 hazeSource 子树之外（兄弟浮层），否则 hazeBlur
+ * 被抑制只剩 veil 平涂。
+ */
+@Composable
+fun Modifier.tokiChromeGlass(
+    state: HazeState,
+    veilColor: Color? = null,
+    // 2026-12-13 第 2 项：个别表面需要更透的磨砂（详情页歌曲
+    // 列表底）时下调 veil 浓度；默认仍是全局 45% 口径。
+    veilAlpha: Float = TokiGlassParams.veilAlpha,
+): Modifier {
+    val veil = veilColor ?: MaterialTheme.colorScheme.surfaceContainer
+    return tokiContentGlassStrong(state).background(veil.copy(alpha = veilAlpha))
 }
 
 object TokiGlassFade {
@@ -225,21 +228,40 @@ fun TokiScrollChipBackdrop(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
     strong: Boolean = false,
+    // 详情页封面主题色：非空时 veil 换主题色相（强度仍全局 45%，
+    // 模糊照常真采样，不再是实色块）。
+    overrideColor: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val frosted = TokiBlurCapability.canSampleInWindow
-    val veil = if (strong) TokiGlassParams.strongVeilAlpha else 0.24f
+    val veilColor = overrideColor ?: scheme.surfaceContainer
     Box(
         modifier
             .clip(shape)
             .then(
                 if (frosted && hazeState != null) {
-                    (if (strong) Modifier.tokiContentGlassStrong(hazeState) else Modifier.tokiContentGlass(hazeState))
-                        .background(scheme.surfaceContainer.copy(alpha = veil))
+                    Modifier.tokiChromeGlass(hazeState, veilColor)
                         .border(1.dp, scheme.outlineVariant.copy(alpha = 0.45f), shape)
                 } else {
-                    Modifier.background(scheme.surfaceContainer.copy(alpha = veil))
+                    Modifier.background(veilColor.copy(alpha = TokiGlassParams.veilAlpha))
+                        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.45f), shape)
                 },
             ),
     )
 }
+
+/**
+ * 详情页模板的页内 HazeState（2026-12-11 第 11 项）：详情页渐变
+ * 背景在 DetailScaffold 内注册为 source，播放行/行内展开色块等
+ * 内容玻璃经此采样背景真模糊（veil = 莫奈主题色 α0.45）。
+ * null = 不在详情模板内，调用方回退同色半透明 veil。
+ */
+val LocalDetailHazeState = androidx.compose.runtime.compositionLocalOf<dev.chrisbanes.haze.HazeState?> { null }
+
+/** [tokiChromeGlass] 的函数式入口（条件拼 modifier 时用）。 */
+@Composable
+fun tokiChromeGlassModifier(
+    state: dev.chrisbanes.haze.HazeState,
+    veilColor: Color? = null,
+    veilAlpha: Float = TokiGlassParams.veilAlpha,
+): Modifier = Modifier.tokiChromeGlass(state, veilColor, veilAlpha)

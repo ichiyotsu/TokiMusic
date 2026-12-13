@@ -5,28 +5,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * 0141 node 3: Library stats-source resolution (Android
- * resolveLibraryStatsSource) and the scrobble decision (Android
- * scrobbleReportSeconds) — full truth tables.
+ * Scrobble decision (Android scrobbleReportSeconds) — full truth
+ * tables. (Library stats-source resolution deleted with the NetEase
+ * level/duration sync, 2026-12-11.)
  */
 class LibraryStatsSourceTest {
-
-    @Test
-    fun statsSourceTruthTable() {
-        // Neither source enabled: local no matter what was requested.
-        assertEquals(LibraryStatsSource.LOCAL, resolveLibraryStatsSource(false, false, LibraryStatsSource.BOTH))
-        assertEquals(LibraryStatsSource.LOCAL, resolveLibraryStatsSource(false, false, LibraryStatsSource.NETEASE))
-        // Exactly one source enabled: that source.
-        assertEquals(LibraryStatsSource.NETEASE, resolveLibraryStatsSource(true, false, LibraryStatsSource.BOTH))
-        assertEquals(LibraryStatsSource.QQ, resolveLibraryStatsSource(false, true, LibraryStatsSource.BOTH))
-        // Both enabled: the requested source comes back verbatim (the
-        // BOTH -> LOCAL display mapping lives in the stats UI layer,
-        // exactly as on Android).
-        assertEquals(LibraryStatsSource.NETEASE, resolveLibraryStatsSource(true, true, LibraryStatsSource.NETEASE))
-        assertEquals(LibraryStatsSource.QQ, resolveLibraryStatsSource(true, true, LibraryStatsSource.QQ))
-        assertEquals(LibraryStatsSource.LOCAL, resolveLibraryStatsSource(true, true, LibraryStatsSource.LOCAL))
-        assertEquals(LibraryStatsSource.BOTH, resolveLibraryStatsSource(true, true, LibraryStatsSource.BOTH))
-    }
 
     @Test
     fun scrobbleThresholdIsFourMinutesOrTrackLength() {

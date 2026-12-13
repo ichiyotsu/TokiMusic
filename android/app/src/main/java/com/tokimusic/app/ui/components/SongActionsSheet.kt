@@ -2,6 +2,7 @@ package com.tokimusic.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +44,8 @@ import com.tokimusic.app.data.model.Playlist
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.Song
+import com.tokimusic.app.ui.pressBigButton
+import com.tokimusic.app.ui.pressDim
 import com.tokimusic.app.ui.theme.TokiPlayKey
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
 
@@ -68,10 +72,11 @@ fun SongActionsSheet(
     onRemoveFromPlaylist: () -> Unit,
     // 本轮（0132）第 12 条 (2)：Pad 上经 TokiSheetContainer 停靠居右。
     docked: Boolean = false,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     val song = context.song
     var step by remember(song.id) { mutableStateOf(SongActionsStep.Actions) }
-    TokiSheetContainer(onDismiss = onDismiss, docked = docked) {
+    TokiSheetContainer(onDismiss = onDismiss, docked = docked, hazeState = hazeState) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(song.picUrl, song.name, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
             Spacer(Modifier.width(12.dp))
@@ -121,8 +126,12 @@ fun SongActionsSheet(
                     )
                 } else {
                     myPlaylists.forEach { pl ->
+                        val rowInteraction = remember { MutableInteractionSource() }
                         Row(
-                            Modifier.fillMaxWidth().clickable { onAddToPlaylist(pl) }.padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth()
+                                .clickable(interactionSource = rowInteraction, indication = null) { onAddToPlaylist(pl) }
+                                .pressDim(rowInteraction)
+                                .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             AsyncImage(pl.coverUrl, pl.name, Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
@@ -149,9 +158,12 @@ fun SongActionsSheet(
 /** 歌单页播放键同款大 icon：56dp 圆 + 28dp 图标，下方是文字。 */
 @Composable
 private fun SongActionButton(label: String, icon: ImageVector, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(56.dp).clip(CircleShape).background(TokiPlayKey).clickable(onClick = onClick),
+            Modifier.size(56.dp).clip(CircleShape).background(TokiPlayKey)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .pressBigButton(interaction),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
