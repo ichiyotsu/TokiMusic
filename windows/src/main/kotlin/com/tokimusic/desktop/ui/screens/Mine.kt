@@ -108,10 +108,7 @@ import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -130,7 +127,7 @@ private sealed interface SourceConfirm {
 }
 
 /** 与 windows/build.gradle.kts 的 version 同步（关于 / 检查更新用）。 */
-internal const val APP_VERSION = "261202"
+internal const val APP_VERSION = "261203"
 private const val TOKIUI_VERSION = "0.2.0-beta1"
 
 /** Android components/NeteaseBadgeBackground（源图标品牌色 #FF5757）。 */
@@ -228,12 +225,13 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
                                 onAlgoNotice = { algoNotice = true },
                                 onCheckUpdate = { onDone ->
                                     scope.launch {
-                                        val latest = fetchLatestReleaseVersion()
+                                        val result = com.tokimusic.desktop.update.checkForUpdate(APP_VERSION)
                                         onDone()
-                                        updateResult = when {
-                                            latest == null -> "检查失败，请稍后重试"
-                                            latest == APP_VERSION -> "已是最新版本"
-                                            else -> "发现新版本 $latest"
+                                        updateResult = when (result) {
+                                            is com.tokimusic.desktop.update.UpdateCheckResult.UpdateAvailable ->
+                                                "发现新版本 ${result.release.version}"
+                                            com.tokimusic.desktop.update.UpdateCheckResult.UpToDate -> "已是最新版本"
+                                            com.tokimusic.desktop.update.UpdateCheckResult.Failed -> "检查失败，请稍后重试"
                                         }
                                     }
                                 },
@@ -936,19 +934,6 @@ private fun LazyListScope.generalSection(
             }
         }
     }
-}
-
-/** 手动检查更新：查本仓库 latest release 的 tag（与 Android
- *  UpdateChecker 同一事实来源）；失败返回 null。 */
-internal suspend fun fetchLatestReleaseVersion(): String? = withContext(Dispatchers.IO) {
-    runCatching {
-        val conn = URL("https://api.github.com/repos/ichiyotsu/tokimusic/releases/latest").openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "TokiMusic-Desktop")
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
-        val text = conn.inputStream.bufferedReader().use { it.readText() }
-        JSONObject(text).optString("tag_name").removePrefix("v").takeIf { it.isNotBlank() }
-    }.getOrNull()
 }
 
 /** 文件大小格式化（Android data/local formatFileSize 逐字移植）。 */

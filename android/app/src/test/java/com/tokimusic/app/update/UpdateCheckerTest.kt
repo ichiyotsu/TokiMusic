@@ -80,20 +80,88 @@ class UpdateCheckerTest {
 
     @Test fun checkForUpdateFindsNewVersion() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody(sampleJson("v0.1.7")))
-        val result = UpdateChecker.checkForUpdate("0.1.6", server.url("releases/latest").toString())
+        val result = UpdateChecker.checkForUpdate("0.1.6", "com.tokimusic.app", server.url("releases/latest").toString())
         assertTrue(result is UpdateCheckResult.UpdateAvailable)
         assertEquals("0.1.7", (result as UpdateCheckResult.UpdateAvailable).release.version)
     }
 
     @Test fun checkForUpdateUpToDate() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody(sampleJson("v0.1.6")))
-        val result = UpdateChecker.checkForUpdate("0.1.6", server.url("releases/latest").toString())
+        val result = UpdateChecker.checkForUpdate("0.1.6", "com.tokimusic.app", server.url("releases/latest").toString())
         assertEquals(UpdateCheckResult.UpToDate, result)
     }
 
     @Test fun checkForUpdateFailedOnServerError() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404).setBody("{}"))
-        val result = UpdateChecker.checkForUpdate("0.1.6", server.url("releases/latest").toString())
+        val result = UpdateChecker.checkForUpdate("0.1.6", "com.tokimusic.app", server.url("releases/latest").toString())
         assertEquals(UpdateCheckResult.Failed, result)
+    }
+
+    // ---- 更新渠道分离（2026-12-14）：标准版读标准版，测试版读测试版 ----
+
+    @Test fun channelForPackage() {
+        assertEquals(UpdateChannel.TEST, updateChannelForPackage("com.tokimusic.test"))
+        assertEquals(UpdateChannel.STANDARD, updateChannelForPackage("com.tokimusic.app"))
+        assertEquals(UpdateChannel.STANDARD, updateChannelForPackage("com.example.other"))
+    }
+
+    @Test fun testCodeFromTagParses() {
+        assertEquals(261203, testCodeFromTag("test-261203"))
+        assertNull(testCodeFromTag("v0.1.29"))
+        assertNull(testCodeFromTag("test-"))
+        assertNull(testCodeFromTag("test-2612a3"))
+        assertNull(testCodeFromTag("test261203"))
+    }
+
+    @Test fun isTestVersionForTestCode() {
+        assertTrue(isTestVersion("261203"))
+    }
+
+    private fun releasesListJson() = """
+        [
+          {"tag_name": "v0.1.29", "prerelease": false, "body": "标准版",
+           "assets": [{"name": "TokiMusic-0.1.29.apk", "browser_download_url": "https://example.com/std.apk", "size": 100}]},
+          {"tag_name": "test-261201", "prerelease": true, "body": "旧测试",
+           "assets": [{"name": "TokiMusicTest-261201.apk", "browser_download_url": "https://example.com/261201.apk", "size": 200}]},
+          {"tag_name": "test-261203", "prerelease": true, "body": "新测试",
+           "assets": [
+             {"name": "TokiMusicTest-261203.exe", "browser_download_url": "https://example.com/261203.exe", "size": 300},
+             {"name": "TokiMusicTest-261203.apk", "browser_download_url": "https://example.com/261203.apk", "size": 400}
+           ]},
+          {"tag_name": "test-261299", "prerelease": false, "body": "非预发布不算",
+           "assets": [{"name": "TokiMusicTest-261299.apk", "browser_download_url": "https://example.com/261299.apk", "size": 500}]}
+        ]
+    """.trimIndent()
+
+    @Test fun pickLatestTestReleaseFiltersAndPicksMaxCode() {
+        val release = pickLatestTestRelease(releasesListJson())!!
+        assertEquals("261203", release.version)
+        assertEquals("https://example.com/261203.apk", release.apkUrl)
+        assertEquals(400L, release.apkSizeBytes)
+    }
+
+    @Test fun pickLatestTestReleaseNoneWhenNoTestRelease() {
+        assertNull(pickLatestTestRelease("""[{"tag_name": "v0.1.29", "prerelease": false, "assets": []}]"""))
+        assertNull(pickLatestTestRelease("[]"))
+    }
+
+    @Test fun checkForUpdateTestChannelFindsNewCode() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(releasesListJson()))
+        val result = UpdateChecker.checkForUpdate("261202", "com.tokimusic.test", server.url("releases").toString())
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        assertEquals("261203", (result as UpdateCheckResult.UpdateAvailable).release.version)
+    }
+
+    @Test fun checkForUpdateTestChannelUpToDateWhenCodeEqual() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(releasesListJson()))
+        val result = UpdateChecker.checkForUpdate("261203", "com.tokimusic.test", server.url("releases").toString())
+        assertEquals(UpdateCheckResult.UpToDate, result)
+    }
+
+    @Test fun checkForUpdateTestChannelUpToDateWhenNoTestRelease() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200)
+            .setBody("""[{"tag_name": "v0.1.29", "prerelease": false, "assets": []}]"""))
+        val result = UpdateChecker.checkForUpdate("261202", "com.tokimusic.test", server.url("releases").toString())
+        assertEquals(UpdateCheckResult.UpToDate, result)
     }
 }

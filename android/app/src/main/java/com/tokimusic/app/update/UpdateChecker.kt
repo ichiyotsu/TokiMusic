@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** 第三轮第 15 项：应用内更新检查。用户决定（2026-11-21）：提醒 + 弹窗——
@@ -55,7 +56,10 @@ fun compareVersions(current: String, latest: String): Int {
  * 不排除、不隐藏、无独立渠道），只是更新弹窗文案改「发现测试版本」。
  */
 fun isTestVersion(version: String): Boolean {
-    val suffix = version.trim().removePrefix("v").substringAfter('-', "")
+    val v = version.trim().removePrefix("v")
+    // Test 渠道代号（YYMMNN 纯数字，如 261203）也是测试版本。
+    if (v.isNotEmpty() && v.all { it.isDigit() }) return true
+    val suffix = v.substringAfter('-', "")
     return suffix.startsWith("beta") || suffix.startsWith("alpha")
 }
 
@@ -85,34 +89,123 @@ fun parseLatestRelease(json: String): LatestRelease? {
     return LatestRelease(version, notes, apkUrl ?: anyApkUrl, apkSizeBytes)
 }
 
+/** 更新渠道（用户裁决 2026-12-14）：标准版只读标准版 release，
+ * 测试版只读测试版 release，互不串读。 */
+enum class UpdateChannel { STANDARD, TEST }
+
+/** 渠道判定（纯函数）：测试版包名 com.tokimusic.test 走 TEST，
+ * 其余（含标准版 com.tokimusic.app）走 STANDARD。 */
+fun updateChannelForPackage(packageName: String): UpdateChannel =
+    if (packageName == "com.tokimusic.test") UpdateChannel.TEST else UpdateChannel.STANDARD
+
+/** Test tag 代号解析（纯函数）：test-YYMMNN → YYMMNN 数值；
+ * 非 test- 前缀或后缀非纯数字返回 null。 */
+fun testCodeFromTag(tag: String): Int? {
+    if (!tag.startsWith("test-")) return null
+    val code = tag.removePrefix("test-")
+    if (code.isEmpty() || !code.all { it.isDigit() }) return null
+    return code.toIntOrNull()
+}
+
+/**
+ * 从 releases 列表 JSON 挑最新测试版（纯函数）：只认 tag 前缀 test-
+ * 且 prerelease=true 的条目，取代号最大者；列表混有标准版/草稿/
+ * 非数字代号一律忽略。无合格条目返回 null。version 为代号字符串
+ * （如 261203），APK 优先 TokiMusicTest-{代号}.apk，否则任一 .apk。
+ */
+fun pickLatestTestRelease(json: String): LatestRelease? {
+    val array = JSONArray(json)
+    var bestCode = -1
+    var best: JSONObject? = null
+    for (i in 0 until array.length()) {
+        val obj = array.optJSONObject(i) ?: continue
+        if (!obj.optBoolean("prerelease", false)) continue
+        val code = testCodeFromTag(obj.optString("tag_name")) ?: continue
+        if (code > bestCode) {
+            bestCode = code
+            best = obj
+        }
+    }
+    val obj = best ?: return null
+    val version = bestCode.toString()
+    val notes = obj.optString("body", "")
+    var apkUrl: String? = null
+    var anyApkUrl: String? = null
+    var apkSizeBytes: Long? = null
+    val assets = obj.optJSONArray("assets")
+    if (assets != null) {
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name")
+            val url = asset.optString("browser_download_url")
+            if (url.isEmpty()) continue
+            if (name.endsWith(".apk")) {
+                if (anyApkUrl == null) anyApkUrl = url
+                if (name == "TokiMusicTest-$version.apk") {
+                    apkUrl = url
+                    apkSizeBytes = asset.optLong("size", -1).takeIf { it >= 0 }
+                }
+            }
+        }
+    }
+    return LatestRelease(version, notes, apkUrl ?: anyApkUrl, apkSizeBytes)
+}
+
 object UpdateChecker {
     private const val LATEST_URL = "https://api.github.com/repos/ichiyotsu/tokimusic/releases/latest"
+    private const val RELEASES_URL =
+        "https://api.github.com/repos/ichiyotsu/tokimusic/releases?per_page=30"
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
-    /** 查一次最新 release；apiUrl 仅供测试注入 MockWebServer 地址。 */
-    suspend fun checkForUpdate(currentVersion: String, apiUrl: String = LATEST_URL): UpdateCheckResult =
-        withContext(Dispatchers.IO) {
-            try {
-                val req = Request.Builder()
-                    .url(apiUrl)
-                    .header("User-Agent", "TokiMusic-Android")
-                    .header("Accept", "application/vnd.github+json")
-                    .build()
-                http.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext UpdateCheckResult.Failed
-                    val release = parseLatestRelease(resp.body?.string() ?: return@withContext UpdateCheckResult.Failed)
-                        ?: return@withContext UpdateCheckResult.Failed
-                    if (compareVersions(currentVersion, release.version) > 0) {
-                        UpdateCheckResult.UpdateAvailable(release)
-                    } else {
-                        UpdateCheckResult.UpToDate
+    /**
+     * 查一次更新，按包名分渠道：标准版读 releases/latest 做 semver
+     * 比较；测试版读 releases 列表挑 test- prerelease 代号最大者，
+     * 与当前代号（currentVersion 的数值）比较。apiUrl 仅供测试注入。
+     */
+    suspend fun checkForUpdate(
+        currentVersion: String,
+        packageName: String = "com.tokimusic.app",
+        apiUrl: String? = null,
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val channel = updateChannelForPackage(packageName)
+        try {
+            val req = Request.Builder()
+                .url(apiUrl ?: if (channel == UpdateChannel.TEST) RELEASES_URL else LATEST_URL)
+                .header("User-Agent", "TokiMusic-Android")
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext UpdateCheckResult.Failed
+                val body = resp.body?.string() ?: return@withContext UpdateCheckResult.Failed
+                when (channel) {
+                    UpdateChannel.STANDARD -> {
+                        val release = parseLatestRelease(body)
+                            ?: return@withContext UpdateCheckResult.Failed
+                        if (compareVersions(currentVersion, release.version) > 0) {
+                            UpdateCheckResult.UpdateAvailable(release)
+                        } else {
+                            UpdateCheckResult.UpToDate
+                        }
+                    }
+                    UpdateChannel.TEST -> {
+                        // 列表里没有 test- prerelease：视为已是最新，不算失败。
+                        val release = pickLatestTestRelease(body)
+                            ?: return@withContext UpdateCheckResult.UpToDate
+                        val currentCode = currentVersion.trim().toIntOrNull() ?: 0
+                        val latestCode = release.version.toIntOrNull() ?: 0
+                        if (latestCode > currentCode) {
+                            UpdateCheckResult.UpdateAvailable(release)
+                        } else {
+                            UpdateCheckResult.UpToDate
+                        }
                     }
                 }
-            } catch (_: Exception) {
-                UpdateCheckResult.Failed
             }
+        } catch (_: Exception) {
+            UpdateCheckResult.Failed
         }
+    }
 }

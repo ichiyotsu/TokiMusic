@@ -168,6 +168,7 @@ import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.theme.ThemePreferences
 import com.tokimusic.app.ui.theme.TokiUiHolder
+import com.tokimusic.app.BuildConfig
 import com.tokimusic.app.update.LatestRelease
 import com.tokimusic.app.update.UpdateCheckResult
 import com.tokimusic.app.update.UpdateChecker
@@ -1413,7 +1414,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
                     if (checking) return@SettingsSubCard
                     checking = true
                     scope.launch {
-                        when (val r = UpdateChecker.checkForUpdate(vm.versionName)) {
+                        when (val r = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)) {
                             is UpdateCheckResult.UpdateAvailable -> update = r.release
                             UpdateCheckResult.UpToDate -> Toast.makeText(context, context.getString(R.string.settings_update_latest), Toast.LENGTH_SHORT).show()
                             UpdateCheckResult.Failed -> Toast.makeText(context, context.getString(R.string.settings_update_check_failed), Toast.LENGTH_SHORT).show()

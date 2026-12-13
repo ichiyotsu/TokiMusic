@@ -1017,11 +1017,16 @@ class AppState(private val scope: CoroutineScope) {
             // 开关开时静默查一次 latest release，有新版才提示；失败
             // 静默（不打扰启动），手动检查在「我的 → 通用」里。
             if (settings.checkUpdateOnLaunch) {
-                val latest = runCatching {
-                    com.tokimusic.desktop.ui.screens.fetchLatestReleaseVersion()
+                // 渠道分离（2026-12-14）：测试版只读 test- release，
+                // 标准版只读标准版 latest。
+                val result = runCatching {
+                    com.tokimusic.desktop.update.checkForUpdate(
+                        com.tokimusic.desktop.ui.screens.APP_VERSION,
+                    )
                 }.getOrNull()
-                if (latest != null && latest != com.tokimusic.desktop.ui.screens.APP_VERSION) {
-                    launchUpdateNotice = "发现新版本 $latest（当前 ${com.tokimusic.desktop.ui.screens.APP_VERSION}）"
+                if (result is com.tokimusic.desktop.update.UpdateCheckResult.UpdateAvailable) {
+                    launchUpdateNotice =
+                        "发现新版本 ${result.release.version}（当前 ${com.tokimusic.desktop.ui.screens.APP_VERSION}）"
                 }
             }
             // 回顾瘦身（0148 ④）：距上次超过一周才把当前月之前的原始

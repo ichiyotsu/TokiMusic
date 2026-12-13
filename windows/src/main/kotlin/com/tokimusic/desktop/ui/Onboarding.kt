@@ -37,7 +37,7 @@ import com.tokimusic.desktop.ui.theme.tokiPageColor
  * displayLarge、介绍 titleLarge 只占左半幅（55%）、选项横排卡；
  * 紧凑档全幅 + 手机边距 28/48dp 与字号。判定口径与 Android 一致。
  */
-const val ONBOARDING_CURRENT_VERSION = 261202
+const val ONBOARDING_CURRENT_VERSION = 261203
 
 enum class OnboardingKind { None, Welcome, WelcomeBack }
 
