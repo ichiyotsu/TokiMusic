@@ -1,8 +1,8 @@
 package com.tokimusic.desktop.ui.components
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,6 +67,7 @@ fun FloatingNavBar(
     onSelect: (NavDest) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val motion = LocalDesktopMotion.current
     val shape = RoundedCornerShape(percent = 50)
     val density = LocalDensity.current.density
     val dests = listOf(
@@ -77,16 +78,17 @@ fun FloatingNavBar(
     val selectedIndex = dests.indexOfFirst { it.first == current }
     // 单中心弹簧：只动画一个中心坐标，药丸宽度恒定。
     val center = remember { Animatable(navIndicatorCenterDp(selectedIndex.coerceAtLeast(0))) }
-    LaunchedEffect(selectedIndex) {
+    LaunchedEffect(selectedIndex, motion) {
         if (selectedIndex >= 0) {
             center.animateTo(
                 navIndicatorCenterDp(selectedIndex),
-                spring(dampingRatio = 0.72f, stiffness = 420f),
+                motion.spring(dampingRatio = 0.88f, stiffness = 500f),
             )
         }
     }
     val indicatorAlpha by animateFloatAsState(
         targetValue = if (selectedIndex >= 0) 1f else 0f,
+        animationSpec = motion.tween(120),
         label = "navIndicatorAlpha",
     )
     var hoveredIndex by remember { mutableStateOf(-1) }

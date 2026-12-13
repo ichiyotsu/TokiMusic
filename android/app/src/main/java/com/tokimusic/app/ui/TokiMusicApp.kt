@@ -4,6 +4,8 @@ import android.app.Activity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -23,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -130,6 +133,7 @@ import com.tokimusic.app.ui.theme.TokiGlassFade
 import com.tokimusic.app.ui.theme.TokiMusicTheme
 import com.tokimusic.app.ui.theme.TokiBlurCapability
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.swipeBackShouldPop
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.theme.tokiContentChromeStrong
@@ -315,7 +319,9 @@ fun TokiMusicApp(
         // （graphicsLayer/drawBehind 绘制期读，不触发重组）。Pad 不
         // 用 sheet（播放器仍是页面），progress 恒 0 不参与。冷启动
         // 通知直达时初始即 1（无展开动画、直接全屏）。
-        val playerSheetProgress = remember {
+        // Resizing across the phone/Pad boundary swaps player implementations.
+        // Seed the newly mounted phone sheet from its target, not its stale drag progress.
+        val playerSheetProgress = remember(pad) {
             Animatable(if (showPlayer && !pad) 1f else 0f)
         }
         // nav 胶囊量测高（BottomChrome 回报、只增不减缓存）：sheet
@@ -797,7 +803,7 @@ fun TokiMusicApp(
                         // pass，左缘 32dp 内横向主导过 slop 才接管消费——
                         // 内容点击/竖滚不受影响。跟手 (0.85,0.08) 平滑，
                         // 松手投影判定（swipeBackShouldPop，系数 0.099）。
-                        val swipeBackGesture = if (isSecondLevel && !showPlayer && onBack != null && !systemEdgeGesture) {
+                        val swipeBackGesture = if (isSecondLevel && !showPlayer && onBack != null && !systemEdgeGesture && !theme.reduceMotion) {
                             Modifier.pointerInput(pageKey) {
                                 val edgePx = 32.dp.toPx()
                                 val widthPx = size.width.toFloat()
@@ -919,7 +925,7 @@ fun TokiMusicApp(
                                         }
                                         // Cirro 校准：sheet 展开时底层页
                                         // scale 1-0.08p（Pad 不适用，p 恒 0）。
-                                        val sheetP = if (pad) 0f else playerSheetProgress.value
+                                        val sheetP = if (pad || theme.reduceMotion) 0f else playerSheetProgress.value
                                         val predScale = predictiveBackScale(predP)
                                         scaleX = (1f - 0.08f * sheetP) * predScale
                                         scaleY = (1f - 0.08f * sheetP) * predScale
@@ -958,6 +964,7 @@ fun TokiMusicApp(
                                         val toPlaylistHero = !pad && (targetState as? String)?.startsWith("playlist:") == true
                                         val fromPlaylistHero = !pad && (initialState as? String)?.startsWith("playlist:") == true
                                         when {
+                                            theme.reduceMotion -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
                                             // 第六轮第 13 项：播放器面板从 MiniPlayer 处弹出——
                                             // 缩放 0.95→1 + 淡入 + 弹簧；关闭反向（缩放 1→0.95 +
                                             // 淡出，取代原来的底部滑出）。0.1.18 第 6 项：弹簧
@@ -1151,7 +1158,7 @@ fun TokiMusicApp(
                                         // 不再改变详情几何；手机走 hero 分支。
                                         (key as? String)?.startsWith("playlist:") == true -> {
                                             val pid = (key as String).removePrefix("playlist:").toLong()
-                                            if (!pad) {
+                                            if (!pad && !theme.reduceMotion) {
 
                                                 // 本轮（0144）T3：手机版详情页根 = sharedBounds
                                                 // 目标（与主页推荐歌单卡同键 HeroMotion.
@@ -1225,8 +1232,8 @@ fun TokiMusicApp(
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             // 本轮（0144）T3：共享转场作用域（仅手机
                                             // 形态下传给推荐歌单卡；Pad 传 null）。
-                                            heroSharedScope = if (pad) null else this@SharedTransitionLayout,
-                                            heroVisibilityScope = if (pad) null else pageAnimScope,
+                                            heroSharedScope = if (pad || theme.reduceMotion) null else this@SharedTransitionLayout,
+                                            heroVisibilityScope = if (pad || theme.reduceMotion) null else pageAnimScope,
                                             onOpenArtist = { artistId = it },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
                                             onOpenQqArtist = { qqArtistMid = it },
@@ -1239,8 +1246,8 @@ fun TokiMusicApp(
                                             vm, topPadding, bottomPadding,
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
-                                            heroSharedScope = if (pad) null else this@SharedTransitionLayout,
-                                            heroVisibilityScope = if (pad) null else pageAnimScope,
+                                            heroSharedScope = if (pad || theme.reduceMotion) null else this@SharedTransitionLayout,
+                                            heroVisibilityScope = if (pad || theme.reduceMotion) null else pageAnimScope,
                                             onOpenArtist = { artistId = it },
                                             onOpenQqArtist = { qqArtistMid = it },
                                             pad = pad,
@@ -1559,6 +1566,7 @@ private fun BottomChrome(
     onNavHeight: (Dp) -> Unit = {},
 ) {
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
     // 0.1.14 第 12 项：0.1.13 第 26 项的固定槽走偏了——导航栏放在固定
     // 高度的占位槽里，MiniPlayer 被冻住，进二级页底边留空槽。本轮拆掉
     // 固定槽：NavBarSlot 回到 Column 的直接子项（MiniPlayer 之下），
@@ -1570,8 +1578,10 @@ private fun BottomChrome(
     // 的 CenterHorizontally，恢复居中。
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically(TokiMotion.standard()) { it } + fadeIn(TokiMotion.scrimTween()),
-        exit = slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
+        enter = if (reduceMotion) EnterTransition.None else
+            slideInVertically(TokiMotion.standard()) { it } + fadeIn(TokiMotion.scrimTween()),
+        exit = if (reduceMotion) ExitTransition.None else
+            slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
         modifier = modifier,
     ) {
         if (pad) {
@@ -1615,7 +1625,7 @@ private fun BottomChrome(
         val miniPlayerAtBottom = !navVisible
         val chromeBottomPad by animateDpAsState(
             targetValue = if (miniPlayerAtBottom) 16.dp else tokiSpace("sm"),
-            animationSpec = TokiMotion.standard(),
+            animationSpec = if (reduceMotion) snap() else TokiMotion.standard(),
             label = "chromeBottomPad",
         )
         Column(
@@ -1634,8 +1644,10 @@ private fun BottomChrome(
             // MiniPlayer（有歌滑入、无歌滑出）。
             AnimatedVisibility(
                 visible = showMiniPlayer,
-                enter = slideInVertically(TokiMotion.standard()) { it } + fadeIn(TokiMotion.scrimTween()),
-                exit = slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
+                enter = if (reduceMotion) EnterTransition.None else
+                    slideInVertically(TokiMotion.standard()) { it } + fadeIn(TokiMotion.scrimTween()),
+                exit = if (reduceMotion) ExitTransition.None else
+                    slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
                 label = "miniPlayerPlaceholder",
             ) {
                 Spacer(Modifier.fillMaxWidth().height(70.dp))
@@ -1673,6 +1685,7 @@ private fun NavBarSlot(
     onNavHeight: (Dp) -> Unit = {},
 ) {
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
     // Phase C 第 2 步：sheet 展开过程中 nav 随 progress 淡出并
     // 下沉 24dp（纯函数，绘制期读时钟）；量测高回报根层给 sheet
     // 定位 collapsed 矩形（根层只增不减缓存，收缩动画的中间值
@@ -1682,14 +1695,16 @@ private fun NavBarSlot(
             .graphicsLayer {
                 val p = sheetProgress()
                 alpha = 1f - p
-                translationY = 24.dp.toPx() * p
+                translationY = if (reduceMotion) 0f else 24.dp.toPx() * p
             }
             .onSizeChanged { onNavHeight(with(density) { it.height.toDp() }) },
     ) {
         AnimatedVisibility(
             visible = navVisible,
-            enter = slideInVertically(TokiMotion.standard()) { it } + fadeIn(TokiMotion.scrimTween()) + expandVertically(TokiMotion.standard()),
-            exit = slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()) + shrinkVertically(TokiMotion.exitTween()),
+            enter = if (reduceMotion) EnterTransition.None else
+                slideInVertically(TokiMotion.standard()) { it } + fadeIn(TokiMotion.scrimTween()) + expandVertically(TokiMotion.standard()),
+            exit = if (reduceMotion) ExitTransition.None else
+                slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()) + shrinkVertically(TokiMotion.exitTween()),
         ) {
             NavCapsuleRow(dest, glass, onSelect)
         }

@@ -332,6 +332,14 @@ fun cirroSnapTarget(progress: Float, velocityProgress: Float): Boolean = when {
     else -> progress > 0.5f
 }
 
+/** An interrupted drag restores the prior detent regardless of velocity or position. */
+internal fun playerSheetScrubTarget(
+    expanded: Boolean,
+    canceled: Boolean,
+    progress: Float,
+    velocityProgress: Float,
+): Boolean = if (canceled) expanded else cirroSnapTarget(progress, velocityProgress)
+
 /** Swipe-back 判定阈值（屏宽分数）：min(187.5 / 屏宽dp, 0.5)。 */
 fun swipeBackThreshold(screenWidthDp: Float): Float =
     if (screenWidthDp <= 0f) 0.5f else min(187.5f / screenWidthDp, 0.5f)

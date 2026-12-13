@@ -1,8 +1,10 @@
 package com.tokimusic.desktop.ui.components
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -10,7 +12,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -82,11 +83,12 @@ fun ShellHeader(
     trailing: (@Composable () -> Unit)? = null,
     windowControls: (@Composable () -> Unit)? = null,
 ) {
+    val motion = LocalDesktopMotion.current
     val density = LocalDensity.current
     // 返回钮弹出进度：0 无返回（标题贴左），1 返回钮完全弹出。
     val backProgress by animateFloatAsState(
         targetValue = if (onBack != null) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "headerBackProgress",
     )
     Row(
@@ -160,6 +162,7 @@ fun TitleChip(
     themedContentColor: Color? = null,
     shadowAlpha: Float = 0f,
 ) {
+    val motion = LocalDesktopMotion.current
     val content = themedContentColor ?: MaterialTheme.colorScheme.onSurface
     val titleShape = RoundedCornerShape(percent = 50)
     Box(
@@ -179,8 +182,11 @@ fun TitleChip(
         AnimatedContent(
             targetState = title,
             transitionSpec = {
-                (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 4 }) togetherWith
-                    (fadeOut(tween(200)) + slideOutVertically(tween(200)) { -it / 4 })
+                if (!motion.enabled) {
+                    return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                }
+                (fadeIn(motion.tween(180)) + slideInVertically(motion.tween(180)) { it / 8 }) togetherWith
+                    (fadeOut(motion.tween(180)) + slideOutVertically(motion.tween(180)) { -it / 8 })
             },
             label = "headerTitle",
         ) { currentTitle ->

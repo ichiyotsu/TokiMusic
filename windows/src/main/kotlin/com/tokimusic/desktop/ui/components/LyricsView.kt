@@ -1,12 +1,11 @@
 package com.tokimusic.desktop.ui.components
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -133,6 +132,7 @@ fun LyricsView(
     // 0.1.13 第 3 项（发热）：暂停时逐字轮询降频用。
     isPlaying: Boolean = true,
 ) {
+    val motion = LocalDesktopMotion.current
     // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相），
     // 明度档按应用模式分系，不再按封面亮度二值黑/白。
     val lyricTheme = coverColors?.let { detailCoverThemeFor(it, lightMode = !LocalDarkTheme.current) }
@@ -155,8 +155,11 @@ fun LyricsView(
     }
     // 第三轮第 8 项：切页入场窗口只在切入后约 700ms 内打开。
     var entranceWindow by remember { mutableStateOf(false) }
-    LaunchedEffect(animateEntrance) {
-        if (!animateEntrance) return@LaunchedEffect
+    LaunchedEffect(animateEntrance, motion) {
+        if (!animateEntrance || !motion.enabled) {
+            entranceWindow = false
+            return@LaunchedEffect
+        }
         entranceWindow = true
         delay(700)
         entranceWindow = false
@@ -171,16 +174,22 @@ fun LyricsView(
     val anchorMinPx = with(density) { 92.dp.toPx() }.toInt()
     val anchorPx = lyricAnchorPx(viewportH, anchorMinPx)
     // 第六轮第 16 项：首行弹簧入场——首次播放 / 切歌时，首行从锚点下约
-    // 120dp、透明起步，弹簧落到锚点；弹簧期间行进度保持 0、自动跟随暂停。
+    // 32dp、透明起步，弹簧落到锚点；弹簧期间行进度保持 0、自动跟随暂停。
     val springOffsetY = remember { Animatable(0f) }
     val springAlpha = remember { Animatable(1f) }
     var springRunning by remember { mutableStateOf(false) }
-    LaunchedEffect(lines) {
+    LaunchedEffect(lines, motion) {
+        if (!motion.enabled) {
+            springOffsetY.snapTo(0f)
+            springAlpha.snapTo(1f)
+            springRunning = false
+            return@LaunchedEffect
+        }
         springRunning = true
-        springOffsetY.snapTo(with(density) { 120.dp.toPx() })
+        springOffsetY.snapTo(with(density) { 32.dp.toPx() })
         springAlpha.snapTo(0f)
-        launch { springOffsetY.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 400f, visibilityThreshold = 0.5f)) }
-        springAlpha.animateTo(1f, tween(200))
+        launch { springOffsetY.animateTo(0f, motion.spring(dampingRatio = 0.75f, stiffness = 400f, visibilityThreshold = 0.5f)) }
+        springAlpha.animateTo(1f, motion.tween(200))
         springRunning = false
     }
     // 第六轮第 26 项：按屏上位置淡化——上下渐隐带内的行模糊/变淡。
@@ -208,17 +217,21 @@ fun LyricsView(
     var userBrowsing by remember { mutableStateOf(false) }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(isDragged) { if (isDragged) userBrowsing = true }
-    LaunchedEffect(active, viewportH, userBrowsing, springRunning) {
+    LaunchedEffect(active, viewportH, userBrowsing, springRunning, motion) {
         if (active >= 0 && viewportH > 0 && !userBrowsing && !springRunning) {
             // 0.1.21 第 6 项：跟随滚动改平滑——当前行已在视口内时用
-            // animateScrollBy 按像素差走 450ms 缓动；不在视口内（切歌/
+            // animateScrollBy 按像素差走 260ms 缓动；不在视口内（切歌/
             // 大幅跳行）仍走 animateScrollToItem 直接定位。目标位置与
             // 原规则一致（当前行顶端落在锚点）。
+            if (!motion.enabled) {
+                listState.scrollToItem(active, scrollOffset = -anchorPx)
+                return@LaunchedEffect
+            }
             val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
             if (visible != null) {
                 val delta = (visible.offset - anchorPx).toFloat()
                 if (delta != 0f) {
-                    listState.animateScrollBy(delta, tween(450, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+                    listState.animateScrollBy(delta, motion.tween(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
                 }
             } else {
                 listState.animateScrollToItem(active, scrollOffset = -anchorPx)
@@ -275,7 +288,7 @@ fun LyricsView(
         if (userBrowsing && active >= 0) {
             val backToCurrentBottom by animateDpAsState(
                 targetValue = focusButtonBottom ?: if (immersive) 16.dp else 4.dp,
-                animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f),
+                animationSpec = motion.spring(dampingRatio = 0.75f, stiffness = 400f),
                 label = "backToCurrentBottom",
             )
             val arrowUp by remember {
@@ -384,6 +397,7 @@ private fun LyricLineRow(
     springAlpha: Animatable<Float, AnimationVector1D>? = null,
     onSeek: (Long) -> Unit = {},
 ) {
+    val motion = LocalDesktopMotion.current
     val pos = if (isActive) posState.value else 0L
     val density = LocalDensity.current
     // 第六轮第 27 项：文本实宽（onTextLayout 量），可点区 = 实宽 + 8dp、
@@ -395,7 +409,7 @@ private fun LyricLineRow(
     // TileMode.Clamp 避免 Decal 在行边缘切字。
     val distanceBlur by animateFloatAsState(
         targetValue = if (suppressDistanceBlur) 0f else lyricDistanceBlurPx(distance),
-        animationSpec = tween(300),
+        animationSpec = motion.tween(300),
         label = "lyricDistanceBlur",
     )
     val blurPx = maxOf(fade.first, distanceBlur)
@@ -405,17 +419,22 @@ private fun LyricLineRow(
     // 一致（两态都按 28sp 排版），行距不再变。
     val rowScale by animateFloatAsState(
         targetValue = if (isActive) 1f else 0.8f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f),
+        animationSpec = motion.spring(dampingRatio = 0.75f, stiffness = 400f),
         label = "lyricRowScale",
     )
     // 第三轮第 8 项：切页入场——窗口期内组成的行从透明 + 24px 下移逐行淡入。
     val enterAlpha = remember { Animatable(if (entranceWindow) 0f else 1f) }
     val enterOffsetY = remember { Animatable(if (entranceWindow) 24f else 0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(motion) {
+        if (!motion.enabled) {
+            enterAlpha.snapTo(1f)
+            enterOffsetY.snapTo(0f)
+            return@LaunchedEffect
+        }
         if (!entranceWindow) return@LaunchedEffect
-        delay(entranceDelayMs)
-        launch { enterAlpha.animateTo(1f, tween(200)) }
-        launch { enterOffsetY.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 400f)) }
+        delay(entranceDelayMs.coerceAtMost(90L))
+        launch { enterAlpha.animateTo(1f, motion.tween(200)) }
+        launch { enterOffsetY.animateTo(0f, motion.spring(dampingRatio = 0.75f, stiffness = 400f)) }
     }
     Box(
         Modifier.fillMaxWidth()

@@ -1,11 +1,10 @@
 package com.tokimusic.desktop.ui.components
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -157,15 +156,17 @@ fun Modifier.fadingEdges(
 
 // ---------------------------------------------------------------------------
 // Press feedback (Android ui/Dest.kt pressScale / pressRebound; the spatial
-// spec is a 150ms tween on desktop — motionScheme does not exist in CMP M3).
+// spec is a short tween on desktop — motionScheme does not exist in CMP M3).
 // ---------------------------------------------------------------------------
 
 @Composable
 fun Modifier.pressScale(interaction: MutableInteractionSource, pressedScale: Float = 0.92f): Modifier {
+    val motion = LocalDesktopMotion.current
+    if (!motion.enabled) return this
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = tween(150),
+        animationSpec = motion.tween(120),
         label = "pressScale",
     )
     return this.graphicsLayer {
@@ -177,10 +178,12 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, pressedScale: Flo
 
 @Composable
 fun Modifier.pressRebound(interaction: MutableInteractionSource, pressedScale: Float = 0.89f): Modifier {
+    val motion = LocalDesktopMotion.current
+    if (!motion.enabled) return this
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = if (pressed) tween(150) else spring(dampingRatio = 0.45f, stiffness = 500f),
+        animationSpec = if (pressed) motion.tween(120) else motion.spring(dampingRatio = 0.80f, stiffness = 500f),
         label = "pressRebound",
     )
     return this.graphicsLayer {
@@ -436,6 +439,7 @@ fun TokiCardRow(
  *  pills, selected = sliding primaryContainer block + onPrimaryContainer text. */
 @Composable
 fun TokiPillGroup(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val motion = LocalDesktopMotion.current
     var containerWidthPx by remember { mutableStateOf(0) }
     val pillCount = options.size.coerceAtLeast(1)
     val innerPadding = 4.dp
@@ -443,7 +447,7 @@ fun TokiPillGroup(options: List<String>, selectedIndex: Int, onSelect: (Int) -> 
     val pillWidthPx = if (containerWidthPx > 0) (containerWidthPx - with(density) { innerPadding.toPx() } * 2) / pillCount else 0f
     val indicatorOffsetPx by animateFloatAsState(
         targetValue = pillWidthPx * selectedIndex.coerceIn(0, pillCount - 1),
-        animationSpec = tween(250),
+        animationSpec = motion.tween(250),
         label = "pillOffset",
     )
     Box(
@@ -531,16 +535,17 @@ fun SongRow(
     selectedContentColor: Color? = null,
     onClick: () -> Unit,
 ) {
+    val motion = LocalDesktopMotion.current
     // 批次 A 第 1 项：当前行整行直接上选中色（满行宽、无圆角框），
     // 400ms 过渡；封面圆角变正圆、尾部均衡器与选中底成对。
     val currentBg by animateColorAsState(
         targetValue = if (isCurrent) selectedColor ?: MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        animationSpec = tween(400),
+        animationSpec = motion.tween(400),
         label = "songRowCurrentBg",
     )
     val coverCorner by animateDpAsState(
         targetValue = if (isCurrent) 24.dp else 14.dp,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+        animationSpec = motion.spring(dampingRatio = 0.9f, stiffness = 380f),
         label = "songRowCoverCorner",
     )
     val titleColor = themedContentColor ?: MaterialTheme.colorScheme.onSurface
@@ -617,19 +622,27 @@ fun SongRow(
 /** 当前行尾部均衡器（Android EqualizerBars）：4 根条错峰跳动，暂停静止低位。 */
 @Composable
 fun SongRowEqualizerBars(active: Boolean, color: Color = Color.White) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "equalizer")
-    val bar0 by transition.animateFloat(4f, 16f, androidx.compose.animation.core.infiniteRepeatable(tween(520), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq0")
-    val bar1 by transition.animateFloat(4f, 14f, androidx.compose.animation.core.infiniteRepeatable(tween(640, delayMillis = 130), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq1")
-    val bar2 by transition.animateFloat(4f, 17f, androidx.compose.animation.core.infiniteRepeatable(tween(470, delayMillis = 260), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq2")
-    val bar3 by transition.animateFloat(4f, 13f, androidx.compose.animation.core.infiniteRepeatable(tween(580, delayMillis = 90), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq3")
+    val motion = LocalDesktopMotion.current
+    val heights = if (active && motion.enabled) {
+        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "equalizer")
+        val bar0 by transition.animateFloat(4f, 16f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(520), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq0")
+        val bar1 by transition.animateFloat(4f, 14f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(640, delayMillis = 130), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq1")
+        val bar2 by transition.animateFloat(4f, 17f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(470, delayMillis = 260), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq2")
+        val bar3 by transition.animateFloat(4f, 13f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(580, delayMillis = 90), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq3")
+        listOf(bar0, bar1, bar2, bar3)
+    } else if (active) {
+        listOf(7f, 13f, 9f, 11f)
+    } else {
+        listOf(4f, 4f, 4f, 4f)
+    }
     Row(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Bottom,
         modifier = Modifier.height(18.dp),
     ) {
-        listOf(bar0, bar1, bar2, bar3).forEach { h ->
+        heights.forEach { h ->
             Box(
-                Modifier.width(3.dp).height((if (active) h else 4f).dp)
+                Modifier.width(3.dp).height(h.dp)
                     .background(color, RoundedCornerShape(1.5.dp)),
             )
         }

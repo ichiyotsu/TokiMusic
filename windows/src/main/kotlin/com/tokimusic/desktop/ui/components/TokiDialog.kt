@@ -1,10 +1,10 @@
 package com.tokimusic.desktop.ui.components
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
+import androidx.compose.animation.core.MutableTransitionState
+import com.tokimusic.desktop.ui.theme.DesktopMotion
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.dp
  * overlay: full-size scrim (click / Esc dismisses), the same card centred
  * with a width cap. Call sites are unchanged — every parent fills the
  * window, so the overlay covers the window exactly as the native dialog
- * did. Entry/exit is a short fade + scale, mirroring the platform dialog.
+ * did. Entry is a short fade; dismissal is immediate.
  */
 @Composable
 fun TokiDialog(
@@ -75,6 +75,7 @@ fun TokiDialog(
     confirmDestructive: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
+    val motion = LocalDesktopMotion.current
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     Box(
@@ -103,10 +104,10 @@ fun TokiDialog(
                     indication = null,
                 ) { onDismiss() },
         )
+        val entrance = remember(motion) { MutableTransitionState(!motion.enabled).apply { targetState = true } }
         AnimatedVisibility(
-            visible = true,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f),
-            exit = fadeOut() + scaleOut(targetScale = 0.92f),
+            visibleState = entrance,
+            enter = fadeIn(motion.tween(DesktopMotion.SurfaceMillis)),
         ) {
             Surface(
                 modifier = modifier

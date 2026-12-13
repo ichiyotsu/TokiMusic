@@ -33,12 +33,10 @@ class UpdateCheckerTest {
         assertTrue(compareVersions("0.1.7", "0.1.6") < 0)
     }
 
-    @Test fun isTestVersionDetectsBetaAndAlpha() {
-        // 本轮第 3 条：新格式 x.x.x-betax / x.x.x-alphax 是测试版本。
-        assertTrue(isTestVersion("0.2.0-beta1"))
-        assertTrue(isTestVersion("0.2.0-alpha1"))
-        assertTrue(isTestVersion("v0.2.0-beta2"))
-        assertTrue(isTestVersion("1.0.0-alpha"))
+    @Test fun standardPrereleasesAreNotLabeledTest() {
+        assertFalse(isTestVersion("0.1.30-beta1"))
+        assertFalse(isTestVersion("0.2.0-alpha1"))
+        assertFalse(isTestVersion("v0.2.0-beta2"))
     }
 
     @Test fun isTestVersionFalseForStable() {
@@ -137,6 +135,25 @@ class UpdateCheckerTest {
         val release = pickLatestTestRelease(releasesListJson())!!
         assertEquals("261203", release.version)
         assertEquals("https://example.com/261203.apk", release.apkUrl)
+        assertEquals(400L, release.apkSizeBytes)
+    }
+
+    @Test fun pickLatestTestReleaseSkipsDraftAndUnreadyAndroidAssets() {
+        val list = """
+            [
+              {"tag_name":"test-261206","prerelease":true,"draft":true,"assets":[
+                 {"name":"TokiMusicTest-261206.apk","browser_download_url":"https://example.com/draft.apk"}]},
+              {"tag_name":"test-261205","prerelease":true,"assets":[
+                 {"name":"TokiMusicTest-261205.exe","browser_download_url":"https://example.com/windows.exe"}]},
+              {"tag_name":"test-261204","prerelease":true,"assets":[
+                 {"name":"TokiMusicTest-261204.apk","browser_download_url":"https://example.com/pending.apk","state":"new"}]},
+              {"tag_name":"test-261203","prerelease":true,"assets":[
+                 {"name":"test-alternate.apk","browser_download_url":"https://example.com/android.apk","state":"uploaded","size":400}]}
+            ]
+        """.trimIndent()
+        val release = pickLatestTestRelease(list)!!
+        assertEquals("261203", release.version)
+        assertEquals("https://example.com/android.apk", release.apkUrl)
         assertEquals(400L, release.apkSizeBytes)
     }
 

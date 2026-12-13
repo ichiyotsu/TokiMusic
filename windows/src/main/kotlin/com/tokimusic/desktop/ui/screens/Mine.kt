@@ -1,10 +1,13 @@
 package com.tokimusic.desktop.ui.screens
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
+import com.tokimusic.desktop.ui.theme.DesktopMotion
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -127,7 +130,7 @@ private sealed interface SourceConfirm {
 }
 
 /** 与 windows/build.gradle.kts 的 version 同步（关于 / 检查更新用）。 */
-internal const val APP_VERSION = "261203"
+internal const val APP_VERSION = "261204"
 private const val TOKIUI_VERSION = "0.2.0-beta1"
 
 /** Android components/NeteaseBadgeBackground（源图标品牌色 #FF5757）。 */
@@ -147,6 +150,7 @@ private val QqBrand = Color(0xFF31C27C)
  */
 @Composable
 fun BoxScope.MinePanelOverlay(state: AppState) {
+    val motion = LocalDesktopMotion.current
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
     val shownGroups = remember { mutableSetOf<String>() }
     val listStates = remember { mutableMapOf<SettingsSub?, LazyListState>() }
@@ -251,12 +255,15 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
                     AnimatedContent(
                         targetState = sub,
                         transitionSpec = {
+                            if (!motion.enabled) {
+                                return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                            }
                             if (targetState != null) {
-                                (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(360))) togetherWith
-                                    (slideOutHorizontally(tween(360, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(360)))
+                                (slideInHorizontally(motion.tween(DesktopMotion.NavigationMillis, easing = FastOutSlowInEasing)) { it / 8 } + fadeIn(motion.tween(DesktopMotion.NavigationMillis))) togetherWith
+                                    (slideOutHorizontally(motion.tween(DesktopMotion.NavigationMillis, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(motion.tween(DesktopMotion.NavigationMillis)))
                             } else {
-                                (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(360))) togetherWith
-                                    (slideOutHorizontally(tween(360, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(360)))
+                                (slideInHorizontally(motion.tween(DesktopMotion.NavigationMillis, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(motion.tween(DesktopMotion.NavigationMillis))) togetherWith
+                                    (slideOutHorizontally(motion.tween(DesktopMotion.NavigationMillis, easing = FastOutSlowInEasing)) { it / 8 } + fadeOut(motion.tween(DesktopMotion.NavigationMillis)))
                             }
                         },
                         label = "mine-panel-sub-page",
@@ -355,7 +362,7 @@ private fun androidx.compose.foundation.layout.BoxScope.SettingsColumnFades(
 
 /**
  * 设置板块的首次淡入上浮（Android settingsGroupEnterModifier 逐字
- * 移植）：220ms 淡入 + 上浮 12dp，按 index 依次延迟 45ms 一档；只播
+ * 移植）：180ms 淡入 + 上浮 12dp，最多延迟 60ms；只播
  * 一次（播过的组记进 shown 集，列表重建时直接显示）。
  */
 @Composable
@@ -364,20 +371,25 @@ private fun settingsGroupEnterModifier(
     index: Int,
     shown: MutableSet<String>,
 ): Modifier {
-    var visible by remember { mutableStateOf(key in shown) }
-    LaunchedEffect(Unit) {
+    val motion = LocalDesktopMotion.current
+    if (!motion.enabled) {
+        LaunchedEffect(key) { shown += key }
+        return Modifier
+    }
+    var visible by remember(key) { mutableStateOf(key in shown) }
+    LaunchedEffect(key) {
         shown += key
         visible = true
     }
     val density = LocalDensity.current
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(220, delayMillis = index * 45),
+        animationSpec = motion.tween(DesktopMotion.SurfaceMillis, delayMillis = (index * 15).coerceAtMost(60)),
         label = "settings-group-alpha",
     )
     val offsetYPx by animateFloatAsState(
         targetValue = if (visible) 0f else with(density) { 12.dp.toPx() },
-        animationSpec = tween(220, delayMillis = index * 45),
+        animationSpec = motion.tween(DesktopMotion.SurfaceMillis, delayMillis = (index * 15).coerceAtMost(60)),
         label = "settings-group-offset",
     )
     return Modifier.graphicsLayer {
@@ -419,11 +431,12 @@ private fun LazyListScope.mainAccountSections(
     onQqLogin: () -> Unit,
 ) {
     item {
+        val motion = LocalDesktopMotion.current
         val profile = state.profile
         var editing by remember { mutableStateOf(false) }
         val chevronRotation by animateFloatAsState(
             targetValue = if (editing) 180f else 0f,
-            animationSpec = tween(220),
+            animationSpec = motion.tween(220),
             label = "editChevron",
         )
         var nameDraft by remember(state.settings.customDisplayName, profile?.nickname) {
@@ -523,8 +536,8 @@ private fun LazyListScope.mainAccountSections(
             }
             AnimatedVisibility(
                 visible = editing && profile != null,
-                enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(220)) + shrinkVertically(tween(220)),
+                enter = fadeIn(motion.tween(220)) + expandVertically(motion.tween(220)),
+                exit = fadeOut(motion.tween(220)) + shrinkVertically(motion.tween(220)),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
@@ -1028,10 +1041,12 @@ private fun LazyListScope.personalizeSection(state: AppState) {
                 }
             }
             TokiSettingsCard(SegmentPosition.Last, onClick = { state.reduceMotion = !state.reduceMotion }) {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText("减少动效", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    TokiSwitch(checked = state.reduceMotion, onCheckedChange = { state.reduceMotion = it })
-                }
+                SettingsRow(
+                    headline = "减少动效",
+                    supporting = "Windows 关闭动画效果时也会减少动效。",
+                    horizontalPadding = 0.dp,
+                    trailing = { TokiSwitch(checked = state.reduceMotion, onCheckedChange = { state.reduceMotion = it }) },
+                )
             }
         }
     }

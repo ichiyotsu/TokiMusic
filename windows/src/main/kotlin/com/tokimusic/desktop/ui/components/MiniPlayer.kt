@@ -1,12 +1,14 @@
 package com.tokimusic.desktop.ui.components
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -98,6 +100,7 @@ fun MiniPlayer(
     // 批次 A 第 4 项：详情页内恒 1 的极淡阴影边缘。
     shadowAlpha: Float = 0f,
 ) {
+    val motion = LocalDesktopMotion.current
     val lyricLine = miniPlayerLyricText(lyrics, positionMs, song.name)
     var proFiredWallMs by remember { mutableLongStateOf(0L) }
     val playLabel = if (isPlaying) "暂停" else "播放"
@@ -229,8 +232,11 @@ fun MiniPlayer(
                         AnimatedContent(
                             targetState = isPlaying,
                             transitionSpec = {
-                                (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.8f)) togetherWith
-                                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.8f))
+                                if (!motion.enabled) {
+                                    return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                                }
+                                (fadeIn(motion.tween(120)) + scaleIn(motion.tween(120), initialScale = 0.94f)) togetherWith
+                                    (fadeOut(motion.tween(120)) + scaleOut(motion.tween(120), targetScale = 0.94f))
                             },
                             label = "miniPlayIcon",
                         ) { playing ->

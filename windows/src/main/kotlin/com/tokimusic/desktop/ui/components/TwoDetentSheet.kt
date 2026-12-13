@@ -1,7 +1,7 @@
 package com.tokimusic.desktop.ui.components
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -71,6 +71,7 @@ fun TwoDetentSheet(
     contentMaxWidth: Dp = 640.dp,
     content: @Composable () -> Unit,
 ) {
+    val motion = LocalDesktopMotion.current
     var heightPx by remember { mutableStateOf(0f) }
     val offset = remember { Animatable(Float.MAX_VALUE) }
     val scope = rememberCoroutineScope()
@@ -80,15 +81,23 @@ fun TwoDetentSheet(
 
     fun settleTo(target: Float) {
         scope.launch {
-            offset.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 380f))
+            if (motion.enabled) {
+                offset.animateTo(target, motion.spring(dampingRatio = 0.9f, stiffness = 380f))
+            } else {
+                offset.snapTo(target)
+            }
             if (target >= heightPx && heightPx > 0f) onDismiss()
         }
     }
 
     LaunchedEffect(heightPx) {
         if (heightPx > 0f && offset.value == Float.MAX_VALUE) {
-            offset.snapTo(heightPx)
-            offset.animateTo(heightPx / 3f, spring(dampingRatio = 0.9f, stiffness = 380f))
+            if (motion.enabled) {
+                offset.snapTo(heightPx)
+                offset.animateTo(heightPx / 3f, motion.spring(dampingRatio = 0.9f, stiffness = 380f))
+            } else {
+                offset.snapTo(heightPx / 3f)
+            }
         }
     }
 
@@ -129,7 +138,7 @@ fun TwoDetentSheet(
                                 settleTo(if (offset.value < heightPx / 6f) heightPx / 3f else 0f)
                             }
                         }
-                        .pointerInput(heightPx) {
+                        .pointerInput(heightPx, motion) {
                             var velocity = 0f
                             var lastTime = 0L
                             detectVerticalDragGestures(

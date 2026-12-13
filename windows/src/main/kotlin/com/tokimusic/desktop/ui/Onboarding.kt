@@ -1,7 +1,11 @@
 package com.tokimusic.desktop.ui
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.key
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,81 +80,78 @@ fun OnboardingOverlay(
             ),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TokiText(
-                    "跳过",
-                    Modifier.clip(RoundedCornerShape(percent = 50))
-                        .clickable { onFinish() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                TextButton(onClick = onFinish) { TokiText("跳过") }
             }
             Spacer(Modifier.height(24.dp))
-            Box(Modifier.weight(1f)) {
-                when (page) {
-                    0 -> Column {
-                        TokiText(
-                            if (kind == OnboardingKind.WelcomeBack) "欢迎回到 TokiMusic" else "欢迎使用 TokiMusic",
-                            style = if (pad) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        TokiText(
-                            "TokiMusic 把网易云、QQ 音乐与本地音乐收进一个播放器：歌词带翻译与罗马音，还能和朋友一起听。花一分钟完成设置。",
-                            style = if (pad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth(if (pad) 0.55f else 1f),
-                        )
-                    }
-                    1 -> Column {
-                        OnboardingPage(
-                            title = "选择音源",
-                            body = "开启你使用的在线音源，本地音乐始终可用。之后可在设置中调整。",
-                            pad = pad,
-                        )
-                        Spacer(Modifier.height(24.dp))
-                        if (pad) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                OnboardingToggleCard("NeteaseMusic", neteaseEnabled, Modifier.weight(1f)) {
-                                    onSourceChange(it, qqEnabled)
-                                }
-                                OnboardingToggleCard("QQMusic", qqEnabled, Modifier.weight(1f)) {
-                                    onSourceChange(neteaseEnabled, it)
-                                }
-                            }
-                        } else {
-                            SettingsRow("NeteaseMusic", horizontalPadding = 0.dp, trailing = {
-                                TokiSwitch(neteaseEnabled, { onSourceChange(it, qqEnabled) })
-                            })
-                            SettingsRow("QQMusic", horizontalPadding = 0.dp, trailing = {
-                                TokiSwitch(qqEnabled, { onSourceChange(neteaseEnabled, it) })
-                            })
-                        }
-                    }
-                    2 -> Column {
-                        OnboardingPage(
-                            title = "外观",
-                            body = "深色为默认外观，也可以切换到浅色。",
-                            pad = pad,
-                        )
-                        Spacer(Modifier.height(24.dp))
-                        if (pad) {
-                            OnboardingToggleCard(
-                                "浅色模式", lightMode, Modifier.fillMaxWidth(0.5f), onLightModeChange,
+            // Short windows and enlarged text can overflow the centre pane.
+            // Keep the footer reachable and give each step its own scroll origin.
+            key(page) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    when (page) {
+                        0 -> Column {
+                            TokiText(
+                                if (kind == OnboardingKind.WelcomeBack) "欢迎回到 TokiMusic" else "欢迎使用 TokiMusic",
+                                style = if (pad) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
                             )
-                        } else {
-                            SettingsRow("浅色模式", horizontalPadding = 0.dp, trailing = {
-                                TokiSwitch(lightMode, onLightModeChange)
-                            })
+                            Spacer(Modifier.height(16.dp))
+                            TokiText(
+                                "TokiMusic 把网易云、QQ 音乐与本地音乐收进一个播放器：歌词带翻译与罗马音，还能和朋友一起听。花一分钟完成设置。",
+                                style = if (pad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(if (pad) 0.55f else 1f),
+                            )
                         }
+                        1 -> Column {
+                            OnboardingPage(
+                                title = "选择音源",
+                                body = "开启你使用的在线音源，本地音乐始终可用。之后可在设置中调整。",
+                                pad = pad,
+                            )
+                            Spacer(Modifier.height(24.dp))
+                            if (pad) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    OnboardingToggleCard("NeteaseMusic", neteaseEnabled, Modifier.weight(1f)) {
+                                        onSourceChange(it, qqEnabled)
+                                    }
+                                    OnboardingToggleCard("QQMusic", qqEnabled, Modifier.weight(1f)) {
+                                        onSourceChange(neteaseEnabled, it)
+                                    }
+                                }
+                            } else {
+                                SettingsRow("NeteaseMusic", horizontalPadding = 0.dp, trailing = {
+                                    TokiSwitch(neteaseEnabled, { onSourceChange(it, qqEnabled) })
+                                })
+                                SettingsRow("QQMusic", horizontalPadding = 0.dp, trailing = {
+                                    TokiSwitch(qqEnabled, { onSourceChange(neteaseEnabled, it) })
+                                })
+                            }
+                        }
+                        2 -> Column {
+                            OnboardingPage(
+                                title = "外观",
+                                body = "深色为默认外观，也可以切换到浅色。",
+                                pad = pad,
+                            )
+                            Spacer(Modifier.height(24.dp))
+                            if (pad) {
+                                OnboardingToggleCard(
+                                    "浅色模式", lightMode, Modifier.fillMaxWidth(0.5f), onLightModeChange,
+                                )
+                            } else {
+                                SettingsRow("浅色模式", horizontalPadding = 0.dp, trailing = {
+                                    TokiSwitch(lightMode, onLightModeChange)
+                                })
+                            }
+                        }
+                        else -> OnboardingPage(
+                            title = "一切就绪",
+                            body = "登录后即可同步歌单与喜欢，开始听歌吧。",
+                            pad = pad,
+                        )
                     }
-                    else -> OnboardingPage(
-                        title = "一切就绪",
-                        body = "登录后即可同步歌单与喜欢，开始听歌吧。",
-                        pad = pad,
-                    )
                 }
             }
             Row(
@@ -170,17 +171,8 @@ fun OnboardingOverlay(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.clip(RoundedCornerShape(percent = 50))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable { if (page < pages - 1) page++ else onFinish() }
-                        .padding(horizontal = 28.dp, vertical = 14.dp),
-                ) {
-                    TokiText(
-                        if (page < pages - 1) "下一步" else "开始使用",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
+                Button(onClick = { if (page < pages - 1) page++ else onFinish() }) {
+                    TokiText(if (page < pages - 1) "下一步" else "开始使用")
                 }
             }
         }

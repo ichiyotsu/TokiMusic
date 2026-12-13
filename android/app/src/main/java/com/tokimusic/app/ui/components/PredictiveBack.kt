@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -101,9 +102,11 @@ fun PredictiveBackPreview(
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnCancel by rememberUpdatedState(onCancel)
     val currentOnBack by rememberUpdatedState(onBack)
+    val reduceMotion by rememberUpdatedState(LocalReduceMotion.current)
     PredictiveBackHandler(enabled = enabled) { flow ->
         try {
             flow.collect { event ->
+                if (reduceMotion) return@collect
                 val custom = currentOnProgress
                 if (custom != null) {
                     custom(event.progress, event.swipeEdge)
@@ -115,12 +118,17 @@ fun PredictiveBackPreview(
             // 手势确认（或按键返回无进度事件直接到这里）。
             currentOnBack()
             if (currentOnProgress == null && state != null && state.progress.value > 0f) {
-                scope.launch { state.progress.animateTo(0f, TokiMotion.standard()) }
+                scope.launch {
+                    if (reduceMotion) state.progress.snapTo(0f)
+                    else state.progress.animateTo(0f, TokiMotion.standard())
+                }
             }
         } catch (e: CancellationException) {
             // 手势取消：预览回弹，不执行返回。
             val cancel = currentOnCancel
-            if (cancel != null) {
+            if (reduceMotion) {
+                if (state != null) scope.launch { state.progress.snapTo(0f) }
+            } else if (cancel != null) {
                 cancel()
             } else if (state != null) {
                 scope.launch { state.progress.animateTo(0f, TokiMotion.standard()) }

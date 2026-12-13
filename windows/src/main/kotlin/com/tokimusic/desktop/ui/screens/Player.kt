@@ -1,13 +1,14 @@
 package com.tokimusic.desktop.ui.screens
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
+import com.tokimusic.desktop.ui.components.SongRowEqualizerBars
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -160,6 +161,7 @@ private enum class PlayerView { Cover, Lyrics, Queue }
 
 @Composable
 fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
+    val motion = LocalDesktopMotion.current
     @Suppress("UNUSED_EXPRESSION") state.playerTick // re-read engine fields when the tick changes
     val engine = state.engine
     val song = engine.current
@@ -200,7 +202,7 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
     // 第五轮第 20(a) 项：封面圆角随视图切换插值（大封面 20dp ↔ 迷你 12dp）。
     val coverCorner by animateDpAsState(
         targetValue = if (playerView == PlayerView.Lyrics) 12.dp else 20.dp,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f),
+        animationSpec = motion.spring(dampingRatio = 0.75f, stiffness = 400f),
         label = "coverCorner",
     )
     // 歌词区底部淡出端色：量出面板高与歌词区高，取该位置的真实渐变色
@@ -285,7 +287,7 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
             val panelDim = if (!LocalDarkTheme.current) playerTheme.onContainer.copy(alpha = 0.7f) else playerTheme.titleDim
             val panelCorner by animateDpAsState(
                 targetValue = if (immersiveLyrics) 0.dp else 28.dp,
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+                animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
                 label = "lyricsPanelCorner",
             )
             val panelShape = if (pad && !immersiveLyrics) {
@@ -449,8 +451,8 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                 Row(Modifier.fillMaxSize().padding(top = 8.dp)) {
                     AnimatedVisibility(
                         visible = !immersiveLyrics,
-                        enter = fadeIn(tween(200)) + expandHorizontally(spring(dampingRatio = 0.75f, stiffness = 400f)),
-                        exit = fadeOut(tween(200)) + shrinkHorizontally(spring(dampingRatio = 0.75f, stiffness = 400f)),
+                        enter = fadeIn(motion.tween(200)) + expandHorizontally(motion.spring(dampingRatio = 0.75f, stiffness = 400f)),
+                        exit = fadeOut(motion.tween(200)) + shrinkHorizontally(motion.spring(dampingRatio = 0.75f, stiffness = 400f)),
                         modifier = Modifier.width(padLeftWidth).fillMaxHeight(),
                     ) {
                         Column(
@@ -534,21 +536,24 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                         AnimatedContent(
                             targetState = playerView,
                             transitionSpec = {
+                                if (!motion.enabled) {
+                                    return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                                }
                                 // 0.1.13 第 13 项：共享元素已删——大封面退出时
                                 // 淡出 + 缩到 0.94，歌词/队列淡入上移。
                                 // 第 14 项：封面↔歌词线性过渡（320ms
-                                // LinearEasing 淡入淡出+缩放；桌面无
+                                // 短淡入淡出+缩放；桌面无
                                 // 共享元素测量，封面飞行以线性缩放
                                 // 近似，顶部小封面行同步淡入）。
                                 if (targetState == PlayerView.Cover) {
-                                    (fadeIn(tween(320, easing = LinearEasing)) + scaleIn(tween(320, easing = LinearEasing), initialScale = 0.9f)) togetherWith
-                                        fadeOut(tween(320, easing = LinearEasing))
+                                    (fadeIn(motion.tween(220)) + scaleIn(motion.tween(220), initialScale = 0.9f)) togetherWith
+                                        fadeOut(motion.tween(220))
                                 } else if (initialState == PlayerView.Cover) {
-                                    fadeIn(tween(320, easing = LinearEasing)) togetherWith
-                                        (fadeOut(tween(320, easing = LinearEasing)) + scaleOut(tween(320, easing = LinearEasing), targetScale = 0.9f))
+                                    fadeIn(motion.tween(220)) togetherWith
+                                        (fadeOut(motion.tween(220)) + scaleOut(motion.tween(220), targetScale = 0.9f))
                                 } else {
-                                    (fadeIn(tween(200)) + slideInVertically(spring(dampingRatio = 0.75f, stiffness = 400f)) { it / 12 }) togetherWith
-                                        fadeOut(tween(200))
+                                    (fadeIn(motion.tween(200)) + slideInVertically(motion.spring(dampingRatio = 0.75f, stiffness = 400f)) { it / 12 }) togetherWith
+                                        fadeOut(motion.tween(200))
                                 }
                             },
                             label = "coverLyricsQueue",
@@ -578,8 +583,8 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                     // 小封面行带播放钮，关闭钮回封面）。
                     AnimatedVisibility(
                         visible = !immersiveLyrics && playerView != PlayerView.Lyrics,
-                        enter = fadeIn(tween(200)) + expandVertically(spring(dampingRatio = 0.75f, stiffness = 400f)),
-                        exit = fadeOut(tween(200)) + shrinkVertically(spring(dampingRatio = 0.75f, stiffness = 400f)),
+                        enter = fadeIn(motion.tween(200)) + expandVertically(motion.spring(dampingRatio = 0.75f, stiffness = 400f)),
+                        exit = fadeOut(motion.tween(200)) + shrinkVertically(motion.spring(dampingRatio = 0.75f, stiffness = 400f)),
                         modifier = Modifier.padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 8.dp),
                     ) {
                         PlayerControlCluster(
@@ -661,12 +666,13 @@ private fun PlayerControlCluster(
     pos: Long,
     onSeekCommitted: (Long) -> Unit,
 ) {
+    val motion = LocalDesktopMotion.current
     val engine = state.engine
     val shield = remember { MutableInteractionSource() }
     // 第 13 项：播放键圆角随播放态做动画——播放时全圆角胶囊（42dp），暂停时 28dp。
     val playCorner by animateDpAsState(
         targetValue = if (engine.playing) 60.dp else 26.dp,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f),
+        animationSpec = motion.spring(dampingRatio = 0.75f, stiffness = 400f),
         label = "playKeyCorner",
     )
     Column(
@@ -678,8 +684,11 @@ private fun PlayerControlCluster(
         AnimatedContent(
             targetState = playerView != PlayerView.Cover,
             transitionSpec = {
-                (fadeIn(tween(200)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 400f), initialScale = 0.94f)) togetherWith
-                    (fadeOut(tween(200)) + scaleOut(spring(dampingRatio = 0.75f, stiffness = 400f), targetScale = 0.94f))
+                if (!motion.enabled) {
+                    return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                }
+                (fadeIn(motion.tween(200)) + scaleIn(motion.spring(dampingRatio = 0.75f, stiffness = 400f), initialScale = 0.94f)) togetherWith
+                    (fadeOut(motion.tween(200)) + scaleOut(motion.spring(dampingRatio = 0.75f, stiffness = 400f), targetScale = 0.94f))
             },
             label = "titleRow",
         ) { mini ->
@@ -786,7 +795,7 @@ private fun PlayerControlCluster(
                     else -> 0.65f
                 }
                 val w by androidx.compose.animation.core.animateFloatAsState(
-                    target, spring(dampingRatio = 0.8f, stiffness = 420f), label = "playerKeyWeight$i",
+                    target, motion.spring(dampingRatio = 0.8f, stiffness = 420f), label = "playerKeyWeight$i",
                 )
                 w
             }
@@ -920,37 +929,38 @@ private fun PlayerSegmentCell(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val motion = LocalDesktopMotion.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val active = selected || pressed
     val expandV by animateDpAsState(
         targetValue = if (active) 0.dp else 6.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "segmentFrameExpandV",
     )
     val expandStart by animateDpAsState(
         targetValue = if (active) 0.dp else if (position == 0) 6.dp else 3.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "segmentFrameExpandStart",
     )
     val expandEnd by animateDpAsState(
         targetValue = if (active) 0.dp else if (position == 2) 6.dp else 3.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "segmentFrameExpandEnd",
     )
     val outerCorner by animateDpAsState(
         targetValue = if (active) 28.dp else 34.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "segmentFrameOuterCorner",
     )
     val innerCorner by animateDpAsState(
         targetValue = if (active) 28.dp else 16.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "segmentFrameInnerCorner",
     )
     val borderWidth by animateDpAsState(
         targetValue = if (active) 2.dp else 0.75.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = motion.spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "segmentFrameBorderWidth",
     )
     val frameShape = RoundedCornerShape(
@@ -1037,6 +1047,7 @@ internal fun marqueeWrappedOffset(offsetPx: Float, cyclePx: Float): Float {
 // 不带淡边，保持 basicMarquee。
 @Composable
 private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f), onOpenArtist: ((Long) -> Unit)? = null) {
+    val motion = LocalDesktopMotion.current
     var titleTextWidthPx by remember { mutableIntStateOf(0) }
     var titleBoxWidthPx by remember { mutableIntStateOf(0) }
     val titleOverflow = titleTextWidthPx > 0 && titleBoxWidthPx > 0 && titleTextWidthPx > titleBoxWidthPx
@@ -1048,14 +1059,14 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
     // 匀速滚动；每轮回到首字处停 1s 再滚。不溢出时静态。
     val marqueeGapPx = with(density) { 48.dp.toPx() }
     val marqueeCyclePx = if (titleTextWidthPx > 0) titleTextWidthPx + marqueeGapPx else 0f
-    LaunchedEffect(titleText, titleOverflow, marqueeCyclePx) {
+    LaunchedEffect(titleText, titleOverflow, marqueeCyclePx, motion) {
         titleScroll.snapTo(0f)
-        if (!titleOverflow || marqueeCyclePx <= 0f) return@LaunchedEffect
+        if (!motion.enabled || !titleOverflow || marqueeCyclePx <= 0f) return@LaunchedEffect
         val velocityPxPerSec = with(density) { 60.dp.toPx() }
         while (true) {
             delay(1000)
             val durationMs = (marqueeCyclePx / velocityPxPerSec * 1000).toInt().coerceAtLeast(1)
-            titleScroll.animateTo(marqueeCyclePx, tween(durationMillis = durationMs, easing = LinearEasing))
+            titleScroll.animateTo(marqueeCyclePx, motion.tween(durationMillis = durationMs, easing = LinearEasing))
             titleScroll.snapTo(0f)
         }
     }
@@ -1069,38 +1080,37 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
         }
     }
     Column(modifier) {
-        Box(
-            Modifier.fillMaxWidth()
-                .onSizeChanged { titleBoxWidthPx = it.width }
-                .then(
-                    if (titleOverflow) {
-                        Modifier.fadingEdges(horizontal = true, edge = 24.dp, left = titleFades.first, right = titleFades.second)
-                    } else {
-                        Modifier
-                    },
-                )
-                .clipToBounds(),
-        ) {
-            Row(
-                Modifier
-                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
-                    .offset { IntOffset(-titleScroll.value.roundToInt(), 0) },
-                verticalAlignment = Alignment.CenterVertically,
+        if (!motion.enabled) {
+            TokiText(
+                titleText,
+                modifier = Modifier.fillMaxWidth(),
+                color = textColor,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                fontFamily = fontFamilyForText(titleText),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            Box(
+                Modifier.fillMaxWidth()
+                    .onSizeChanged { titleBoxWidthPx = it.width }
+                    .then(
+                        if (titleOverflow) {
+                            Modifier.fadingEdges(horizontal = true, edge = 24.dp, left = titleFades.first, right = titleFades.second)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clipToBounds(),
             ) {
-                // 0128 第 20 条：标题走 fontFamilyForText（与播放器其它表面同口径）。
-                TokiText(
-                    titleText,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = fontFamilyForText(titleText),
-                    color = textColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    onTextLayout = { titleTextWidthPx = it.size.width },
-                )
-                if (titleOverflow) {
-                    Spacer(Modifier.width(48.dp))
+                Row(
+                    Modifier
+                        .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                        .offset { IntOffset(-titleScroll.value.roundToInt(), 0) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 0128 第 20 条：标题走 fontFamilyForText（与播放器其它表面同口径）。
                     TokiText(
                         titleText,
                         style = MaterialTheme.typography.headlineSmall,
@@ -1110,7 +1120,21 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Clip,
+                        onTextLayout = { titleTextWidthPx = it.size.width },
                     )
+                    if (titleOverflow) {
+                        Spacer(Modifier.width(48.dp))
+                        TokiText(
+                            titleText,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamilyForText(titleText),
+                            color = textColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
                 }
             }
         }
@@ -1129,8 +1153,13 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
             fontFamily = fontFamilyForText(song.artistText),
             color = dimColor,
             maxLines = 1,
-            overflow = TextOverflow.Clip,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 3000, initialDelayMillis = 1000, velocity = 30.dp).then(artistModifier),
+            overflow = if (motion.enabled) TextOverflow.Clip else TextOverflow.Ellipsis,
+            modifier = if (motion.enabled) {
+                Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 3000, initialDelayMillis = 1000, velocity = 30.dp)
+                    .then(artistModifier)
+            } else {
+                artistModifier
+            },
         )
     }
 }
@@ -1330,7 +1359,7 @@ private fun QueueListRow(
                 Box(
                     Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)),
                     contentAlignment = Alignment.Center,
-                ) { EqualizerBars(active = isPlaying) }
+                ) { SongRowEqualizerBars(active = isPlaying) }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -1341,30 +1370,6 @@ private fun QueueListRow(
     }
 }
 
-/** 封面上的均衡器动画（Android EqualizerBars，0.1.12 队列视图）：4 根白条错峰跳动；暂停时静止在低位。 */
-@Composable
-private fun EqualizerBars(active: Boolean) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "equalizer")
-    val bar0 by transition.animateFloat(4f, 16f, androidx.compose.animation.core.infiniteRepeatable(tween(520), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq0")
-    val bar1 by transition.animateFloat(4f, 14f, androidx.compose.animation.core.infiniteRepeatable(tween(640, delayMillis = 130), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq1")
-    val bar2 by transition.animateFloat(4f, 17f, androidx.compose.animation.core.infiniteRepeatable(tween(470, delayMillis = 260), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq2")
-    val bar3 by transition.animateFloat(4f, 13f, androidx.compose.animation.core.infiniteRepeatable(tween(580, delayMillis = 90), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq3")
-    val heights = listOf(bar0, bar1, bar2, bar3)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom,
-        modifier = Modifier.height(18.dp),
-    ) {
-        heights.forEach { h ->
-            Box(
-                Modifier.width(3.dp).height((if (active) h else 4f).dp)
-                    .background(Color.White, RoundedCornerShape(1.5.dp)),
-            )
-        }
-    }
-}
-
-/** Android formatClock：mm:ss（显式 Locale.US，与 formatDuration 同款）。 */
 fun formatClock(ms: Long): String {
     val s = ms / 1000
     return "%02d:%02d".format(java.util.Locale.US, s / 60, s % 60)

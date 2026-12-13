@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
  */
 
 val LocalDarkTheme = staticCompositionLocalOf { false }
+// Custom navigation and modal transitions do not read Material's MotionScheme.
+internal val LocalReduceMotion = staticCompositionLocalOf { false }
 
 data class ThemePreferences(
     val reduceMotion: Boolean = false,
@@ -70,6 +72,7 @@ fun TokiMusicTheme(
     // theme's onBackground here, as TokiStudio 0.1.10-aligned apps do.
     CompositionLocalProvider(
         LocalDarkTheme provides dark,
+        LocalReduceMotion provides reduceMotion,
         LocalContentColor provides colorScheme.onBackground,
     ) {
         MaterialExpressiveTheme(

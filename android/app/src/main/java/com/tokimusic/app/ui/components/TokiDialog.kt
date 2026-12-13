@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 
 /**
  * 全应用统一弹窗（0.1.21）：结构固定——
@@ -57,12 +59,13 @@ fun TokiDialog(
     // 小弹窗（Cirro ModalBottomDialog 量级）：内容 scale 0.92→1 +
     // fade，spring 250/-0.1 过阻尼无回弹。Dialog 窗口退场由系统
     // 即时卸载、无退场动画通道（不为此自研窗口层），进场单侧落地。
+    val reduceMotion = LocalReduceMotion.current
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
     Dialog(onDismissRequest = onDismiss) {
       AnimatedVisibility(
-        visible = visible,
-        enter = scaleIn(TokiMotion.dialog(), initialScale = 0.92f) + fadeIn(TokiMotion.scrimTween()),
+        visible = visible || reduceMotion,
+        enter = if (reduceMotion) EnterTransition.None else scaleIn(TokiMotion.dialog(), initialScale = 0.92f) + fadeIn(TokiMotion.scrimTween()),
         exit = fadeOut(TokiMotion.exitTween()),
       ) {
         Surface(

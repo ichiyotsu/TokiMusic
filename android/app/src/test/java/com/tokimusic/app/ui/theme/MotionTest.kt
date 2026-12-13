@@ -133,6 +133,13 @@ class MotionTest {
     }
 
     @Test
+    fun interruptedPlayerScrubRestoresOriginalDetent() {
+        assertFalse(playerSheetScrubTarget(expanded = false, canceled = true, progress = 0.9f, velocityProgress = 3f))
+        assertTrue(playerSheetScrubTarget(expanded = true, canceled = true, progress = 0.1f, velocityProgress = -3f))
+        assertTrue(playerSheetScrubTarget(expanded = false, canceled = false, progress = 0.9f, velocityProgress = 0f))
+    }
+
+    @Test
     fun cirroSnapPositionOtherwise() {
         // 速度未达 fling 阈值看位置：p>0.5 展开，否则收起（含恰 0.5）。
         assertTrue(cirroSnapTarget(0.51f, 0f))

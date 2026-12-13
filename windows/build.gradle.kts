@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "261203"
+version = "261204"
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -75,8 +75,8 @@ compose.desktop {
             // 0148: bumped 0.1.31 -> 0.1.32 for the same reason (the 0143
             // test build with internal 0.1.31 is already installed).
             // 大改版同步轮：0.1.32 -> 0.1.33（产品版本号不变）。
-            // Test 代号 261203（YYMMNN）映射为 jpackage 的 x.y.z：26.12.3。
-            packageVersion = "26.12.3"
+            // Test 代号 261204（YYMMNN）映射为 jpackage 的 x.y.z：26.12.4。
+            packageVersion = "26.12.4"
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its

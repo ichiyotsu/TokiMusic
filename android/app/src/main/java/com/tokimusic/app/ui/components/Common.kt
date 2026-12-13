@@ -1,6 +1,8 @@
 package com.tokimusic.app.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
@@ -62,6 +64,7 @@ import com.tokimusic.app.ui.pressGeneric
 import com.tokimusic.app.ui.pressScale
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import com.tokimusic.app.ui.theme.isCurrentSongId
 import kotlin.math.roundToInt
@@ -799,6 +802,7 @@ fun TokiSheetContainer(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val solidBg = containerColor
+    val reduceMotion = LocalReduceMotion.current
     if (docked) {
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { visible = true }
@@ -808,7 +812,8 @@ fun TokiSheetContainer(
             if (!closing) {
                 closing = true
                 visible = false
-                scope.launch {
+                if (reduceMotion) onDismiss()
+                else scope.launch {
                     delay(160)
                     onDismiss()
                 }
@@ -823,9 +828,9 @@ fun TokiSheetContainer(
             // 进弹簧、出 tween（Cirro）：scrim alpha 0.4 + tween200 进、
             // 退场 exitTween150；面板大表面 400/0.15 进、150 tween 出。
             AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(TokiMotion.scrimTween()),
-                exit = fadeOut(TokiMotion.exitTween()),
+                visible = !closing && (visible || reduceMotion),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(TokiMotion.scrimTween()),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(TokiMotion.exitTween()),
             ) {
                 Box(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = TokiMotion.SCRIM_ALPHA))
@@ -833,9 +838,11 @@ fun TokiSheetContainer(
                 )
             }
             AnimatedVisibility(
-                visible = visible,
-                enter = slideInVertically(TokiMotion.surfaceEnter()) { it } + fadeIn(TokiMotion.scrimTween()),
-                exit = slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
+                visible = !closing && (visible || reduceMotion),
+                enter = if (reduceMotion) EnterTransition.None else
+                    slideInVertically(TokiMotion.surfaceEnter()) { it } + fadeIn(TokiMotion.scrimTween()),
+                exit = if (reduceMotion) ExitTransition.None else
+                    slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
                 modifier = Modifier.align(Alignment.BottomEnd),
             ) {
                 Box(
@@ -860,12 +867,8 @@ fun TokiSheetContainer(
         }
         return
     }
-    // ModalBottomSheet 本体进出动画由 M3 内部驱动、不可定制（不为此
-    // 重写 sheet 框架）：scrim 对齐 Cirro 0.4，内容层补一档
-    // 400/0.15 弹簧上浮 + 透明度 tween200 的入场，退场随 sheet 本体
-    // 收走（content 不单独退场，避免双重位移）。
-    var contentVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { contentVisible = true }
+    // Let the native Material sheet own compact-window motion. Composing the
+    // full content from the first frame keeps its measured anchor stable.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // 2026-12-13 第 8 项：玻璃首帧挂载——原等 sheet 落位才换
     // 真模糊，模糊晚约 1 秒出现（同 MoreSheet 根源）。
@@ -878,28 +881,22 @@ fun TokiSheetContainer(
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         modifier = modifier,
     ) {
-        AnimatedVisibility(
-            visible = contentVisible,
-            enter = slideInVertically(TokiMotion.surfaceEnter()) { it / 8 } + fadeIn(TokiMotion.scrimTween()),
-            exit = fadeOut(TokiMotion.exitTween()),
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                .then(
+                    when {
+                        blurLive -> com.tokimusic.app.ui.theme.tokiChromeGlassModifier(hazeState!!)
+                        hazeState != null -> Modifier.background(solidBg)
+                        else -> Modifier
+                    },
+                ),
         ) {
-            Box(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                    .then(
-                        when {
-                            blurLive -> com.tokimusic.app.ui.theme.tokiChromeGlassModifier(hazeState!!)
-                            hazeState != null -> Modifier.background(solidBg)
-                            else -> Modifier
-                        },
-                    ),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    content = content,
-                )
-            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                content = content,
+            )
         }
     }
 }
@@ -911,12 +908,19 @@ fun TokiSheetContainer(
  */
 @Composable
 fun EqualizerBars(active: Boolean, color: Color = Color.White) {
-    val transition = rememberInfiniteTransition(label = "equalizer")
-    val bar0 by transition.animateFloat(4f, 16f, infiniteRepeatable(androidx.compose.animation.core.tween(520), RepeatMode.Reverse), label = "eq0")
-    val bar1 by transition.animateFloat(4f, 14f, infiniteRepeatable(androidx.compose.animation.core.tween(640, delayMillis = 130), RepeatMode.Reverse), label = "eq1")
-    val bar2 by transition.animateFloat(4f, 17f, infiniteRepeatable(androidx.compose.animation.core.tween(470, delayMillis = 260), RepeatMode.Reverse), label = "eq2")
-    val bar3 by transition.animateFloat(4f, 13f, infiniteRepeatable(androidx.compose.animation.core.tween(580, delayMillis = 90), RepeatMode.Reverse), label = "eq3")
-    val heights = listOf(bar0, bar1, bar2, bar3)
+    val reduceMotion = LocalReduceMotion.current
+    val heights = when {
+        !active -> listOf(4f, 4f, 4f, 4f)
+        reduceMotion -> listOf(9f, 14f, 11f, 7f)
+        else -> {
+            val transition = rememberInfiniteTransition(label = "equalizer")
+            val bar0 by transition.animateFloat(4f, 16f, infiniteRepeatable(androidx.compose.animation.core.tween(520), RepeatMode.Reverse), label = "eq0")
+            val bar1 by transition.animateFloat(4f, 14f, infiniteRepeatable(androidx.compose.animation.core.tween(640, delayMillis = 130), RepeatMode.Reverse), label = "eq1")
+            val bar2 by transition.animateFloat(4f, 17f, infiniteRepeatable(androidx.compose.animation.core.tween(470, delayMillis = 260), RepeatMode.Reverse), label = "eq2")
+            val bar3 by transition.animateFloat(4f, 13f, infiniteRepeatable(androidx.compose.animation.core.tween(580, delayMillis = 90), RepeatMode.Reverse), label = "eq3")
+            listOf(bar0, bar1, bar2, bar3)
+        }
+    }
     Row(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Bottom,
@@ -924,7 +928,7 @@ fun EqualizerBars(active: Boolean, color: Color = Color.White) {
     ) {
         heights.forEach { h ->
             Box(
-                Modifier.width(3.dp).height((if (active) h else 4f).dp)
+                Modifier.width(3.dp).height(h.dp)
                     .background(color, RoundedCornerShape(1.5.dp)),
             )
         }

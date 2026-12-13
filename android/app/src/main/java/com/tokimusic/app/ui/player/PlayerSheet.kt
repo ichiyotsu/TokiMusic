@@ -52,7 +52,8 @@ import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.DetailCoverTheme
 import com.tokimusic.app.ui.theme.TokiMotion
-import com.tokimusic.app.ui.theme.cirroSnapTarget
+import com.tokimusic.app.ui.theme.LocalReduceMotion
+import com.tokimusic.app.ui.theme.playerSheetScrubTarget
 import com.tokimusic.app.ui.theme.coverTrajectoryRect
 import com.tokimusic.app.ui.theme.easeOutCubic
 import com.tokimusic.app.ui.theme.miniContentAlpha
@@ -144,6 +145,7 @@ fun PlayerSheet(
     onProTrigger: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val reduceMotion by rememberUpdatedState(LocalReduceMotion.current)
     val density = LocalDensity.current
     val pullOffset = remember { Animatable(0f) }
     val pendingVelocity = remember { PendingVelocity() }
@@ -157,7 +159,7 @@ fun PlayerSheet(
     val pressInteraction = remember { MutableInteractionSource() }
     val pressed by pressInteraction.collectIsPressedAsState()
     val pressScaleAnim by animateFloatAsState(
-        targetValue = if (pressed) 1.03f else 1f,
+        targetValue = if (pressed && !reduceMotion) 1.03f else 1f,
         animationSpec = if (pressed) TokiMotion.press() else TokiMotion.pressReboundRelease(),
         label = "sheetPressScale",
     )
@@ -167,7 +169,7 @@ fun PlayerSheet(
         label = "sheetPressHighlight",
     )
     val pauseScaleAnim by animateFloatAsState(
-        targetValue = if (playerState.isPlaying) 1f else 0.95f,
+        targetValue = if (playerState.isPlaying || reduceMotion) 1f else 0.95f,
         animationSpec = TokiMotion.coverPause(),
         label = "sheetCoverPauseScale",
     )
@@ -175,8 +177,14 @@ fun PlayerSheet(
 
     // 程序化开/关：expanded 是目标态，progress 以 Cirro 双 spring
     // 追赶；手势 release 已备好初速度时注入（中断保留速度）。
-    LaunchedEffect(expanded) {
+    LaunchedEffect(expanded, reduceMotion) {
         val target = if (expanded) 1f else 0f
+        if (reduceMotion) {
+            pendingVelocity.value = null
+            pullOffset.snapTo(0f)
+            progress.snapTo(target)
+            return@LaunchedEffect
+        }
         if (progress.value == target && !progress.isRunning) return@LaunchedEffect
         val spec = if (expanded) TokiMotion.playerOpen<Float>() else TokiMotion.playerClose<Float>()
         val velocity = pendingVelocity.value
@@ -195,9 +203,10 @@ fun PlayerSheet(
     val enterAnim = remember(hasSong) {
         Animatable(if (expanded || !hasSong) 1f else 0f)
     }
-    LaunchedEffect(hasSong) {
+    LaunchedEffect(hasSong, reduceMotion) {
         if (hasSong && enterAnim.value < 1f) {
-            enterAnim.animateTo(1f, TokiMotion.standard())
+            if (reduceMotion) enterAnim.snapTo(1f)
+            else enterAnim.animateTo(1f, TokiMotion.standard())
         }
     }
     if (song == null) {
@@ -327,13 +336,14 @@ fun PlayerSheet(
                     }
                     val velocityY = tracker.calculateVelocity().y
                     when {
-                        mode == 1 && !canceled -> {
-                            // scrub 松手吸附（Cirro 阈值）+ 注入手指速度。
-                            val velocityProgress = (-velocityY / travelPx).coerceIn(-4f, 4f)
-                            val targetExpanded = cirroSnapTarget(progress.value, velocityProgress)
+                        mode == 1 -> {
+                            // Restore the original detent if the gesture was interrupted.
+                            val velocityProgress = if (canceled) 0f else (-velocityY / travelPx).coerceIn(-4f, 4f)
+                            val targetExpanded = playerSheetScrubTarget(expanded, canceled, progress.value, velocityProgress)
                             if (targetExpanded == expanded) {
                                 scope.launch {
-                                    progress.animateTo(
+                                    if (reduceMotion) progress.snapTo(if (targetExpanded) 1f else 0f)
+                                    else progress.animateTo(
                                         if (targetExpanded) 1f else 0f,
                                         if (targetExpanded) TokiMotion.playerOpen() else TokiMotion.playerClose(),
                                         initialVelocity = velocityProgress,
@@ -354,7 +364,8 @@ fun PlayerSheet(
                                     (-velocityY / travelPx).coerceIn(-4f, 0f)
                                 currentOnExpandedChange(false)
                                 scope.launch {
-                                    pullOffset.animateTo(
+                                    if (reduceMotion) pullOffset.snapTo(0f)
+                                    else pullOffset.animateTo(
                                         0f,
                                         TokiMotion.cirroSpring(363, 0.1f),
                                         initialVelocity = velocityY,
@@ -362,7 +373,8 @@ fun PlayerSheet(
                                 }
                             } else {
                                 scope.launch {
-                                    pullOffset.animateTo(
+                                    if (reduceMotion) pullOffset.snapTo(0f)
+                                    else pullOffset.animateTo(
                                         0f,
                                         TokiMotion.cirroSpring(363, 0f),
                                         initialVelocity = velocityY,

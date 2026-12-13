@@ -1,4 +1,11 @@
 package com.tokimusic.desktop
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import com.tokimusic.desktop.platform.WindowsAnimationPreference
+import com.tokimusic.desktop.ui.theme.DesktopMotion
+import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -185,8 +192,21 @@ private fun runApp() {
             WindowBackdrop.apply(window, dark = state.darkTheme)
         }
         LaunchedEffect(Unit) { state.loadInitial() }
-        TokiMusicTheme(darkTheme = state.darkTheme) {
-            AppShell(state, windowState, closeApp)
+        var systemAnimationsEnabled by remember { mutableStateOf(WindowsAnimationPreference.animationsEnabled()) }
+        DisposableEffect(window) {
+            val listener = object : WindowAdapter() {
+                override fun windowGainedFocus(event: WindowEvent) {
+                    systemAnimationsEnabled = WindowsAnimationPreference.animationsEnabled()
+                }
+            }
+            window.addWindowFocusListener(listener)
+            onDispose { window.removeWindowFocusListener(listener) }
+        }
+        val motion = DesktopMotion.fromPreferences(state.reduceMotion, systemAnimationsEnabled)
+        CompositionLocalProvider(LocalDesktopMotion provides motion) {
+            TokiMusicTheme(darkTheme = state.darkTheme) {
+                AppShell(state, windowState, closeApp)
+            }
         }
     }
     }
@@ -198,6 +218,7 @@ private fun FrameWindowScope.AppShell(
     windowState: WindowState,
     onCloseRequest: () -> Unit,
 ) {
+    val motion = LocalDesktopMotion.current
     @Suppress("UNUSED_EXPRESSION") state.playerTick
     val engine = state.engine
     val currentSong = engine.current
@@ -238,7 +259,7 @@ private fun FrameWindowScope.AppShell(
         var detailScrolled by remember { mutableStateOf(false) }
         val detailShadowAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (detailScrolled) 1f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(240),
+            animationSpec = motion.tween(DesktopMotion.SurfaceMillis),
             label = "detailShadowAlpha",
         )
         LaunchedEffect(page) {
