@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,12 +36,15 @@ import com.tokimusic.desktop.data.api.QqClient
 import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.Avatar
 import com.tokimusic.desktop.ui.components.SectionTitle
+import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
+import com.tokimusic.desktop.ui.components.DetailTitle
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
-import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
+import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
+import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -57,7 +62,10 @@ fun QqArtistScreen(
     mid: String,
     topPadding: Dp,
     bottomPadding: Dp,
+    pad: Boolean = false,
     onTitle: (String) -> Unit,
+    onHeaderVisible: (Boolean) -> Unit = {},
+    onScrolledChange: (Boolean) -> Unit = {},
 ) {
     var detail by remember(mid) { mutableStateOf<QqClient.QqSingerDetail?>(null) }
     var loaded by remember(mid) { mutableStateOf(false) }
@@ -69,7 +77,7 @@ fun QqArtistScreen(
     }
     LaunchedEffect(detail?.name) { detail?.name?.let { onTitle(it) } }
     val coverColors = rememberCoverColors(detail?.picUrl ?: "")
-    val detailTheme = detailCoverThemeOrNull(coverColors, detail?.picUrl ?: "", lightMode = !LocalDarkTheme.current)
+    val detailTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
     LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     if (!loaded) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -88,89 +96,91 @@ fun QqArtistScreen(
         }
         return
     }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Avatar(d.picUrl, 72)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // 批次 D Pad 4：与网易云歌手同走统一 DetailScaffold（Pad 4:6、
+    // 紧凑单列折叠封面），恒主题色。
+    DetailScaffold(
+        coverUrl = d.picUrl,
+        coverName = d.name,
+        coverColors = coverColors,
+        gradientBottom = tokiPageColor(),
+        pad = pad,
+        padListTopPadding = topPadding,
+        onScrolledChange = onScrolledChange,
+        bottomFadeTo = tokiPageColor(),
+        bottomFadeHeight = 32.dp,
+        bottomPadding = bottomPadding,
+        onHeaderVisible = onHeaderVisible,
+        loadError = false,
+        errorContent = {},
+        titleBlock = {
+            DetailTitle(d.name, detailTheme.title)
+            Spacer(Modifier.height(8.dp))
+            TokiText(
+                "粉丝 ${d.fans} · 歌曲 ${d.totalSongs}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = detailTheme.titleDim,
+            )
+        },
+        listContent = {
+            if (d.songs.isNotEmpty()) {
+                item { SectionTitle("热门歌曲") }
+                itemsIndexed(d.songs) { i, song ->
+                    DetailSongRow(
+                        song, i, d.songs.size,
+                        rowBackground = MaterialTheme.colorScheme.surfaceContainer,
+                        theme = detailTheme,
+                        isCurrent = song.id == state.engine.current?.id,
+                        isPlaying = state.engine.playing,
+                        onOpenArtist = {},
+                        onLongPress = { state.openSongActions(it) },
+                    ) { state.playSongs(d.songs, i) }
+                }
+            }
+            if (d.albums.isNotEmpty()) {
+                item { SectionTitle("专辑") }
+                items(d.albums) { album ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(56.dp)) {
+                            AsyncCover(
+                                album.coverUrl,
+                                Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            TokiText(
+                                album.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = fontFamilyForText(album.name),
+                                color = detailTheme.onContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            TokiText(
+                                "${album.trackCount} 首",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = detailTheme.onContainer.copy(alpha = 0.66f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            if (d.songs.isEmpty() && d.albums.isEmpty()) {
+                item {
                     TokiText(
-                        d.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontFamily = fontFamilyForText(d.name),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TokiText(
-                        "粉丝 ${d.fans} · 歌曲 ${d.totalSongs}",
+                        "暂无歌曲与专辑数据",
+                        Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = detailTheme.titleDim,
                     )
                 }
             }
-        }
-        if (d.songs.isNotEmpty()) {
-            item { SectionTitle("热门歌曲") }
-            itemsIndexed(d.songs) { i, song ->
-                DetailSongRow(
-                    song, i, d.songs.size,
-                    rowBackground = MaterialTheme.colorScheme.surfaceContainer,
-                    theme = detailTheme,
-                    onOpenArtist = {},
-                    onLongPress = { state.openSongActions(it) },
-                ) { state.playSongs(d.songs, i) }
-            }
-        }
-        if (d.albums.isNotEmpty()) {
-            item { SectionTitle("专辑") }
-            items(d.albums) { album ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.size(56.dp)) {
-                        AsyncCover(
-                            album.coverUrl,
-                            Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        TokiText(
-                            album.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = fontFamilyForText(album.name),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        TokiText(
-                            "${album.trackCount} 首",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-        if (d.songs.isEmpty() && d.albums.isEmpty()) {
-            item {
-                TokiText(
-                    "暂无歌曲与专辑数据",
-                    Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+        },
+    )
 }

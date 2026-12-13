@@ -16,12 +16,13 @@ import com.tokimusic.desktop.ui.theme.CoverColors
 import com.tokimusic.desktop.ui.theme.CoverColorsFallback
 import com.tokimusic.desktop.ui.theme.TokiGlassParams
 import com.tokimusic.desktop.ui.theme.detailCoverTheme
-import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
+import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
+import com.tokimusic.desktop.ui.theme.sheetButtonTheme
+import com.tokimusic.desktop.ui.theme.sheetGlassColor
 import com.tokimusic.desktop.ui.theme.glassVeilColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 2026-12-11 大改版同步的纯函数单测。 */
@@ -59,11 +60,37 @@ class RedesignSyncTest {
         assertEquals(0.78f, dark.titleDim.alpha, 0.01f)
     }
 
-    @Test fun detailThemeOrNullGuards() {
+    @Test fun detailThemeAlwaysGenerated() {
+        // 批次 B 第 5 项：主题色恒生成——无封面 fallback / 灰色封面
+        // 也生成（旧 detailCoverThemeOrNull 已删）。
         val colors = CoverColors(Color.Red, Color(0xFF660000))
-        assertNull(detailCoverThemeOrNull(colors, "", lightMode = false))
-        assertNull(detailCoverThemeOrNull(CoverColorsFallback, "http://x/y.jpg", lightMode = false))
-        assertNotNull(detailCoverThemeOrNull(colors, "http://x/y.jpg", lightMode = false))
+        assertNotNull(detailCoverThemeFor(colors, lightMode = false))
+        assertNotNull(detailCoverThemeFor(CoverColorsFallback, lightMode = true))
+        val gray = CoverColors(Color(0xFF808080), Color(0xFF606060))
+        assertNotNull(detailCoverThemeFor(gray, lightMode = false))
+        // 深浅分系：同封面浅色 container 亮于深色 container。
+        val light = detailCoverThemeFor(colors, lightMode = true)
+        val dark = detailCoverThemeFor(colors, lightMode = false)
+        assertTrue(
+            light.container.red + light.container.green + light.container.blue >
+                dark.container.red + dark.container.green + dark.container.blue,
+        )
+    }
+
+    @Test fun sheetButtonThemeNeutralAndDark() {
+        // 无封面：中性深灰底 + 白字；有封面：恒深色系（浅色模式
+        // 下 sheet 仍黑底，按钮走深色色板）。
+        val neutral = sheetButtonTheme(null)
+        assertEquals(Color(0xFF2C2C2E), neutral.container)
+        assertEquals(Color.White, neutral.onContainer)
+        val themed = sheetButtonTheme(CoverColors(Color.Red, Color(0xFF660000)))
+        val dark = detailCoverThemeFor(CoverColors(Color.Red, Color(0xFF660000)), lightMode = false)
+        assertEquals(dark.container, themed.container)
+        // 黑底低模糊合成：veil 0.80 后接近黑。
+        val sheet = sheetGlassColor(Color.White)
+        assertTrue(sheet.red < 0.1f && sheet.green < 0.1f && sheet.blue < 0.1f)
+        assertEquals(0.80f, TokiGlassParams.sheetBlackVeilAlpha)
+        assertEquals(0.55f, TokiGlassParams.sheetButtonVeilAlpha)
     }
 
     @Test fun buildMixesDedupeMinLimit() {

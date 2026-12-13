@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
+import com.tokimusic.desktop.ui.theme.tokiFaintShadow
 import com.tokimusic.desktop.ui.theme.TokiSpace
 import kotlin.math.roundToInt
 
@@ -76,6 +77,8 @@ fun ShellHeader(
     titleFontWeight: FontWeight? = null,
     themedVeilColor: Color? = null,
     themedContentColor: Color? = null,
+    // 批次 A 第 4 项：详情页滚动离顶后悬浮件淡阴影强度 0→1。
+    shadowAlpha: Float = 0f,
     trailing: (@Composable () -> Unit)? = null,
     windowControls: (@Composable () -> Unit)? = null,
 ) {
@@ -106,6 +109,7 @@ fun ShellHeader(
                 titleFontWeight = titleFontWeight,
                 themedVeilColor = themedVeilColor,
                 themedContentColor = themedContentColor,
+                shadowAlpha = shadowAlpha,
                 modifier = Modifier
                     .offset { IntOffset((backProgress * 68f * density.density).roundToInt(), 0) },
             )
@@ -122,6 +126,7 @@ fun ShellHeader(
                         onBack,
                         themedVeilColor = themedVeilColor,
                         themedContentColor = themedContentColor,
+                        shadowAlpha = shadowAlpha,
                     )
                 }
             }
@@ -153,12 +158,14 @@ fun TitleChip(
     titleFontWeight: FontWeight? = null,
     themedVeilColor: Color? = null,
     themedContentColor: Color? = null,
+    shadowAlpha: Float = 0f,
 ) {
     val content = themedContentColor ?: MaterialTheme.colorScheme.onSurface
     val titleShape = RoundedCornerShape(percent = 50)
     Box(
         modifier
             .heightIn(min = 56.dp)
+            .tokiFaintShadow(shadowAlpha, titleShape)
             .clip(titleShape)
             .graphicsLayer { alpha = titleAlpha; translationY = titleOffsetY }
             .let { if (titleSolidColor != null) it.background(titleSolidColor, titleShape) else it },
@@ -217,6 +224,7 @@ fun TokiScrollBackChip(
     strong: Boolean = false,
     themedVeilColor: Color? = null,
     themedContentColor: Color? = null,
+    shadowAlpha: Float = 0f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val content = themedContentColor ?: MaterialTheme.colorScheme.onSurface
@@ -224,6 +232,7 @@ fun TokiScrollBackChip(
         Box(
             Modifier
                 .size(56.dp)
+                .tokiFaintShadow(shadowAlpha, CircleShape)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = null) { onClick() }
                 .pressScale(interaction),
@@ -253,6 +262,7 @@ fun TokiGlassIconButton(
     themedVeilColor: Color? = null,
     themedContentColor: Color? = null,
     tintOverride: Color? = null,
+    shadowAlpha: Float = 0f,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -260,6 +270,7 @@ fun TokiGlassIconButton(
         Box(
             Modifier
                 .size(56.dp)
+                .tokiFaintShadow(shadowAlpha, CircleShape)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = null) { onClick() }
                 .pressScale(interaction),

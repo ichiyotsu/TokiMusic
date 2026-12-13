@@ -328,7 +328,7 @@ fun HomeScreen(
                 // （列宽约 164dp、200/260 版式、非紧凑内边距/字号，
                 // 与改版前逐值一致），私人雷达/Daily 30/For You 同
                 // 尺寸协调排布；长按拖动重排保留。Pad 仍四块一行、
-                // 卡宽封顶 200dp 并居中。
+                // 卡宽封顶 200dp、整行居左（批次 D Pad 3）。
                 val recommendContentWidthDp = LocalConfiguration.current.screenWidthDp - 48
                 ReorderableBlockGrid(
                     keys = visibleBlocks,
@@ -651,9 +651,13 @@ private fun RecommendCard(
                         },
                     ),
                 )
+                // 批次 D Pad 3：卡内标题/副文恒居左（原状即
+                // BottomStart + 默认 Start，手机/Pad 同；此处显式
+                // 写死防后续改动漂移）。
                 Column(
                     Modifier.padding(if (compact) 10.dp else 24.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                    horizontalAlignment = Alignment.Start,
                 ) {
                     TokiText(
                         title,
@@ -679,9 +683,13 @@ private fun RecommendCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     )
                 }
+                // 批次 D Pad 3：卡内标题/副文恒居左（原状即
+                // BottomStart + 默认 Start，手机/Pad 同；此处显式
+                // 写死防后续改动漂移）。
                 Column(
                     Modifier.padding(if (compact) 10.dp else 24.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                    horizontalAlignment = Alignment.Start,
                 ) {
                     TokiText(
                         title,
@@ -888,66 +896,6 @@ internal fun <T> rotateRecommendList(list: List<T>, rotation: Int, step: Int): L
     return list.drop(offset) + list.take(offset)
 }
 
-/**
- * 歌单详情三栏主栏（本轮 0132 第 3 条）：从主页进入歌单详情时，
- * 2 号栏 = 主页推荐歌单的单列纵向列表（一行一个、可滚动），点
- * 任意行直接切换详情内容（来源保持 Home）。当前歌单行用主色标题
- * 标示。
- */
-@Composable
-fun HomeMasterPane(
-    vm: AppViewModel,
-    currentPlaylistId: Long,
-    onOpenPlaylist: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val home by vm.home.collectAsState()
-    val playlists = interleavePlaylists(home.playlists, home.qqPlaylists)
-    LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp),
-    ) {
-        items(playlists, key = { it.id }) { playlist ->
-            val rowInteraction = remember { MutableInteractionSource() }
-            Row(
-                Modifier.fillMaxWidth()
-                    .clickable(interactionSource = rowInteraction, indication = null) { onOpenPlaylist(playlist.id) }
-                    .pressDim(rowInteraction)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AsyncImage(
-                    model = playlist.coverUrl,
-                    contentDescription = playlist.name,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop,
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    TokiText(
-                        playlist.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = fontFamilyForText(playlist.name),
-                        color = if (playlist.id == currentPlaylistId) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TokiText(
-                        stringResource(R.string.common_song_count, playlist.trackCount),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** 0.1.18 第 14 项：两源推荐歌单 round-robin 交错——网易云、QQ 各取一张轮流排，某源取完后剩下的另一源接在后面；来源仍由卡片上的 SourceBadge 区分。纯函数，JVM 单测覆盖。 */
 internal fun interleavePlaylists(first: List<Playlist>, second: List<Playlist>): List<Playlist> {
     if (first.isEmpty()) return second
@@ -1026,13 +974,11 @@ private fun ReorderableBlockGrid(
         for (rowKeys in order.chunked(columns)) {
             Row(
                 Modifier.fillMaxWidth(),
-                // 定宽（Pad）时整行居中，卡宽封顶后两侧留白对称；
-                // 权重格（手机）靠 spacer 占位保持单卡等宽。
-                horizontalArrangement = if (fixedCellWidth != null) {
-                    Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
-                } else {
-                    Arrangement.spacedBy(spacing)
-                },
+                // 批次 D Pad 3：定宽（Pad）时整行居左——每日推荐/
+                // 私人雷达等推荐块从左页边距起排（旧口径整行居中，
+                // 卡宽封顶后块组悬在中间）；权重格（手机）靠 spacer
+                // 占位保持单卡等宽，手机原状本就是满宽居左。
+                horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 for (key in rowKeys) {
                     val isDragging = draggingKey == key

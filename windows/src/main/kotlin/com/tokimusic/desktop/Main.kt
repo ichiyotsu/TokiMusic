@@ -234,8 +234,16 @@ private fun FrameWindowScope.AppShell(
         // Detail pages: the title chip fades in only once the in-page title
         // scrolls off (wired by the detail screens; reset on entry).
         var detailHeaderVisible by remember { mutableStateOf(false) }
+        // 批次 A 第 4 项：详情列表离顶 → 顶栏悬浮件淡阴影淡入。
+        var detailScrolled by remember { mutableStateOf(false) }
+        val detailShadowAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (detailScrolled) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(240),
+            label = "detailShadowAlpha",
+        )
         LaunchedEffect(page) {
             detailHeaderVisible = false
+            detailScrolled = false
             if (page !is Page.PlaylistDetail && page !is Page.ArtistDetail && page !is Page.AlbumDetail) {
                 state.detailHeaderTheme = null
             }
@@ -308,6 +316,7 @@ private fun FrameWindowScope.AppShell(
                     pad = pad,
                     onTitle = { detailTitle = it },
                     onHeaderVisible = { detailHeaderVisible = it },
+                    onScrolledChange = { detailScrolled = it },
                     onFavoriteAction = { playlistFavAction = it },
                 )
                 is Page.ArtistDetail -> ArtistScreen(
@@ -317,13 +326,17 @@ private fun FrameWindowScope.AppShell(
                     pad = pad,
                     onTitle = { detailTitle = it },
                     onHeaderVisible = { detailHeaderVisible = it },
+                    onScrolledChange = { detailScrolled = it },
                     onFollowAction = { artistFollowAction = it },
                 )
                 is Page.AlbumDetail -> AlbumDetailScreen(
                     state, page,
+                    topPadding = topPadding,
                     bottomPadding = bottomPadding,
+                    pad = pad,
                     onTitle = { detailTitle = it },
                     onHeaderVisible = { detailHeaderVisible = it },
+                    onScrolledChange = { detailScrolled = it },
                 )
                 Page.Search -> com.tokimusic.desktop.ui.screens.SearchScreen(
                     state,
@@ -339,7 +352,10 @@ private fun FrameWindowScope.AppShell(
                     state, page.mid,
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
+                    pad = pad,
                     onTitle = { detailTitle = it },
+                    onHeaderVisible = { detailHeaderVisible = it },
+                    onScrolledChange = { detailScrolled = it },
                 )
             }
 
@@ -399,6 +415,7 @@ private fun FrameWindowScope.AppShell(
                                 label = if (favAction.first) "取消收藏" else "收藏",
                                 themedVeilColor = state.detailHeaderTheme?.containerStrong,
                                 themedContentColor = state.detailHeaderTheme?.onContainer,
+                                shadowAlpha = detailShadowAlpha,
                                 onClick = favAction.second,
                             )
                         }
@@ -454,6 +471,7 @@ private fun FrameWindowScope.AppShell(
                                 label = if (followAction.first) "取消关注" else "关注",
                                 themedVeilColor = state.detailHeaderTheme?.containerStrong,
                                 themedContentColor = state.detailHeaderTheme?.onContainer,
+                                shadowAlpha = detailShadowAlpha,
                                 onClick = followAction.second,
                             )
                         }
@@ -497,6 +515,7 @@ private fun FrameWindowScope.AppShell(
                     titleBadge = if (page == Page.LevelDetail) "beta" else null,
                     themedVeilColor = state.detailHeaderTheme?.containerStrong,
                     themedContentColor = state.detailHeaderTheme?.title,
+                    shadowAlpha = detailShadowAlpha,
                     trailing = headerAction,
                     windowControls = {
                         WindowControlsBare(
@@ -515,6 +534,9 @@ private fun FrameWindowScope.AppShell(
                     pad = pad,
                     navVisible = !headerSecondLevel || page == Page.Search,
                     coverColors = playerCoverColors,
+                    miniShadowAlpha = if (page is Page.PlaylistDetail || page is Page.ArtistDetail ||
+                        page is Page.AlbumDetail || page is Page.QqArtistDetail
+                    ) 1f else 0f,
                     onHeight = { measuredChrome = it },
                     onProTrigger = { showMiniPro = true },
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -606,6 +628,7 @@ private fun FrameWindowScope.AppShell(
                     neteaseEnabled = state.neteaseEnabled,
                     qqEnabled = state.qqEnabled,
                     lightMode = !state.darkTheme,
+                    pad = pad,
                     onSourceChange = { netease, qq ->
                         state.neteaseEnabled = netease
                         state.qqEnabled = qq
@@ -680,12 +703,12 @@ private fun FrameWindowScope.DraggableWindowControls(
 }
 
 /**
- * Android BottomChrome (TokiMusicApp.kt): Pad form = one row, MiniPlayer
- * left (4 shares), nav capsule right (6 shares, right-aligned), bottom
- * padding 16; second-level pages hide the capsule and the MiniPlayer takes
- * the whole row. Compact form = the Android phone form: MiniPlayer above
- * the centred capsule, 8dp apart, bottom padding 8 (16 when the capsule
- * is hidden and the MiniPlayer sits at the very bottom).
+ * Android BottomChrome (TokiMusicApp.kt): Pad form (批次 D Pad 2) =
+ * one row, nav capsule + search bottom-left (6-share slot, left-aligned),
+ * MiniPlayer bottom-right (4 shares), bottom padding 16; second-level
+ * pages hide the capsule and the MiniPlayer takes the whole row.
+ * Compact form = the Android phone form: MiniPlayer above the centred
+ * capsule, 8dp apart, bottom padding 8 (16 when the capsule is hidden).
  */
 @Composable
 private fun BottomChrome(
@@ -693,6 +716,7 @@ private fun BottomChrome(
     pad: Boolean,
     navVisible: Boolean,
     coverColors: com.tokimusic.desktop.ui.theme.CoverColors,
+    miniShadowAlpha: Float = 0f,
     onHeight: (Dp) -> Unit,
     onProTrigger: () -> Unit,
     modifier: Modifier = Modifier,
@@ -722,6 +746,7 @@ private fun BottomChrome(
                 onPrevious = { state.previousTrack() },
                 onProTrigger = onProTrigger,
                 theme = state.detailHeaderTheme,
+                shadowAlpha = miniShadowAlpha,
             )
         }
     }
@@ -732,13 +757,14 @@ private fun BottomChrome(
                 .onSizeChanged { onHeight(with(density) { it.height.toDp() }) }
                 .padding(bottom = 16.dp),
         ) {
+            // 批次 D Pad 2：底行左右互换——导航胶囊 + 搜索钮左下
+            // （左对齐），播放器右下（右槽内靠右）。二级页隐藏胶囊
+            // 时播放器占满整行。Pad 档窗宽 ≥1000dp，两槽 6:4 不挤；
+            // 窄窗走下方紧凑形态（播放器上、胶囊下居中）协调。
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (showMiniPlayer) {
-                    Box(Modifier.weight(if (navVisible) 4f else 1f)) { miniPlayer() }
-                }
                 if (navVisible) {
                     Box(Modifier.weight(if (showMiniPlayer) 6f else 1f)) {
-                        Box(Modifier.align(Alignment.CenterEnd)) {
+                        Box(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) {
                             NavCapsuleRow(
                                 current = currentDest,
                                 onSelect = { dest ->
@@ -753,6 +779,9 @@ private fun BottomChrome(
                             )
                         }
                     }
+                }
+                if (showMiniPlayer) {
+                    Box(Modifier.weight(if (navVisible) 4f else 1f)) { miniPlayer() }
                 }
             }
         }

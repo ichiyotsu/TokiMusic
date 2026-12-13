@@ -460,7 +460,8 @@ internal fun LazyListScope.librarySideItems(
             onMinutesClick = onOpenListeningStats,
             onLevelClick = onOpenLevelDetail,
             levelBadge = "beta",
-            leadingIconRes = R.drawable.ic_local_music,
+            // 批次 A 第 11 项：音乐等级块去掉 icon，只留 Lv 数值
+            // 与标签排版（与右侧听歌时长块同构对齐）。
         )
     }
     // 0.1.21：分区卡照常显示（不再按本地模式整组隐藏）；本地模式
@@ -620,51 +621,6 @@ private fun LibraryRankingRow(
         val playable = top.map { it.song }.filter { vm.songBlockedLabel(it) == null }
         val idx = playable.indexOf(r.song)
         if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_ranking, "听歌排行"))
-    }
-}
-
-/**
- * 歌单详情三栏主栏（本轮 0132 第 3 条修订口径）：从资料库进入歌单
- * 详情时，2 号栏只放音乐等级块 + 六个分区入口（与第 10 条资料库
- * Pad 左栏同一份 librarySideItems），不放歌单与听歌排行。点入口
- * 回调 onOpenSection（外层据此退出详情、打开对应分区）。
- */
-@Composable
-fun LibraryMasterPane(
-    vm: AppViewModel,
-    onOpenSection: (LibrarySection) -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenLevelDetail: () -> Unit,
-    onOpenListeningStats: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val profile by vm.profile.collectAsState()
-    val mine by vm.mine.collectAsState()
-    val qqLibrary by vm.qqLibrary.collectAsState()
-    val qqLoggedIn by vm.qqLoggedIn.collectAsState()
-    val localStats by vm.localStats.collectAsState()
-    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
-    val qqEnabled by vm.qqEnabled.collectAsState()
-    val effectiveStats = resolveLibraryStatsSource(neteaseEnabled, qqEnabled, LibraryStatsSource.BOTH)
-    LaunchedEffect(effectiveStats) { if (effectiveStats != LibraryStatsSource.NETEASE) vm.refreshLocalStats() }
-    LaunchedEffect(qqLoggedIn) { if (qqLoggedIn) vm.loadQqLibrary() }
-    val loggedIn = profile != null
-    val anyLoggedIn = loggedIn || qqLoggedIn
-    val localMode = !neteaseEnabled && !qqEnabled
-    val likedCount = (if (loggedIn) mine.likeCount else 0) + (qqLibrary?.favSongs?.size ?: 0)
-    val playlistCount = (if (loggedIn) mine.playlistCount else 0) + (qqLibrary?.playlists?.size ?: 0)
-    val statsVisible = when (effectiveStats) {
-        LibraryStatsSource.NETEASE -> loggedIn
-        LibraryStatsSource.QQ -> qqLoggedIn
-        LibraryStatsSource.BOTH -> loggedIn || qqLoggedIn
-        LibraryStatsSource.LOCAL -> true
-    }
-    LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
     }
 }
 
@@ -1265,11 +1221,11 @@ private fun StatsPair(
     // 是精确统计，不传。
     minutesBadge: String? = null,
     // 本轮（0126）第 3 项：资料库等级块不再放进度条（0125 时只留了
-    // 进度条），进度与积分只在等级详情页出现；块里只剩线条图标、
-    // Lv.x 与「音乐等级」标签，标签后加与详情页标题栏同款 beta
-    // 小徽章（levelBadge 非空时显示，仅 TokiMusic 等级行传）。
+    // 进度条），进度与积分只在等级详情页出现；块里只剩 Lv.x 与
+    // 「音乐等级」标签（批次 A 第 11 项起 icon 也去掉），标签后加
+    // 与详情页标题栏同款 beta 小徽章（levelBadge 非空时显示，
+    // 仅 TokiMusic 等级行传）。
     levelBadge: String? = null,
-    leadingIconRes: Int? = null,
     modifier: Modifier = Modifier.fillMaxWidth().padding(24.dp),
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1278,9 +1234,6 @@ private fun StatsPair(
                 stringResource(R.string.library_music_level), level, Modifier.fillMaxWidth(),
                 onClick = onLevelClick,
                 labelBadge = levelBadge,
-                leadingIcon = if (leadingIconRes != null) {
-                    { Icon(painterResource(leadingIconRes), contentDescription = null, modifier = Modifier.size(28.dp)) }
-                } else null,
             )
         }
         // 第 7 项：资料库顶部“歌单”卡换成音乐等级（/api/user/level
@@ -1294,7 +1247,8 @@ private fun StatsPair(
 /**
  * Round 3 item 10: no card frame — a bare big number (headlineLarge Bold)
  * with the subtitle below. The listening-time stat is tappable (item 13).
- * 0.1.13 第 23 项：leadingIcon 槽——BOTH 模式下等级值前面带源图标。
+ * 批次 A 第 11 项：等级块 icon 去掉后 leadingIcon 槽一并删除，
+ * 两块都是纯数值 + 标签，左缘对齐。
  */
 @Composable
 private fun StatCard(
@@ -1305,14 +1259,10 @@ private fun StatCard(
     // 本轮（0126）第 3 项：标签文字正后方的小徽章（与悬浮标题栏
     // titleBadge 同款：surfaceContainerHigh 底、6dp 圆角、labelSmall）。
     labelBadge: String? = null,
-    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val click = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Column(modifier.then(click)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (leadingIcon != null) leadingIcon()
-            TokiText(value, style = MaterialTheme.typography.headlineLarge)
-        }
+        TokiText(value, style = MaterialTheme.typography.headlineLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TokiText(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (labelBadge != null) {

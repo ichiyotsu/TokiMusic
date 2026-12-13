@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -115,7 +114,8 @@ fun FloatingNavBar(
                 ) { onSelect(dest) }
             }
         }
-        // hover/按压选择框：顶层渲染，不被胶囊裁剪。
+        // hover/按压选择框：顶层渲染，不被胶囊裁剪。第 10 项：
+        // 去掉选中框边框、框形恒定只平移，只留 lift 高光底色。
         if (hoveredIndex >= 0) {
             Box(
                 Modifier.align(Alignment.CenterStart)
@@ -127,7 +127,10 @@ fun FloatingNavBar(
                         )
                     }
                     .size(width = NavItemWidth, height = NavItemHeight)
-                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), CircleShape),
+                    .background(
+                        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
+                        RoundedCornerShape(percent = 50),
+                    ),
             )
         }
     }
@@ -191,9 +194,13 @@ fun TokiSideActionButton(
             }
         }
         if (hovered) {
+            // 第 10 项：去边框，只留高光底色。
             Box(
                 Modifier.matchParentSize().zIndex(10f)
-                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), CircleShape),
+                    .background(
+                        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
+                        CircleShape,
+                    ),
             )
         }
     }

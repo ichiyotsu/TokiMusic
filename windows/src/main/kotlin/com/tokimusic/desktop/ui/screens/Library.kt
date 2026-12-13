@@ -213,13 +213,6 @@ internal fun LazyListScope.librarySideItems(
             onMinutesClick = { state.page = Page.ListeningStats },
             onLevelClick = { state.page = Page.LevelDetail },
             levelBadge = "beta",
-            leadingIcon = {
-                Icon(
-                    Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                )
-            },
         )
     }
     item {
@@ -318,6 +311,8 @@ private fun LibraryRankingRow(
         trailingText = "${r.playCount} 次",
         onOpenArtist = { state.openArtist(it) },
         onLongPress = { state.openSongActions(it) },
+        isCurrent = r.song.id == state.engine.current?.id,
+        isPlaying = state.engine.playing,
         horizontalPadding = horizontalPadding,
     ) {
         val playable = top.map { it.song }
@@ -345,7 +340,7 @@ internal fun LazyListScope.librarySectionItems(
                 item { LibraryEmptyText("还没有喜欢的歌曲，在播放器里点星标收藏") }
             } else {
                 itemsIndexed(likedSongs) { i, song ->
-                    SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = { state.openSongActions(it) }) {
+                    SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = { state.openSongActions(it) }, isCurrent = song.id == state.engine.current?.id, isPlaying = state.engine.playing) {
                         val idx = likedSongs.indexOf(song)
                         if (idx >= 0) state.playSongs(likedSongs, idx, null, "收藏")
                     }
@@ -361,7 +356,7 @@ internal fun LazyListScope.librarySectionItems(
                         )
                     }
                     itemsIndexed(state.qqFavSongs) { i, song ->
-                        SongRow(song, i, onLongPress = { state.openSongActions(it) }) {
+                        SongRow(song, i, onLongPress = { state.openSongActions(it) }, isCurrent = song.id == state.engine.current?.id, isPlaying = state.engine.playing) {
                             state.playSongs(state.qqFavSongs, i, null, "QQMusic 收藏")
                         }
                     }
@@ -530,7 +525,7 @@ internal fun LazyListScope.librarySectionItems(
                 item { LibraryEmptyText("还没有播放过歌曲") }
             } else {
                 itemsIndexed(recent) { i, song ->
-                    SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = { state.openSongActions(it) }) {
+                    SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = { state.openSongActions(it) }, isCurrent = song.id == state.engine.current?.id, isPlaying = state.engine.playing) {
                         val idx = recent.indexOf(song)
                         if (idx >= 0) state.playSongs(recent, idx, null, "歌曲")
                     }
@@ -676,7 +671,7 @@ private fun LocalLibraryContent(state: AppState, topPadding: Dp, bottomPadding: 
             item { LibraryEmptyText("还没有导入本地歌曲。点「导入文件夹」选择存放音乐的文件夹。") }
         } else {
             itemsIndexed(state.localSongs) { i, song ->
-                SongRow(song, onLongPress = { state.openSongActions(it) }) {
+                SongRow(song, onLongPress = { state.openSongActions(it) }, isCurrent = song.id == state.engine.current?.id, isPlaying = state.engine.playing) {
                     state.playSongs(state.localSongs, i)
                 }
             }
@@ -685,32 +680,9 @@ private fun LocalLibraryContent(state: AppState, topPadding: Dp, bottomPadding: 
 }
 
 /**
- * 歌单详情三栏主栏（Android LibraryMasterPane 逐字移植）：从资料库
- * 进入歌单详情时，2 号栏只放音乐等级块 + 六个分区入口（与资料库
- * Pad 左栏同一份 librarySideItems），不放歌单与听歌排行。点入口
- * 回调 onOpenSection（外层据此退出详情、打开对应分区）。
- * 自身 LazyColumn：contentPadding top 8 / bottom 24（外层再给
- * top = 壳 topPadding 的 modifier）。
- */
-@Composable
-fun LibraryMasterPane(
-    state: AppState,
-    modifier: Modifier = Modifier,
-    onOpenSection: (LibrarySection) -> Unit,
-) {
-    LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        librarySideItems(state, onOpenSection)
-    }
-}
-
-/**
- * 等级 + 听歌时长一对（Android StatsPair 逐字移植）：裸露大字号数字
- * + 下方副标题，无卡框；BOTH/LOCAL 模式下等级值前面带 28dp 源图标
- * （leadingIcon 槽）。标签后的小徽章与悬浮标题栏 titleBadge 同款。
+ * 等级 + 听歌时长一对（Android StatsPair）：裸露大字号数字 + 下方
+ * 副标题，无卡框；批次 A 第 11 项起等级块去掉 icon，只留 Lv 数值。
+ * 标签后的小徽章与悬浮标题栏 titleBadge 同款。
  */
 @Composable
 private fun StatsPair(
@@ -720,7 +692,6 @@ private fun StatsPair(
     onLevelClick: (() -> Unit)? = null,
     minutesBadge: String? = null,
     levelBadge: String? = null,
-    leadingIcon: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier.fillMaxWidth().padding(24.dp),
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -729,7 +700,6 @@ private fun StatsPair(
                 "音乐等级", level, Modifier.fillMaxWidth(),
                 onClick = onLevelClick,
                 labelBadge = levelBadge,
-                leadingIcon = leadingIcon,
             )
         }
         StatCard("听歌时长", minutes, Modifier.weight(1f), onClick = onMinutesClick, labelBadge = minutesBadge)
@@ -744,14 +714,10 @@ private fun StatCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     labelBadge: String? = null,
-    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val click = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Column(modifier.then(click)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (leadingIcon != null) leadingIcon()
-            TokiText(value, style = MaterialTheme.typography.headlineLarge)
-        }
+        TokiText(value, style = MaterialTheme.typography.headlineLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TokiText(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (labelBadge != null) {

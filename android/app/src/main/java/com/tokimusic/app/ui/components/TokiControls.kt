@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.thumbVelocityDeform
 import kotlinx.coroutines.delay
@@ -97,7 +98,12 @@ fun TokiSwitch(
     // thumb onPrimary（深棕），关态轨道 surfaceContainerHighest
     // + thumb onSurfaceVariant + outline 描边，深浅模式都分明。
     val scheme = MaterialTheme.colorScheme
-    val thumbColor = if (checked) scheme.onPrimary else scheme.onSurfaceVariant
+    // 批次 B 第 7 项：两档面板内开态轨道走封面主题 accent（与
+    // 按钮底同源），thumb 用成对 accentOn；面板外口径不变。
+    val sheetGlass = LocalTokiSheetGlass.current
+    val checkedTrack = sheetGlass?.accentColor ?: scheme.primary
+    val checkedThumb = sheetGlass?.accentOnColor ?: scheme.onPrimary
+    val thumbColor = if (checked) checkedThumb else scheme.onSurfaceVariant
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -105,9 +111,9 @@ fun TokiSwitch(
         enabled = enabled,
         interactionSource = interaction,
         colors = androidx.compose.material3.SwitchDefaults.colors(
-            checkedThumbColor = scheme.onPrimary,
-            checkedTrackColor = scheme.primary,
-            checkedBorderColor = scheme.primary,
+            checkedThumbColor = checkedThumb,
+            checkedTrackColor = checkedTrack,
+            checkedBorderColor = checkedTrack,
             uncheckedThumbColor = scheme.onSurfaceVariant,
             uncheckedTrackColor = scheme.surfaceContainerHighest,
             uncheckedBorderColor = scheme.outline,
@@ -178,7 +184,13 @@ fun TokiSlider(
             velocityFraction = 0f
             onValueChangeFinished?.invoke()
         },
-        colors = colors ?: SliderDefaults.colors(),
+        colors = colors ?: LocalTokiSheetGlass.current?.let { sheet ->
+            SliderDefaults.colors(
+                thumbColor = sheet.accentColor,
+                activeTrackColor = sheet.accentColor,
+                inactiveTrackColor = sheet.accentColor.copy(alpha = 0.32f),
+            )
+        } ?: SliderDefaults.colors(),
         interactionSource = interaction,
         thumb = {
             Box(
@@ -188,7 +200,7 @@ fun TokiSlider(
                         scaleX = liftScale * deform.first
                         scaleY = liftScale * deform.second
                     }
-                    .background(thumbColor ?: MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
+                    .background(thumbColor ?: LocalTokiSheetGlass.current?.accentColor ?: MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
             )
         },
     )

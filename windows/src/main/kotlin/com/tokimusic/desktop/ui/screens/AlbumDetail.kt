@@ -49,13 +49,14 @@ import com.tokimusic.desktop.data.DemoData
 import com.tokimusic.desktop.data.Song
 import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.DetailPlayControls
+import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
 import com.tokimusic.desktop.ui.components.DownloadStatusDialog
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.components.formatTotalDurationMs
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
-import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
+import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.detailGradientColorAt
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.tokiPageColor
@@ -63,23 +64,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 专辑详情页（Android ui/albums/AlbumDetailScreen.kt 逐值移植，0141
- * 节点 4 补上 Library 专辑行与歌手页专辑卡的落点）：与歌单详情同款
- * 视觉语言——封面占视口 1/4（固定，不折叠，下缘按整页渐变在 0.25
- * 处的真实颜色淡出融合）、标题区三行（歌手小标题（可点进歌手页）→
- * 专辑大标题 → 纯图标胶囊播放键 + 曲目统计）、歌曲列表（SongRow，
- * 点按播放、长按开操作面板）。标题行滑出后悬浮标题出现；加载失败
- * 有空态与重试。Android 源码本身没有 Pad 分栏分支（TokiMusicApp
- * 调用处不传 pad），Pad 与紧凑形态同构——此即其 Pad 形态。
- * 桌面单源（网易云）：Android 的 QQ 分支不移植。
+ * 专辑详情页（Android AlbumDetailScreen 移植）：批次 D Pad 4 起与
+ * 歌单/歌手同走统一 DetailScaffold——Pad 4:6（顶部全宽封面固定、
+ * 左 4 标题按钮、右 6 列表穿越），紧凑形态单列折叠封面；恒主题
+ * 色（批次 A 第 3 项）。下载点击查看状态（无整单管线，如实说明）。
  */
 @Composable
 fun AlbumDetailScreen(
     state: AppState,
     page: Page.AlbumDetail,
+    topPadding: Dp,
     bottomPadding: Dp,
+    pad: Boolean,
     onTitle: (String) -> Unit,
     onHeaderVisible: (Boolean) -> Unit,
+    onScrolledChange: (Boolean) -> Unit = {},
 ) {
     val albumId = page.id
     var detail by remember(albumId) { mutableStateOf<Pair<Album, List<Song>>?>(null) }
@@ -109,150 +108,116 @@ fun AlbumDetailScreen(
     val (album, tracks) = detail ?: (Album(albumId, "加载中…") to emptyList())
     LaunchedEffect(album.name) { onTitle(album.name) }
     val coverColors = rememberCoverColors(album.coverUrl)
-    val detailTheme = detailCoverThemeOrNull(coverColors, album.coverUrl, lightMode = !LocalDarkTheme.current)
+    val detailTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
     LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     var showDownloadStatus by remember(albumId) { mutableStateOf(false) }
-    val listState = rememberLazyListState()
-    // 标题行（第 0 项）滑出可视区后，通知外层显示悬浮标题。
-    val showFloatingTitle by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-    LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
     val totalMs = tracks.sumOf { it.durationMs }
     val count = if (tracks.isNotEmpty()) tracks.size else album.trackCount
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(coverColors.top, coverColors.bottom, tokiPageColor())),
-        ),
-    ) {
-        val coverHeight = maxHeight * 0.25f
-        Column(Modifier.fillMaxSize()) {
-            // 封面占视口 1/4、完整显示；下缘向页面背景渐隐融合，终点取
-            // 整页渐变在封面底边（0.25）处的真实颜色，不留硬分割线。
-            Box(Modifier.fillMaxWidth().height(coverHeight)) {
-                AsyncCover(album.coverUrl, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                Box(
-                    Modifier.matchParentSize().background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                0.55f to Color.Transparent,
-                                1f to detailGradientColorAt(
-                                    coverColors.top, coverColors.bottom, tokiPageColor(), 0.25f,
-                                ),
-                            ),
-                        ),
-                    ),
+    DetailScaffold(
+        coverUrl = album.coverUrl,
+        coverName = album.name,
+        coverColors = coverColors,
+        gradientBottom = tokiPageColor(),
+        pad = pad,
+        padListTopPadding = topPadding,
+        onScrolledChange = onScrolledChange,
+        bottomFadeTo = tokiPageColor(),
+        bottomFadeHeight = 32.dp,
+        bottomPadding = bottomPadding,
+        onHeaderVisible = onHeaderVisible,
+        loadError = loadError && detail == null,
+        errorContent = {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TokiText("专辑加载失败", style = MaterialTheme.typography.titleMedium)
+                TokiText(
+                    "请检查网络后重试",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText("重试") }
+            }
+        },
+        titleBlock = {
+            val albumArtistId = tracks.firstOrNull()?.artists?.firstOrNull()?.id
+            if (album.artistText.isNotBlank()) {
+                TokiText(
+                    album.artistText,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = detailTheme.titleDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (albumArtistId != null) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { state.openArtist(albumArtistId) }
+                    } else {
+                        Modifier
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            TokiText(
+                album.name,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                fontFamily = fontFamilyForText(album.name),
+                color = detailTheme.title,
+                maxLines = Int.MAX_VALUE,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (tracks.isNotEmpty()) {
+                    DetailPlayControls(
+                        playMode = state.playMode,
+                        modeButtonBg = coverColors.onCoverButtonBg(),
+                        modeIconTint = detailTheme.onContainer,
+                        onPlayAll = { state.playSongs(tracks, 0, "album:$albumId", album.name) },
+                        onToggleMode = {
+                            state.playMode = com.tokimusic.desktop.player.nextModeAfterSingleButtonTap(state.playMode)
+                        },
+                        onDownload = { showDownloadStatus = true },
+                        theme = detailTheme,
+                    )
+                    Spacer(Modifier.width(16.dp))
+                }
+                TokiText(
+                    "$count 首 · ${formatTotalDurationMs(totalMs)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = detailTheme.titleDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            // 歌曲列表：上下各 32dp 淡出（淡出层不挡滚动）。
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (loadError && detail == null) {
-                    Column(
-                        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TokiText("专辑加载失败", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                        TokiText("请检查网络后重试", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
-                        FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText("重试") }
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = bottomPadding),
-                    ) {
-                        item {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                                // 头部歌手名可点进歌手页：Album 本身不带
-                                // 歌手 id，用首曲的首位歌手；无曲目时纯文本。
-                                val albumArtistId = tracks.firstOrNull()?.artists?.firstOrNull()?.id
-                                if (album.artistText.isNotBlank()) {
-                                    TokiText(
-                                        album.artistText,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = if (albumArtistId != null) {
-                                            Modifier.clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) { state.openArtist(albumArtistId) }
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                }
-                                TokiText(
-                                    album.name,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = fontFamilyForText(album.name),
-                                    color = detailTheme?.title ?: coverColors.onCoverText(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(16.dp))
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    if (tracks.isNotEmpty()) {
-                                        DetailPlayControls(
-                                            playMode = state.playMode,
-                                            modeButtonBg = coverColors.onCoverButtonBg(),
-                                            modeIconTint = coverColors.onCoverText(),
-                                            onPlayAll = { state.playSongs(tracks, 0, "album:$albumId", album.name) },
-                                            onToggleMode = {
-                                                state.playMode = com.tokimusic.desktop.player.nextModeAfterSingleButtonTap(state.playMode)
-                                            },
-                                            onDownload = { showDownloadStatus = true },
-                                            theme = detailTheme,
-                                        )
-                                        Spacer(Modifier.width(16.dp))
-                                    }
-                                    TokiText(
-                                        "$count 首 · ${formatTotalDurationMs(totalMs)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                        itemsIndexed(tracks) { i, song ->
-                            DetailSongRow(
-                                song, i, tracks.size,
-                                rowBackground = coverColors.onCoverButtonBg(),
-                                theme = detailTheme,
-                                onOpenArtist = { id -> state.openArtist(id) },
-                                onLongPress = { state.openSongActions(it) },
-                            ) { state.playSongs(tracks, i, "album:$albumId", album.name) }
-                        }
-                        if (detail != null && tracks.isEmpty()) {
-                            item {
-                                TokiText(
-                                    "暂无歌曲",
-                                    Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
-                                )
-                            }
-                        }
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().height(32.dp).align(Alignment.TopCenter).background(
-                            Brush.verticalGradient(listOf(coverColors.top, Color.Transparent)),
-                        ),
-                    )
-                    Box(
-                        Modifier.fillMaxWidth().height(32.dp).align(Alignment.BottomCenter).background(
-                            Brush.verticalGradient(listOf(Color.Transparent, tokiPageColor())),
-                        ),
+        },
+        listContent = {
+            itemsIndexed(tracks) { i, song ->
+                DetailSongRow(
+                    song, i, tracks.size,
+                    rowBackground = coverColors.onCoverButtonBg(),
+                    theme = detailTheme,
+                    isCurrent = song.id == state.engine.current?.id,
+                    isPlaying = state.engine.playing,
+                    onOpenArtist = { id -> state.openArtist(id) },
+                    onLongPress = { state.openSongActions(it) },
+                ) { state.playSongs(tracks, i, "album:$albumId", album.name) }
+            }
+            if (detail != null && tracks.isEmpty()) {
+                item {
+                    TokiText(
+                        "暂无歌曲",
+                        Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = detailTheme.titleDim,
                     )
                 }
             }
-        }
-    }
+        },
+    )
     if (showDownloadStatus) {
         DownloadStatusDialog(album.name, count) { showDownloadStatus = false }
     }

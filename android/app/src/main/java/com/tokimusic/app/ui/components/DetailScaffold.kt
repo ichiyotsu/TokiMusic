@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,6 +56,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -106,20 +117,15 @@ fun DetailScaffold(
     errorContent: @Composable () -> Unit,
     titleBlock: @Composable ColumnScope.(titleFraction: Float) -> Unit,
     listContent: LazyListScope.() -> Unit,
-    // 本轮（0130）第 3 条：Pad 布局——左列（4）固定放封面 + 标题块，
-    // 右列（6）放歌曲列表独立滚动；手机（false）走原单列折叠封面。
+    // 批次 D Pad 4：Pad 详情统一 4:6 一套（废除 1:4:5 / 2:3:5 /
+    // 歌手 5:5）——顶部全宽封面区固定，封面下左 4 标题按钮区
+    // 固定、右 6 歌曲列表独立滚动并可上滑穿越封面（见下方 Pad
+    // 分支几何注释）；手机（false）走原单列折叠封面。
     pad: Boolean = false,
-    // 本轮（0132）第 3 条：Pad 两列权重可调——普通详情 4:6；三栏
-    // 主从（外层已占 2 份主栏）时传 3:5，合成全页 2:3:5。
-    padInfoWeight: Float = 4f,
-    padListWeight: Float = 6f,
-    // 本轮（0132）第 3 条 a：Pad 列表顶部内边距——列表第一行必须从
-    // 悬浮顶栏（含右端收藏钮）下方开始；旧实现 Pad 列表只有底部
-    // 内边距，首行滑进顶栏玻璃下面被收藏钮压住。调用方传顶栏高。
+    // 批次 D Pad 4：列表板块上滑的停靠顶 = 悬浮顶栏高（调用方
+    // 传 topPadding）——板块穿越封面后停在顶栏（返回/收藏钮）
+    // 下方，不与悬浮件重叠。
     padListTopPadding: Dp = 0.dp,
-    // 本轮（0132）第 3 条 b：Pad 信息列顶部可选动作位（三栏主栏
-    // 收起时放「展开主栏」钮）；null 不渲染，手机不渲染。
-    padInfoTopAction: (@Composable () -> Unit)? = null,
     // 本轮（0136）第 7 条：列表首项的悬浮替身——列表滚过首项后，
     // 同一内容以悬浮层形式钉在列表区顶部（Pad 在右列内、手机在
     // 整页顶部），位置由 floatingHeaderTopPadding 给（= 它在流内
@@ -132,6 +138,10 @@ fun DetailScaffold(
     // 2026-12-11 第 2 项：列表开始滚动时回调（行内展开的长按操作区
     // 随滚动收起）；调用方传收起动作，空实现 = 不收。
     onListScrolling: () -> Unit = {},
+    // 2026-12-13 批次 A 第 4 项：列表是否已离开顶部（首项滚出或
+    // 偏移 > 24dp）——根层据此给顶栏悬浮件淡入淡阴影边缘；回到
+    // 顶部即报 false，阴影平滑收掉。Pad 右列列表同口径。
+    onScrolledChange: (Boolean) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     // Pad 下标题常驻左列、永不滚出，悬浮标题不触发。
@@ -151,6 +161,13 @@ fun DetailScaffold(
             if (scrolling) onListScrolling()
         }
     }
+    // 批次 A 第 4 项：离顶状态上报（阈值 24dp 防轻触抖动）。
+    val scrolledFromTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72
+        }
+    }
+    LaunchedEffect(scrolledFromTop) { onScrolledChange(scrolledFromTop) }
     // 详情模板页内玻璃（第 11 项）：渐变背景单独成层注册 hazeSource，
     // 内容（列表/标题块）在其兄弟浮层，播放行等玻璃钮采样背景真
     // 模糊；根层 chrome 仍采样根 hazeSource，不受影响。
@@ -165,12 +182,6 @@ fun DetailScaffold(
             com.tokimusic.app.ui.theme.LocalDetailHazeState provides detailHaze,
         ) {
         val coverHeight = maxHeight * COLLAPSING_COVER_FRACTION
-        // 本轮（0132）第 14 条 (3)：Pad 信息栏封面高 = 板块高一半、
-        // 标题取色位置随之移到一半处（在 BoxWithConstraints 作用域
-        // 先算成局部值——嵌套 Column 里直接引 maxHeight 会撞 DSL
-        // 作用域限制）。
-        val padCoverHeight = maxHeight * 0.5f
-        val padTitleFraction = (maxHeight * 0.5f + 82.dp) / maxHeight
         // 本轮第 10 条：封面下缘淡出终点 = 整页渐变在封面底边高度
         //（COLLAPSING_COVER_FRACTION）处的真实颜色，两页统一。
         val coverFadeTo = com.tokimusic.app.ui.theme.detailGradientColorAt(
@@ -185,46 +196,169 @@ fun DetailScaffold(
             // 范围内，各页原样传入。
             errorContent()
         } else if (pad) {
-            // 本轮（0130）第 3 条：Pad 4:6 分栏——封面区域本身不动
-            // （同高度口径 maxHeight×1/3、同下缘淡出），只是从列表
-            // 第 0 项搬进左列固定区（不滚动）；标题块（歌单/歌手名、
-            // 播放控制、时长统计、介绍）在封面下方同列固定；右列是
-            // 歌曲列表，独立滚动，底部淡出保留。整页渐变背景不变。
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(padInfoWeight).fillMaxHeight()) {
-                    Column(Modifier.fillMaxSize()) {
-                        // 本轮（0132）第 14 条 (3)：Pad 信息栏封面高 =
-                        // 板块高的一半（padCoverHeight），不再用手机的
-                        // 1/3 口径；淡出色与标题取色位置按 0.5 处算。
-                        // 其余信息（标题块）在下半区自封面下缘起排布。
-                        val padCoverFadeTo = com.tokimusic.app.ui.theme.detailGradientColorAt(
-                            coverColors.top, coverColors.bottom, gradientBottom, 0.5f,
-                        )
-                        CollapsingCover(coverUrl, coverName, padCoverHeight, padCoverFadeTo)
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                            titleBlock(padTitleFraction)
-                        }
-                    }
-                    if (padInfoTopAction != null) {
-                        Box(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 8.dp)) { padInfoTopAction() }
+            // 批次 D Pad 4 几何（歌单/歌手/专辑统一）：
+            // - 封面区全宽、高 = 屏高 34% 钳制 220–380dp，固定不动，
+            //   下缘淡出到整页渐变同高处真实色；封面同时注册为
+            //   detailHaze 源，列表板块穿越它时采样真模糊。
+            // - 封面下 Row：左 4 标题/按钮区（固定、内部可滚防长
+            //   介绍溢出），右 6 为列表占位；列表本体是右对齐的
+            //   60% 宽全高浮层，contentPadding 顶 = 封面高 + 16，
+            //   首行与标题顶水平对齐（标题区上 padding 同为 16）。
+            // - 列表板块：左右各 8dp 边距、底 16dp、圆角 28dp 的
+            //   主题色玻璃（detailCoverTheme container veil 0.50 +
+            //   32dp 真模糊 + 淡描边/淡阴影）。静止时透明（列表直
+            //   接压渐变）；开始上滑后淡入，板块顶随滚动量从封面
+            //   下缘上移到顶栏下方（padListTopPadding），盖过封面
+            //   右部；LazyColumn 本体以同形 Shape 裁剪，行不溢出
+            //   板块。滚动量由 layoutInfo 首项 offset 反推（连续，
+            //   无下标跳变），板块位移/透明度全走 graphicsLayer
+            //   绘制期读，不逐帧重组列表。
+            val density = LocalDensity.current
+            val padCoverHeight = (maxHeight * 0.34f).coerceIn(220.dp, 380.dp)
+            val padCoverFraction = padCoverHeight / maxHeight
+            val padCoverFadeTo = com.tokimusic.app.ui.theme.detailGradientColorAt(
+                coverColors.top, coverColors.bottom, gradientBottom, padCoverFraction,
+            )
+            val padTitleFraction = (padCoverHeight + 82.dp) / maxHeight
+            val padTheme = com.tokimusic.app.ui.theme.detailCoverThemeFor(
+                coverColors, lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
+            )
+            val coverHeightPx = with(density) { padCoverHeight.toPx() }
+            val listTopPx = coverHeightPx + with(density) { 16.dp.toPx() }
+            val panelMinTopPx = maxOf(
+                with(density) { padListTopPadding.toPx() },
+                with(density) { 16.dp.toPx() },
+            )
+            val panelInsetPx = with(density) { 8.dp.toPx() }
+            val panelBottomPx = with(density) { 16.dp.toPx() }
+            val panelRadiusPx = with(density) { 28.dp.toPx() }
+            // 已滚动距离（px）：首项还在时 = 列表顶 padding − 首项
+            // offset；首项滚出后必已超过封面高，钳到封面高即可。
+            val listScrollPx = remember(listState, listTopPx, coverHeightPx) {
+                derivedStateOf {
+                    val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+                    when {
+                        first == null -> 0f
+                        first.index == 0 -> (listTopPx - first.offset).coerceAtLeast(0f)
+                        else -> coverHeightPx
                     }
                 }
-                Box(Modifier.weight(padListWeight).fillMaxHeight()) {
+            }
+            Box(Modifier.fillMaxSize()) {
+                // 全宽封面（固定层，列表板块从其上穿越）。
+                Box(
+                    Modifier.fillMaxWidth().height(padCoverHeight)
+                        .hazeSource(detailHaze),
+                ) {
+                    CollapsingCover(coverUrl, coverName, padCoverHeight, padCoverFadeTo)
+                }
+                // 封面下 4:6：左标题按钮区固定，右 6 仅占位
+                // （列表浮层在上方同宽对齐）。
+                Row(Modifier.fillMaxSize().padding(top = padCoverHeight)) {
+                    Column(
+                        Modifier.weight(4f).fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                    ) {
+                        titleBlock(padTitleFraction)
+                    }
+                    Spacer(Modifier.weight(6f))
+                }
+                // 右 6 列表浮层（全高，板块可穿越封面）。
+                Box(Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.6f).fillMaxHeight()) {
+                    // 板块底（主题色玻璃）：静止透明，上滑淡入；
+                    // 顶随滚动上移、底边距恒 16dp（位移走
+                    // graphicsLayer，布局盒顶固定在停靠顶）。
+                    Box(
+                        Modifier.fillMaxSize()
+                            .padding(
+                                start = 8.dp, end = 8.dp,
+                                top = with(density) { panelMinTopPx.toDp() },
+                                bottom = 16.dp,
+                            )
+                            .graphicsLayer {
+                                val progress = (listScrollPx.value / coverHeightPx).coerceIn(0f, 1f)
+                                translationY = (1f - progress) * (coverHeightPx - panelMinTopPx)
+                                alpha = ((progress - 0.02f) / 0.16f).coerceIn(0f, 1f)
+                            }
+                            .then(
+                                com.tokimusic.app.ui.theme.tokiFaintShadowModifier(
+                                    1f, RoundedCornerShape(28.dp),
+                                ),
+                            )
+                            .clip(RoundedCornerShape(28.dp))
+                            .then(
+                                com.tokimusic.app.ui.theme.tokiChromeGlassModifier(
+                                    detailHaze, padTheme.container, veilAlpha = 0.50f,
+                                ),
+                            )
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                RoundedCornerShape(28.dp),
+                            ),
+                    )
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = padListTopPadding, bottom = bottomPadding),
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            val progress = (listScrollPx.value / coverHeightPx).coerceIn(0f, 1f)
+                            val panelTop = coverHeightPx -
+                                progress * (coverHeightPx - panelMinTopPx)
+                            clip = true
+                            shape = PadDetailPanelClipShape(
+                                topPx = panelTop,
+                                insetPx = panelInsetPx,
+                                bottomInsetPx = panelBottomPx,
+                                radiusPx = panelRadiusPx,
+                            )
+                        },
+                        contentPadding = PaddingValues(
+                            top = padCoverHeight + 16.dp,
+                            bottom = bottomPadding,
+                        ),
                         content = listContent,
                     )
+                    // 板块顶内淡出：行滑入板块顶边时渐隐，不硬切。
                     Box(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomFadeHeight)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, bottomFadeTo))),
+                        Modifier.fillMaxWidth().height(28.dp)
+                            .padding(horizontal = 8.dp)
+                            .graphicsLayer {
+                                val progress = (listScrollPx.value / coverHeightPx).coerceIn(0f, 1f)
+                                translationY = coverHeightPx -
+                                    progress * (coverHeightPx - panelMinTopPx)
+                                alpha = ((progress - 0.02f) / 0.16f).coerceIn(0f, 1f)
+                            }
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(padTheme.container.copy(alpha = 0.55f), Color.Transparent),
+                                ),
+                            ),
                     )
-                    // 本轮（0136）第 7 条：悬浮替身钉在右列顶部，
-                    // top 取流内首项的停靠位置（与关注钮同行居中的
-                    // 那个列表顶），滚过首项后它原地停住不滚走。
+                    // 静止态底部淡出（板块淡入后由板块边界接管，
+                    // 随板块 alpha 反向淡出，不在板块上压色带）。
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .height(bottomFadeHeight)
+                            .graphicsLayer {
+                                val progress = (listScrollPx.value / coverHeightPx).coerceIn(0f, 1f)
+                                alpha = 1f - ((progress - 0.02f) / 0.16f).coerceIn(0f, 1f)
+                            }
+                            .background(
+                                Brush.verticalGradient(listOf(Color.Transparent, bottomFadeTo)),
+                            ),
+                    )
+                    // 悬浮替身（歌手 pill 行）：停靠在板块顶内侧，
+                    // 随板块一起上移穿越封面。
                     if (showFloatingHeader && floatingHeader != null) {
-                        Box(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = floatingHeaderTopPadding)) {
+                        Box(
+                            Modifier.align(Alignment.TopStart).fillMaxWidth()
+                                .graphicsLayer {
+                                    val progress = (listScrollPx.value / coverHeightPx).coerceIn(0f, 1f)
+                                    translationY = coverHeightPx -
+                                        progress * (coverHeightPx - panelMinTopPx) +
+                                        with(density) { 4.dp.toPx() }
+                                },
+                        ) {
                             floatingHeader()
                         }
                     }
@@ -342,6 +476,11 @@ fun DetailSongRow(
                 // （onContainer 带色相，副文降一档透明度）。
                 titleColor = theme?.onContainer,
                 subtitleColor = theme?.onContainer?.copy(alpha = 0.66f),
+                // 批次 A 第 1 项：当前行整栏上主题选中色（强档
+                // containerStrong 实色，满分段栏宽、无圆角框），
+                // 均衡器与之成对走 onContainer。
+                selectedColor = theme?.containerStrong,
+                selectedContentColor = theme?.onContainer,
             ) { onClick() }
             // 长按行内展开（Cirro animateBounds 配方）：bounds
             // spring 300/0.1 进、内容 fade200；收起 exitTween150。
@@ -484,11 +623,14 @@ fun DetailPlayControls(
         Box(
             // 0.1.21 第 7 项：播放钮走 inverseSurface 对（深色 = 白底黑标，
             // 与原写死值一字不变；浅色 = 墨底白标，白页上不再白钮消失）。
+            // 批次 A 第 2 项：播放钮是页面主题 accent 设计——veil
+            // 浓度提到 0.72（仍透一点渐变保玻璃感），主题色相立得住，
+            // 不再被 45% 全局 veil 洗淡；无主题回退 inverseSurface 同浓度。
             Modifier.height(56.dp).clip(RoundedCornerShape(percent = 50)).then(
                 if (detailHaze != null) {
-                    com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, playButtonBg ?: MaterialTheme.colorScheme.inverseSurface)
+                    com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, playButtonBg ?: MaterialTheme.colorScheme.inverseSurface, veilAlpha = 0.72f)
                 } else {
-                    Modifier.background((playButtonBg ?: MaterialTheme.colorScheme.inverseSurface).copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
+                    Modifier.background((playButtonBg ?: MaterialTheme.colorScheme.inverseSurface).copy(alpha = 0.72f))
                 },
             )
                 .clickable { onPlayAll() }
@@ -508,11 +650,14 @@ fun DetailPlayControls(
         }
         TokiLongPressLabel(stringResource(R.string.detail_toggle_play_mode), below = true) {
         Box(
+            // 批次 A 第 2 项：顺序钮与播放钮同属页面主题色设计
+            // （调用方传 containerStrong 强档），veil 0.58 略高于
+            // 全局 45%——三键成组、层级播放 > 顺序/下载。
             Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).then(
                     if (detailHaze != null) {
-                        com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, modeButtonBg)
+                        com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, modeButtonBg, veilAlpha = 0.58f)
                     } else {
-                        Modifier.background(modeButtonBg.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
+                        Modifier.background(modeButtonBg.copy(alpha = 0.58f))
                     },
                 )
                 .clickable(interactionSource = modeInteraction, indication = ripple()) { onToggleMode() }
@@ -539,11 +684,12 @@ fun DetailPlayControls(
                 below = true,
             ) {
             Box(
+                // 批次 A 第 2 项：下载钮同顺序钮（主题强档 + veil 0.58）。
                 Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).then(
                     if (detailHaze != null) {
-                        com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, modeButtonBg)
+                        com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, modeButtonBg, veilAlpha = 0.58f)
                     } else {
-                        Modifier.background(modeButtonBg.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
+                        Modifier.background(modeButtonBg.copy(alpha = 0.58f))
                     },
                 )
                     // 第 6 项：下载中/已下载点按打开状态查看，不再禁用。
@@ -589,6 +735,32 @@ internal fun detailFloatingHeaderIndex(pad: Boolean): Int = if (pad) 0 else 2
  * 首个可见项越过首项（流内项已滚出组合范围）才显示悬浮替身。 */
 internal fun floatingHeaderVisible(firstVisibleItemIndex: Int, headerItemIndex: Int): Boolean =
     firstVisibleItemIndex > headerItemIndex
+
+/**
+ * Pad 详情列表板块裁剪形（批次 D Pad 4）：圆角矩形，顶边随滚动
+ * 上移（[topPx]，绘制期由 graphicsLayer 逐帧给），左右/底边距
+ * 固定。只裁绘制不改 LazyColumn 视口，滚动位置不跳。
+ */
+private class PadDetailPanelClipShape(
+    private val topPx: Float,
+    private val insetPx: Float,
+    private val bottomInsetPx: Float,
+    private val radiusPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline = Outline.Rounded(
+        RoundRect(
+            left = insetPx,
+            top = topPx,
+            right = size.width - insetPx,
+            bottom = size.height - bottomInsetPx,
+            cornerRadius = CornerRadius(radiusPx, radiusPx),
+        ),
+    )
+}
 
 /**
  * 下载状态查看（2026-12-13 第 6 项）：点下载后打开——下载中实时

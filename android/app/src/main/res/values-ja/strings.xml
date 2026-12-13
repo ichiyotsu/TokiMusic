@@ -28,12 +28,19 @@
     <string name="common_login_to_view">ログインすると表示</string>
     <string name="common_song_count">%1$d曲</string>
     <string name="common_song_count_with">%1$d曲 · %2$s</string>
-    <string name="login_expired_qr">ログインの有効期限が切れました。QRコードを再度スキャンしてログインしてください</string>
+    <string name="login_expired_qr">ログインの有効期限が切れました。アバターをタップして再ログインしてください</string>
     <string name="network_error">ネットワークエラー</string>
 
     <!-- 設定フレーム -->
     <string name="settings_my">マイページ</string>
     <string name="settings_close">閉じる</string>
+    <string name="settings_general_desc">再生履歴の同期、レコメンド、起動時の更新確認と情報です。</string>
+    <string name="settings_storage_desc">合計使用量とキャッシュを確認し、キャッシュを消去できます。</string>
+    <string name="settings_design_desc">ライトモードとモーション軽減、表示言語を切り替えます。</string>
+    <string name="settings_audio_desc">再生音質を選び、システムの空間オーディオを切り替えます。</string>
+    <string name="settings_lyrics_desc">翻訳とローマ字表示、ライブ・ロック画面・フローティング歌詞。</string>
+    <string name="settings_achievements_desc">各ソースの加入日数と記録を見て、聴いてきた道のりを振り返ります。</string>
+    <string name="settings_account_desc">Googleアカウントを連携し、自分のDriveで設定とレベルを同期。</string>
     <string name="settings_general">一般</string>
     <string name="settings_storage">ストレージ</string>
     <string name="settings_design">デザイン</string>
@@ -45,11 +52,10 @@
     <string name="settings_avatar_change_failed">アバターの変更に失敗しました</string>
     <string name="settings_change_avatar">アバターを変更</string>
     <string name="settings_not_logged_in">未ログイン</string>
-    <string name="settings_login_hint_qr">下のボタンからQRコードでNeteaseMusicにログイン</string>
+    <string name="settings_login_hint_qr">アバターをタップしてQRコードでNeteaseMusicにログイン</string>
     <string name="settings_collapse">折りたたむ</string>
     <string name="settings_edit">編集</string>
     <string name="settings_save">保存</string>
-    <string name="settings_qr_login">QRコードログイン</string>
     <string name="settings_logged_in">ログイン済み</string>
     <string name="settings_logout">ログアウト</string>
     <string name="settings_login">ログイン</string>
@@ -74,7 +80,7 @@
     <string name="settings_scrobble_desc">オンにすると、再生した曲があなたのNeteaseMusic再生履歴に同期されます。送信されるのはこのソースの曲のみで、ログインが必要です。</string>
     <string name="settings_algo_unavailable">アルゴリズム推薦は現在利用できません</string>
     <string name="settings_algo">アルゴリズム推薦</string>
-    <string name="settings_algo_desc">オフの場合、おすすめプレイリストとおすすめ新曲は音楽ソースの既定の順序になります。オンにすると、あなたの好みに合わせて並び替えます。再生記録はこの端末内にのみ保存され（アップロードされません）、好みプロファイルと振り返りプレイリストに使われます。プロファイルは内部ストレージに保存され、更新しても消えず、月次サマリーに定期整理されるため無制限に増え続けません。</string>
+    <string name="settings_algo_desc">オフはソース既定順、オンは好みに合わせて並び替え。記録は端末内のみ。</string>
     <string name="settings_check_update_on_start">起動時にアップデートを確認</string>
     <string name="settings_check_update_on_start_desc">アプリを開くたびに新しいバージョンを1回確認します。オフの場合は設定から手動でのみ確認します。</string>
     <string name="settings_update_latest">最新バージョンです</string>
@@ -109,7 +115,7 @@
     <string name="settings_cache">キャッシュ</string>
     <string name="settings_clear_cache">キャッシュを消去</string>
     <string name="settings_storage_bucket">%1$d曲 · %2$s</string>
-    <string name="settings_storage_note">合計使用量にはアプリ本体とすべての内部データが含まれます。3つの分類はインポート済み登録ごとに実際のファイルサイズを集計し、測定できないファイルは0として数えます。キャッシュの消去はキャッシュディレクトリのみを削除し、インポート済みの曲や再生記録には影響しません。</string>
+    <string name="settings_storage_note">合計にはアプリ本体と内部データを含みます。キャッシュ消去で曲や記録は消えません。</string>
 
     <!-- 設定 · 歌詞 -->
     <string name="settings_lyric_translation">翻訳を表示</string>
@@ -177,7 +183,7 @@
     <string name="account_sync_now">今すぐ同期</string>
     <string name="account_auto_sync">自動同期</string>
     <string name="account_auto_sync_desc">レベルや設定が変わると自動で同期します（失敗しても通知しません）</string>
-    <string name="account_sync_data_note">同期データはあなたのGoogle Driveのアプリ専用フォルダ（tokimusic-sync.json）に保存されます。含まれるのは設定、音楽レベル、好みの記録、ダウンロード済みプレイリストの構成、お気に入り曲の識別情報で、音声ファイルやログイン認証情報は含まれません。そのファイルを削除するとクラウド側の同期データを消去できます。</string>
+    <string name="account_sync_data_note">同期データはあなたのDriveのアプリ専用フォルダに保存され、音声や認証情報は含みません。</string>
     <string name="account_unbind_title">Googleアカウントの連携を解除しますか？</string>
     <string name="account_unbind_desc">Drive同期は停止します。すでにDriveへ同期済みのデータは削除されず、アプリ内のローカルデータにも影響しません。</string>
 
@@ -310,6 +316,8 @@
     <string name="player_lyric_timing">文字タイミング</string>
     <string name="player_lyric_timing_hint">正の値で文字ハイライトが遅れ、負の値で早まります。0で元のタイムラインに従います。</string>
     <string name="player_date_pattern">yyyy年M月d日</string>
+    <string name="lyrics_share">共有</string>
+    <string name="lyrics_translated">翻訳済み</string>
     <string name="lyrics_empty">歌詞はありません</string>
     <string name="lyrics_back_to_current">現在の行へ戻る</string>
 
@@ -318,6 +326,9 @@
     <string name="search_tab_playlists">プレイリスト</string>
     <string name="search_tab_artists">アーティスト</string>
     <string name="search_tab_lyrics">歌詞</string>
+    <string name="search_suggestions">おすすめ</string>
+    <string name="search_close">検索を閉じる</string>
+    <string name="search_clear">クリア</string>
     <string name="search_hint">曲、アーティスト、プレイリストを検索</string>
     <string name="search_hint_local_mode">ローカルモードでは検索できません</string>
     <string name="search_local_mode_note">ローカルモードでは検索できません。ローカルの曲はHomeで閲覧できます。</string>
@@ -568,9 +579,9 @@
     <string name="msg_retrospective_name">%1$d年%2$d月の振り返り</string>
     <string name="err_network">ネットワークエラー</string>
     <string name="detail_resume">再開</string>
-    <string name="onboarding_welcome">ようこそ</string>
-    <string name="onboarding_welcome_back">おかえりなさい</string>
-    <string name="onboarding_welcome_desc">TokiMusic は NetEase、QQ Music、ローカル音楽を一つのプレーヤーにまとめます。1分で設定しましょう。</string>
+    <string name="onboarding_welcome">TokiMusic へようこそ</string>
+    <string name="onboarding_welcome_back">TokiMusic へおかえりなさい</string>
+    <string name="onboarding_welcome_desc">TokiMusic は NetEase、QQ Music、ローカル音楽を一つのプレーヤーにまとめます。歌詞の翻訳やローマ字、友だちとの同時再生にも対応。1分で設定しましょう。</string>
     <string name="onboarding_sources">音源を選択</string>
     <string name="onboarding_sources_desc">使うオンライン音源をオンにしてください。ローカル音楽は常に利用できます。後で設定から変更できます。</string>
     <string name="onboarding_appearance">外観</string>

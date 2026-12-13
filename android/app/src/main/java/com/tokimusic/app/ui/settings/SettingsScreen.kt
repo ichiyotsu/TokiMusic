@@ -9,7 +9,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.BackHandler
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -46,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListScope
@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Security
@@ -141,11 +142,10 @@ import com.tokimusic.app.ui.AuthState
 import com.tokimusic.app.data.model.MusicSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.tokimusic.app.ui.components.Avatar
+import com.tokimusic.app.ui.components.predictiveBackTransform
 import com.tokimusic.app.ui.components.TokiSlider
 import com.tokimusic.app.ui.components.TokiSwitch
-import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.TokiDialog
-import com.tokimusic.app.ui.components.TokiGlassIconButton
 import com.tokimusic.app.ui.components.SegmentPosition
 import com.tokimusic.app.ui.components.SettingsRow
 import com.tokimusic.app.ui.components.TokiLongPressLabel
@@ -157,8 +157,12 @@ import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.TokiLogoutRed
-import com.tokimusic.app.ui.theme.settingsSheetGlassVeil
-import com.tokimusic.app.ui.theme.tokiContentGlassMiniPlayer
+import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
+import com.tokimusic.app.ui.theme.TokiDarkSheetTheme
+import com.tokimusic.app.ui.theme.TokiSheetGlassStyle
+import com.tokimusic.app.ui.theme.sheetButtonTheme
+import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
+import com.tokimusic.app.ui.theme.tokiSheetGlassModifier
 import dev.chrisbanes.haze.HazeState
 import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
@@ -282,7 +286,7 @@ fun SettingsOverlay(
     // （coverColors 为 null = 无当前歌曲，底色回退实色）。
     hazeState: HazeState,
     coverColors: CoverColors?,
-    // 本轮（0130）第 5 条：Pad 时一级页双列（左账号 / 右设置）。
+    // 批次 D Pad 6：Pad 同底部 sheet，内容列限宽 720dp。
     pad: Boolean = false,
     // 大改版 Phase A：作为「我的」一级区时底栏+MiniPlayer 悬浮在
     // 内容之上，列表底距需让出（覆盖页形态传 0，行为不变）。
@@ -307,7 +311,13 @@ fun SettingsOverlay(
     // 本轮（0127）第 10 条：覆盖页没有 sheet 的返回关闭可分工，
     // 返回键统一在这里处理——二级页回一级页、一级页关闭覆盖页。
     // 本轮（0136）第 11 条：成就详情打开时返回先关详情、回成就列表。
-    BackHandler {
+    // 2026-12-13 第 13 项预测性返回：手势进度驱动内容缩放/位移/
+    // 圆角预览（transform 挂下方内容 Column），确认后按原层级
+    // 回退（成就详情 → 二级页 → 关闭），取消回弹。本 handler
+    // 注册晚于外层两档面板的 handler，层级优先关系与旧
+    // BackHandler 时代一致。
+    val predictiveState = com.tokimusic.app.ui.components.rememberPredictiveBackState()
+    com.tokimusic.app.ui.components.PredictiveBackPreview(state = predictiveState) {
         if (sub == SettingsSub.Achievements && achievementSource != null) achievementSource = null
         else if (sub != null) sub = null
         else onClose()
@@ -335,98 +345,77 @@ fun SettingsOverlay(
     // 第六轮第 19 项：开关 / 退出登录的二次确认（AlertDialog 弹窗，
     // Q12-2 定弹窗而非底部 sheet）。
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
-    // 本轮第 1 条：底色——有当前歌曲的主题色时走「更多」面板同款
-    // 玻璃（veil + 85dp），没有时回退原不透明实色；内容区上下淡出
-    // 色（下方 sheetBg）跟随实际底色。
-    val glassVeil = settingsSheetGlassVeil(coverColors, lightMode = !LocalDarkTheme.current)
-    val sheetBg = glassVeil ?: MaterialTheme.colorScheme.surfaceContainerLow
+    // 批次 B 第 8 项：与播放页「更多」同一套设计——黑底低模糊
+    // 档（16dp + 黑 veil 0.80）、内容恒深色系、按钮/卡片底
+    // 模糊 + 主题色。主题色取当前歌曲封面深色系；无当前歌曲
+    // 时取全局中性深色（sheetButtonTheme(null)，头像无现成
+    // 取色管线不新增采样）。淡出色跟随黑底。
+    val sheetBg = Color.Black
+    val sheetTheme = sheetButtonTheme(coverColors)
 
     // 2026-12-13 第 10 项：手机形态改两档面板（默认 2/3 屏高、
     // 上滑撑满，与播放器「更多」页一致）；Pad 保持全屏覆盖。
+    TokiDarkSheetTheme(
+        TokiSheetGlassStyle(
+            hazeState = hazeState,
+            veilColor = sheetTheme.containerStrong,
+            accentColor = sheetTheme.accent,
+            accentOnColor = sheetTheme.accentOn,
+            contentColor = sheetTheme.onContainer,
+        ),
+    ) {
     SettingsSheetShell(
         pad = pad,
         onClose = onClose,
-        background = if (glassVeil != null) {
-            Modifier.tokiContentGlassMiniPlayer(hazeState, glassVeil)
-        } else {
-            Modifier.background(sheetBg)
-        },
+        background = tokiSheetGlassModifier(hazeState),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            OverlayTitleHeader(
-                title = if (sub == null) stringResource(R.string.settings_my) else stringResource(sub!!.titleRes),
-                onBack = null,
-                onHeightMeasured = {},
-                hazeState = hazeState,
-                strong = true,
-                // 本轮（0127）第 6 条：「账号」二级页的 beta 徽章进悬浮
-                // 标题（标题文字正后方，与等级页同口径）。
-                // 本轮（0136）第 11 条：成就页与账号页同款 beta 徽章
-                // （页面属性，手机/Pad 都带）。
-                titleBadge = if (sub == SettingsSub.Account || sub == SettingsSub.Achievements) "beta" else null,
-                trailing = {
-                    TokiGlassIconButton(
-                        icon = Icons.Rounded.Close,
-                        label = if (sub == null) stringResource(R.string.settings_close) else stringResource(R.string.common_back),
-                        hazeState = hazeState,
-                        // 本轮（0136）第 11 条：与返回键同优先序——
-                        // 成就详情打开时先关详情。
-                        onClick = {
+        Column(Modifier.fillMaxSize().then(Modifier.predictiveBackTransform(predictiveState))) {
+            // 批次 B 第 9 项：一级页去除标题与关闭按钮，与「更多」
+            // 页统一（关闭走下滑/遮罩/系统返回）；二级页只给裸排
+            // 返回按钮 + 标题（无底色、无边框、无玻璃 chip）。
+            // 批次 D Pad 6：Pad 同走底部 sheet 后有下滑/遮罩关闭，
+            // 裸关闭图标去掉，手机/Pad 同口径。
+            if (sub != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sub != null) {
+                        IconButton(onClick = {
                             if (sub == SettingsSub.Achievements && achievementSource != null) achievementSource = null
-                            else if (sub != null) sub = null
-                            else onClose()
-                        },
-                    )
-                },
-            )
+                            else sub = null
+                        }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.common_back),
+                            )
+                        }
+                        TokiText(
+                            stringResource(sub!!.titleRes),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        if (sub == SettingsSub.Account || sub == SettingsSub.Achievements) {
+                            BetaBadge(Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            }
             // 本轮（0128）第 1 条 b：内容 Box 不再留 bottom 24dp——旧
             // 实现列表与底部淡出都停在距屏底 24dp 处、下方空一条。
             // 内容直达屏底，呼吸位移进列表自己的 contentPadding。
-            Box(Modifier.weight(1f).padding(horizontal = 24.dp).padding(bottom = if (pad && bottomPadding != androidx.compose.ui.unit.Dp.Unspecified) bottomPadding else 0.dp)) {
-                                if (pad) {
-                    // 本轮（0136）第 10 条：Pad 改滑动主从——点入口后
-                    // 入口列整体左移到「4」位、账号区左滑出、二级页
-                    // 内容在右「6」区打开；返回反向滑回。实现与动画
-                    // 口径见 PadSettingsSlidingLayout。手机仍走下方
-                    // AnimatedContent 整页切换（原路径逐字不变）。
-                    PadSettingsSlidingLayout(
-                        sheetBg = sheetBg,
-                        sub = sub,
-                        accountContent = {
-                            mainAccountSections(
-                                vm, theme, onTheme, profile, authState, qqProfile,
-                                neteaseEnabled, qqEnabled, qqLoggedIn,
-                                customAvatarPath, customDisplayName, customUserId,
-                                { showLogin = it },
-                                { showQqLogin = it }, { sourceConfirm = it },
-                                shownGroups,
-                            ) { sub = it }
-                        },
-                        entryContent = {
-                            mainEntrySections(
-                                vm, theme, onTheme, profile, authState, qqProfile,
-                                neteaseEnabled, qqEnabled, qqLoggedIn,
-                                customAvatarPath, customDisplayName, customUserId,
-                                { showLogin = it },
-                                { showQqLogin = it }, { sourceConfirm = it },
-                                shownGroups,
-                                selectedSub = sub,
-                            ) { sub = it }
-                        },
-                        subListState = { targetSub -> listStates.getOrPut(targetSub) { LazyListState() } },
-                        subContent = { targetSub ->
-                            when (targetSub) {
-                                SettingsSub.General -> generalSection(vm)
-                                SettingsSub.Storage -> storageSection(vm)
-                                SettingsSub.Personalize -> personalizeSection(vm, theme, onTheme)
-                                SettingsSub.Audio -> audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
-                                SettingsSub.Lyrics -> lyricsSection(vm)
-                                SettingsSub.Achievements -> achievementsSection(vm, profile, pad = true, detailLabel = achievementSource) { achievementSource = it }
-                                SettingsSub.Account -> accountSection(vm)
-                            }
-                        },
-                    )
-                } else {
+            // 批次 D Pad 6：Pad「我的」跟随底部 sheet 设计——全屏
+            // 主从废除，账号区 + 入口同列（mainSections 原顺序），
+            // 二级页在 sheet 内层级推进（AnimatedContent 推/退，
+            // 返回 + 标题裸排）；内容列 Pad 限宽 720dp 居中，
+            // sheet 本体全宽、底边贴屏。手机不限宽、原样。
+            Box(
+                Modifier.weight(1f)
+                    .align(Alignment.CenterHorizontally)
+                    .then(if (pad) Modifier.widthIn(max = 720.dp) else Modifier)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = if (pad && bottomPadding != androidx.compose.ui.unit.Dp.Unspecified) bottomPadding else 0.dp),
+            ) {
                 Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = sub,
@@ -514,7 +503,6 @@ fun SettingsOverlay(
                 }
                 }
                 }
-                }
                 // 0.1.16 第 2 条：登录弹窗移出 LazyColumn——之前是零高度的
                 // list item，spacedBy(12.dp) 下会在列表底多出空隙；
                 // AlertDialog 是独立窗口，放哪里渲染都一样。
@@ -544,149 +532,6 @@ fun SettingsOverlay(
             }
         }
     }
-}
-
-/**
- * 「我的」Pad 滑动主从布局（本轮 0136 第 10 条，替代 0130 第 5 条
- * 的静态双列 + 整页二级页）：一级态 = 账号区（4) + 入口列（6)；
- * 点任一入口后进入主从态——账号区整体向左滑出（固定宽、只做位移、
- * 被父容器裁掉），入口列左移到「4」位落成主栏（宽 6→4)，二级页
- * 内容从右缘滑入「6」区；返回时同一进度反向播放。两态共用一个
- * 0→1 进度（animateFloatAsState，360ms FastOutSlowIn)，三列的位移
- * 全走 Modifier.offset 的布局阶段 lambda——动画期间不触发重组、
- * 不改任何模糊：覆盖页根部的 85dp 玻璃采样的是静止的下层页面、
- * 三列内容本身都是实色卡（无 haze)，滑动不产生逐帧重采样（与
- * 第 3 条「更多」面板的卡顿教训同源处理）。入口列宽 6→4 的变化
- * 会让其 LazyColumn 逐帧重排——行内容是简单卡行，代价可控，且
- * 这是「入口列落位成 4」本身要求的几何。滚动状态：账号/入口两
- * 列由 PadSettingsColumn 内部 remember（布局全程不卸载、位置不
- * 丢）；二级页列按 sub 从外层 listStates 取（与手机同口径）。
- * 退场动画期间 shownSub 保留将退出的二级页，进度归零才卸载；
- * 主从态下点另一入口直接换 shownSub 内容（面板不位移）。
- * 打开中的入口行带选中态（primaryContainer，见 SubRow)。
- */
-@Composable
-private fun PadSettingsSlidingLayout(
-    sheetBg: Color,
-    sub: SettingsSub?,
-    accountContent: LazyListScope.() -> Unit,
-    entryContent: LazyListScope.() -> Unit,
-    subListState: (SettingsSub) -> LazyListState,
-    subContent: LazyListScope.(SettingsSub) -> Unit,
-) {
-    var shownSub by remember { mutableStateOf<SettingsSub?>(null) }
-    LaunchedEffect(sub) { if (sub != null) shownSub = sub }
-    val progress by animateFloatAsState(
-        targetValue = if (sub != null) 1f else 0f,
-        animationSpec = TokiMotion.cirroSpring(360, 0f),
-        label = "settings-pad-master-detail",
-    )
-    LaunchedEffect(progress) { if (progress == 0f && sub == null) shownSub = null }
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val gap = 16.dp
-        val accountW = (maxWidth - gap) * 0.4f
-        val entriesW = (maxWidth - gap) * 0.6f
-        val density = LocalDensity.current
-        val accountShiftPx = with(density) { (accountW + gap).toPx() }
-        val gapPx = with(density) { gap.toPx() }
-        if (progress < 1f) {
-            PadSettingsColumn(
-                Modifier.width(accountW).offset { IntOffset(-(progress * accountShiftPx).roundToInt(), 0) },
-                sheetBg, accountContent,
-            )
-        }
-        PadSettingsColumn(
-            Modifier
-                .width(entriesW + (accountW - entriesW) * progress)
-                .offset { IntOffset(((1f - progress) * accountShiftPx).roundToInt(), 0) },
-            sheetBg, entryContent,
-        )
-        val currentSub = shownSub
-        if (currentSub != null) {
-            val detailState = remember(currentSub) { subListState(currentSub) }
-            Box(
-                Modifier.width(entriesW).offset {
-                    val entriesX = (1f - progress) * accountShiftPx
-                    val entriesWPx = with(density) { (entriesW + (accountW - entriesW) * progress).toPx() }
-                    IntOffset((entriesX + entriesWPx + gapPx).roundToInt(), 0)
-                },
-            ) {
-                SettingsSubColumn(sheetBg, detailState) { subContent(currentSub) }
-            }
-        }
-    }
-}
-
-/**
- * 二级页列（本轮 0136 第 10 条）：与手机版二级页同一副外壳——
- * LazyColumn（顶 12dp / 组间 12dp / 底 24dp）+ 按滚动状态出没的
- * 上下淡出（口径与 SettingsOverlay 原二级页块逐字一致），Pad
- * 主从布局的右区用它装二级页内容。
- */
-@Composable
-private fun SettingsSubColumn(
-    sheetBg: Color,
-    listState: LazyListState,
-    content: LazyListScope.() -> Unit,
-) {
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-        val showTopFade by remember { derivedStateOf { listState.canScrollBackward } }
-        if (showTopFade) {
-            Box(
-                Modifier.fillMaxWidth().height(24.dp).align(Alignment.TopCenter).background(
-                    Brush.verticalGradient(listOf(sheetBg, Color.Transparent)),
-                ),
-            )
-        }
-        val showBottomFade by remember { derivedStateOf { listState.canScrollForward } }
-        if (showBottomFade) {
-            Box(
-                Modifier.fillMaxWidth().height(24.dp).align(Alignment.BottomCenter).background(
-                    Brush.verticalGradient(listOf(Color.Transparent, sheetBg)),
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PadSettingsColumn(
-    modifier: Modifier,
-    sheetBg: Color,
-    content: LazyListScope.() -> Unit,
-) {
-    val listState = rememberLazyListState()
-    Box(modifier.fillMaxHeight()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-        val showTopFade by remember { derivedStateOf { listState.canScrollBackward } }
-        if (showTopFade) {
-            Box(
-                Modifier.fillMaxWidth().height(24.dp).align(Alignment.TopCenter).background(
-                    Brush.verticalGradient(listOf(sheetBg, Color.Transparent)),
-                ),
-            )
-        }
-        val showBottomFade by remember { derivedStateOf { listState.canScrollForward } }
-        if (showBottomFade) {
-            Box(
-                Modifier.fillMaxWidth().height(24.dp).align(Alignment.BottomCenter).background(
-                    Brush.verticalGradient(listOf(Color.Transparent, sheetBg)),
-                ),
-            )
-        }
     }
 }
 
@@ -793,11 +638,24 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 }
             }
         }
+        // 批次 B 第 8 项：头像卡同走面板主题玻璃底。
+        val avatarSheetGlass = LocalTokiSheetGlass.current
         Card(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                .then(settingsGroupEnterModifier("main-avatar", 0, shownGroups)),
+                .then(settingsGroupEnterModifier("main-avatar", 0, shownGroups))
+                .then(
+                    if (avatarSheetGlass != null) {
+                        Modifier.clip(RoundedCornerShape(20.dp))
+                            .tokiSheetButtonGlass(avatarSheetGlass.hazeState, avatarSheetGlass.veilColor)
+                    } else {
+                        Modifier
+                    },
+                ),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            colors = CardDefaults.cardColors(
+                containerColor = if (avatarSheetGlass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = avatarSheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
+            ),
         ) {
             Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
@@ -813,7 +671,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                             spotColor = Color.Black.copy(alpha = 0.25f),
                         ),
                     ) {
-                        Avatar(customAvatarPath.ifBlank { profile?.avatarUrl ?: "" }, 64)
+                        // 网易云登录只保留头像入口：未登录/登录过期时
+                        // 点头像扫码登录（页内二维码按钮与源行「登录」
+                        // 已去掉，登录时页内入口用不了）。
+                        Box(
+                            if (profile == null || authState == AuthState.Expired) {
+                                Modifier.clip(CircleShape).clickable { onShowLogin(true) }
+                            } else {
+                                Modifier
+                            },
+                        ) {
+                            Avatar(customAvatarPath.ifBlank { profile?.avatarUrl ?: "" }, 64)
+                        }
                     }
                     Box(
                         Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape)
@@ -909,11 +778,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                     }
                 }
             }
-            if (profile == null) {
-                Button(onClick = { onShowLogin(true) }, Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).height(56.dp)) {
-                    TokiText(stringResource(R.string.settings_qr_login))
-                }
-            }
         }
     }
     // 第六轮第 19 项：网易云 / QQ 各一 logo 行——左侧源专属图标
@@ -942,7 +806,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 enabled = neteaseEnabled,
                 onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.NETEASE, it)) },
                 onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.NETEASE)) },
-                onLogin = { onShowLogin(true) },
+                // 网易云页内登录入口已去掉，只保留头像登录。
+                onLogin = null,
                 // 0.1.15 第 21 项：两源行同组（首项）。
                 position = SegmentPosition.First,
             )
@@ -971,8 +836,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
     // 0.1.16 第 2 条：过期提示是独立一组（stagger 第 2 档），上下
     // 8dp 边距删掉——组间 12dp 由 spacedBy 给。
     if (authState == AuthState.Expired) item {
+        // 过期提示只提示、不作入口：重新登录点头像。
         Card(
-            onClick = { onShowLogin(true) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
                 .then(settingsGroupEnterModifier("main-expired", 2, shownGroups)),
             shape = MaterialTheme.shapes.extraLarge,
@@ -1024,19 +889,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-entries", 3, shownGroups)),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, selected = selectedSub == SettingsSub.General)
+            SubRow(stringResource(R.string.settings_general), stringResource(R.string.settings_general_desc), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, selected = selectedSub == SettingsSub.General)
             // 0.1.21 追加：存储入口（通用下方）——占用总览/缓存清理/三桶占用。
-            SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Storage)
-            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Personalize)
-            SubRow(stringResource(R.string.settings_audio), onClick = { onOpenSub(SettingsSub.Audio) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Audio)
-            SubRow(stringResource(R.string.settings_lyrics), onClick = { onOpenSub(SettingsSub.Lyrics) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Lyrics)
+            SubRow(stringResource(R.string.settings_storage), stringResource(R.string.settings_storage_desc), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Storage)
+            SubRow(stringResource(R.string.settings_design), stringResource(R.string.settings_design_desc), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Personalize)
+            SubRow(stringResource(R.string.settings_audio), stringResource(R.string.settings_audio_desc), onClick = { onOpenSub(SettingsSub.Audio) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Audio)
+            SubRow(stringResource(R.string.settings_lyrics), stringResource(R.string.settings_lyrics_desc), onClick = { onOpenSub(SettingsSub.Lyrics) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Lyrics)
             // 0.1.13 第 12 项：成就页入口（加入天数搬进成就页）。
-            SubRow(stringResource(R.string.settings_achievements), onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Achievements)
+            SubRow(stringResource(R.string.settings_achievements), stringResource(R.string.settings_achievements_desc), onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Achievements)
             // 本轮（0124）第 18 项：「Toki 账号」二级页（Google 绑定 +
             // Drive 同步）——替换 0.1.21 的「管理你的 Toki 账号」占位
             // 入口（原为只弹提示的假入口）。
             // 本轮（0127）第 6 条：改名「账号」，行内标题后带 beta 徽章。
-            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Last, badge = "beta", selected = selectedSub == SettingsSub.Account)
+            SubRow(stringResource(R.string.settings_account), stringResource(R.string.settings_account_desc), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Last, badge = "beta", selected = selectedSub == SettingsSub.Account)
         }
     }
 }
@@ -1049,6 +914,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
 @Composable
 private fun SubRow(
     title: String,
+    // 批次 B 第 9 项：选项介绍（20–50 字），标题下方次级行。
+    description: String? = null,
     onClick: () -> Unit,
     position: SegmentPosition = SegmentPosition.Single,
     // 本轮（0127）第 6 条：标题后的小徽章（如「账号」的 "beta"），
@@ -1060,31 +927,68 @@ private fun SubRow(
     // 歌手页 SectionPill 选中 = 主色系的既有做法同族）。手机不传。
     selected: Boolean = false,
 ) {
+    // 批次 B 第 8 项：入口卡底走面板主题玻璃（模糊 + 封面主题
+    // 色）；选中态（Pad 主从）改 accent 填充 + 成对字色。
+    val sheetGlass = LocalTokiSheetGlass.current
+    val cardShape = segmentedCorners(position, 28.dp)
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        shape = segmentedCorners(position, 28.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            .then(
+                if (sheetGlass != null && !selected) {
+                    Modifier.clip(cardShape)
+                        .tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor)
+                } else {
+                    Modifier
+                },
+            ),
+        shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = when {
+                selected -> sheetGlass?.accentColor ?: MaterialTheme.colorScheme.primaryContainer
+                sheetGlass != null -> Color.Transparent
+                else -> MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = when {
+                selected -> sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer
+                sheetGlass != null -> sheetGlass.contentColor
+                else -> MaterialTheme.colorScheme.onSurface
+            },
         ),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TokiText(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else Color.Unspecified,
-            )
-            if (badge != null) {
-                BetaBadge(Modifier.padding(start = 8.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TokiText(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer else Color.Unspecified,
+                    )
+                    if (badge != null) {
+                        BetaBadge(Modifier.padding(start = 8.dp))
+                    }
+                }
+                if (description != null) {
+                    TokiText(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) {
+                            (sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer).copy(alpha = 0.75f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -2081,7 +1985,8 @@ private fun SourceRow(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onLogout: () -> Unit,
-    onLogin: () -> Unit,
+    // null = 无页内登录入口（网易云只保留头像登录）。
+    onLogin: (() -> Unit)?,
     // 0.1.15 第 21 项：源行同组分段圆角（NeteaseMusic 首项、QQMusic 中项、YouTubeMusic 末项）。
     position: SegmentPosition = SegmentPosition.Single,
     // 本轮（0124）第 19 项：无账号的源（YouTubeMusic）为 false——不显示
@@ -2091,11 +1996,25 @@ private fun SourceRow(
     // 本轮（0128）第 17 条：整行可点切换（卡片层 onClick，按压指示
     // 覆盖整卡；与 Switch 同门控——需登录且未登录时不响应；行内
     // 退出/登录按钮各自消费点按，不受影响）。
+    // 批次 B 第 8 项：源行卡同走面板主题玻璃底。
+    val sheetGlass = LocalTokiSheetGlass.current
+    val cardShape = segmentedCorners(position, 28.dp)
     Card(
         onClick = { if (!requiresLogin || loggedIn) onToggle(!enabled) },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        shape = segmentedCorners(position, 28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            .then(
+                if (sheetGlass != null) {
+                    Modifier.clip(cardShape)
+                        .tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor)
+                } else {
+                    Modifier
+                },
+            ),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (sheetGlass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = sheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),
@@ -2125,7 +2044,7 @@ private fun SourceRow(
                 }
             }
             TokiSwitch(checked = enabled, onCheckedChange = onToggle, enabled = !requiresLogin || loggedIn)
-            if (!loggedIn && requiresLogin) {
+            if (!loggedIn && requiresLogin && onLogin != null) {
                 TextButton(onClick = onLogin) { TokiText(stringResource(R.string.settings_login)) }
             }
         }
@@ -2270,9 +2189,10 @@ private fun CaptchaWebViewDialog(url: String, onDismiss: () -> Unit) {
 
 
 /**
- * 「我的」页外壳（2026-12-13 第 10 项）：手机 = 两档面板
- * （TokiTwoDetentSheet，默认 2/3、上滑撑满、遮罩/返回关闭）；
- * Pad = 原全屏覆盖（吞触摸 + 玻璃底）。
+ * 「我的」页外壳（批次 D Pad 6）：手机/Pad 同一底部弹出 sheet
+ * （TokiTwoDetentSheet，默认 2/3、上滑撑满到状态栏下、底边贴合
+ * 屏幕底边全宽，下滑/遮罩/返回关闭）；Pad 全屏覆盖 + 主从已
+ * 废除，pad 仅决定内容限宽（见 SettingsOverlay）。
  */
 @Composable
 private fun SettingsSheetShell(
@@ -2281,19 +2201,12 @@ private fun SettingsSheetShell(
     background: Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (pad) {
-        val touchSwallow = remember { MutableInteractionSource() }
-        Box(
-            Modifier.fillMaxSize()
-                .clickable(interactionSource = touchSwallow, indication = null) { }
-                .then(background),
-        ) { content() }
-    } else {
-        com.tokimusic.app.ui.components.TokiTwoDetentSheet(
-            onDismiss = onClose,
-            background = background,
-        ) {
-            Box(Modifier.weight(1f)) { content() }
-        }
+    @Suppress("UNUSED_EXPRESSION")
+    pad // 内容限宽在 SettingsOverlay 内按 pad 处理，外壳同形态。
+    com.tokimusic.app.ui.components.TokiTwoDetentSheet(
+        onDismiss = onClose,
+        background = background,
+    ) {
+        Box(Modifier.weight(1f)) { content() }
     }
 }

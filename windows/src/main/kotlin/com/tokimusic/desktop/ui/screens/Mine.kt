@@ -99,7 +99,12 @@ import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.components.segmentedCorners
 import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.theme.TokiLogoutRed
-import com.tokimusic.desktop.ui.theme.settingsSheetGlassFallback
+import com.tokimusic.desktop.ui.theme.LocalTokiSheetGlass
+import com.tokimusic.desktop.ui.theme.TokiDarkSheetTheme
+import com.tokimusic.desktop.ui.theme.TokiSheetGlassStyle
+import com.tokimusic.desktop.ui.theme.sheetButtonGlassColor
+import com.tokimusic.desktop.ui.theme.sheetButtonTheme
+import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,7 +130,7 @@ private sealed interface SourceConfirm {
 }
 
 /** 与 windows/build.gradle.kts 的 version 同步（关于 / 检查更新用）。 */
-internal const val APP_VERSION = "261201"
+internal const val APP_VERSION = "261202"
 private const val TOKIUI_VERSION = "0.2.0-beta1"
 
 /** Android components/NeteaseBadgeBackground（源图标品牌色 #FF5757）。 */
@@ -135,18 +140,13 @@ private val NeteaseBrand = Color(0xFFFF5757)
 private val QqBrand = Color(0xFF31C27C)
 
 /**
- * 「我的」下拉面板（0148，用户定版形态，取代 0141 的全屏页）：
- * 点标题栏头像后从其下方拉出的右侧大圆角面板——面板即「我的」页。
- * 结构 = 面板头（标题随二级页切换、账号/成就带 beta 徽章、右上玻璃
- * 返回/关闭钮）+ 单列内容（账号区 + 入口组，点入口在面板内滑入二级
- * 页，返回钮逐级退回）。底色与旧全屏页同口径：有当前歌曲时走
- * settingsSheet 玻璃 veil 的桌面合成色，否则 surfaceContainerLow。
- * 面板外点击 / Esc 关闭（壳根层承担命中与动画，见 MinePanelOverlay）。
- *
- * 与旧全屏页的形态差异（如实记录）：Pad 滑动主从在面板宽度下不成立，
- * 面板内恒为单列进退（旧 Compact 形态）；成就页在面板内走紧凑两级
- * （列表 → 详情），不走 Pad 4:6。各设置节本体（账号/通用/存储/设计/
- * 音频/歌词/成就/账号）与旧页逐节共用同一实现，未改一节。
+ * 「我的」两档底部面板（批次 B 第 8/9 项 + 批次 D Pad 6）：与
+ * 「更多」同一套设计——本体全宽贴窗口底边、内容限宽 720dp 居中、
+ * 2/3 + 撑满，黑底低模糊合成、内容恒深色系、按钮/卡片走当前
+ * 歌曲封面主题色（无当前歌曲时全局中性深色）。一级页去标题与
+ * 关闭钮（关闭走下滑/点手柄/遮罩）；二级页裸排返回 + 标题。
+ * 网易云登录只保留头像入口（点头像登录），页内二维码按钮与源行
+ * 「登录」已去掉；QQ 登录入口不受影响。
  */
 @Composable
 fun BoxScope.MinePanelOverlay(state: AppState) {
@@ -174,51 +174,51 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
 
     val currentSong = state.engine.current
     val coverColors = rememberCoverColors(currentSong?.picUrl ?: "")
-    val lightMode = !state.darkTheme
-    val sheetBg = (if (currentSong != null) settingsSheetGlassFallback(coverColors, lightMode) else null)
-        ?: MaterialTheme.colorScheme.surfaceContainerLow
+    // 批次 B 第 8 项：黑底低模糊 + 恒深色系 + 主题按钮；淡出跟随黑底。
+    val sheetBg = Color.Black
+    val sheetTheme = sheetButtonTheme(if (currentSong != null) coverColors else null)
+    val backdrop = tokiPageColor()
 
     val open = state.minePanelOpen
-    // 两档面板（大改版第 7 项）：头像触发，默认 2/3 窗高、拖手柄
-    // 撑满；标题固定「我的」（二级页显示其名）。玻璃同帧出现。
     if (open) {
-        TwoDetentSheet(onDismiss = { state.closeMine() }) {
+        TokiDarkSheetTheme(
+            TokiSheetGlassStyle(
+                veilColor = sheetTheme.containerStrong,
+                accentColor = sheetTheme.accent,
+                accentOnColor = sheetTheme.accentOn,
+                contentColor = sheetTheme.onContainer,
+                backdrop = backdrop,
+            ),
+        ) {
+        TwoDetentSheet(onDismiss = { state.closeMine() }, contentMaxWidth = 720.dp) {
             Column(Modifier.fillMaxSize()) {
-                // Panel header: title follows the sub page (with the beta
-                // badge on 账号/成就, as the old page header did); the
-                // glass chip steps back one level, or closes the panel
-                // from the top level.
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                // 批次 B 第 9 项：一级页去标题与关闭钮；二级页只给
+                // 裸排返回按钮 + 标题（无底色/边框/玻璃 chip）。
+                if (sub != null) {
                     Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        IconButton(onClick = {
+                            if (sub == SettingsSub.Achievements && achievementSource != null) {
+                                achievementSource = null
+                            } else {
+                                sub = null
+                            }
+                        }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回",
+                            )
+                        }
                         TokiText(
-                            sub?.title ?: "我的",
-                            style = MaterialTheme.typography.headlineSmall,
+                            sub!!.title,
+                            style = MaterialTheme.typography.titleLarge,
                         )
                         if (sub == SettingsSub.Account || sub == SettingsSub.Achievements) {
                             SettingsBetaBadge()
                         }
                     }
-                    TokiGlassIconButton(
-                        icon = if (sub == null) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-                        label = if (sub == null) "关闭" else "返回",
-                        strong = true,
-                        onClick = {
-                            if (sub == SettingsSub.Achievements && achievementSource != null) {
-                                achievementSource = null
-                            } else if (sub != null) {
-                                sub = null
-                            } else {
-                                state.closeMine()
-                            }
-                        },
-                    )
                 }
                 Box(Modifier.weight(1f).padding(horizontal = 24.dp)) {
                     val subContent: LazyListScope.(SettingsSub) -> Unit = { target ->
@@ -284,6 +284,7 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
                     }
                 }
             }
+        }
         }
     }
     // Dialogs render at the shell root (not inside the panel card) so
@@ -436,11 +437,20 @@ private fun LazyListScope.mainAccountSections(
                 else state.settings.customUserId.ifBlank { defaultCustomId(state.settings.firstLoginMs, profile.uid) },
             )
         }
+        // 批次 B 第 8 项：头像卡同走面板主题玻璃合成底。
+        val avatarSheetGlass = LocalTokiSheetGlass.current
         Card(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp)
                 .then(settingsGroupEnterModifier("main-avatar", 0, shownGroups)),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            colors = CardDefaults.cardColors(
+                containerColor = if (avatarSheetGlass != null) {
+                    sheetButtonGlassColor(avatarSheetGlass.veilColor, avatarSheetGlass.backdrop)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+                contentColor = avatarSheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
+            ),
         ) {
             Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
@@ -454,7 +464,17 @@ private fun LazyListScope.mainAccountSections(
                             spotColor = Color.Black.copy(alpha = 0.25f),
                         ),
                     ) {
-                        Avatar(state.settings.customAvatarPath.ifBlank { profile?.avatarUrl ?: "" }, 64)
+                        // 网易云登录只保留头像入口：未登录时点头像
+                        // 扫码登录（页内二维码按钮/源行登录已去掉）。
+                        Box(
+                            if (profile == null) {
+                                Modifier.clip(CircleShape).clickable { onLogin() }
+                            } else {
+                                Modifier
+                            },
+                        ) {
+                            Avatar(state.settings.customAvatarPath.ifBlank { profile?.avatarUrl ?: "" }, 64)
+                        }
                     }
                     Box(
                         Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape)
@@ -488,7 +508,7 @@ private fun LazyListScope.mainAccountSections(
                     )
                     if (profile == null) {
                         TokiText(
-                            "点击下方按钮扫码登录 NeteaseMusic",
+                            "点击头像扫码登录 NeteaseMusic",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -550,14 +570,6 @@ private fun LazyListScope.mainAccountSections(
                     }
                 }
             }
-            if (profile == null) {
-                Button(
-                    onClick = onLogin,
-                    Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).height(56.dp),
-                ) {
-                    TokiText("二维码登录")
-                }
-            }
         }
     }
     // 源行组（stagger 第 1 档）：NeteaseMusic / QQMusic 两行，
@@ -575,7 +587,8 @@ private fun LazyListScope.mainAccountSections(
                 enabled = state.neteaseEnabled,
                 onToggle = { onRequestConfirm(SourceConfirm.Toggle(it)) },
                 onLogout = { onRequestConfirm(SourceConfirm.Logout) },
-                onLogin = onLogin,
+                // 网易云页内登录入口已去掉，只保留头像登录。
+                onLogin = null,
                 position = SegmentPosition.First,
             )
             SourceRow(
@@ -610,13 +623,14 @@ private fun LazyListScope.mainEntrySections(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-entries", 3, shownGroups)),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SubRow("通用", onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, selected = selectedSub == SettingsSub.General)
-            SubRow("存储", onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Storage)
-            SubRow("设计", onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Personalize)
-            SubRow("音频", onClick = { onOpenSub(SettingsSub.Audio) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Audio)
-            SubRow("歌词", onClick = { onOpenSub(SettingsSub.Lyrics) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Lyrics)
-            SubRow("成就", onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Achievements)
-            SubRow("账号", onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Last, badge = "beta", selected = selectedSub == SettingsSub.Account)
+            // 批次 B 第 9 项：选项介绍 20–50 字（Android 同文案）。
+            SubRow("通用", "管理听歌记录上报、算法推荐、启动检查更新与关于信息。", onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, selected = selectedSub == SettingsSub.General)
+            SubRow("存储", "查看应用总占用与缓存大小，清理缓存并核对本地歌曲占用。", onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Storage)
+            SubRow("设计", "切换浅色模式与减少动效，并选择界面显示所用的语言。", onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Personalize)
+            SubRow("音频", "选择播放音质档位，并开启或关闭系统的空间音频效果。", onClick = { onOpenSub(SettingsSub.Audio) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Audio)
+            SubRow("歌词", "设置翻译与罗马音显示，以及实时、锁屏和悬浮歌词。", onClick = { onOpenSub(SettingsSub.Lyrics) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Lyrics)
+            SubRow("成就", "查看各来源的加入天数与陪伴记录，回顾你的听歌历程。", onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Achievements)
+            SubRow("账号", "绑定 Google 账号，用自己的 Drive 同步设置与等级。", onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Last, badge = "beta", selected = selectedSub == SettingsSub.Account)
         }
     }
 }
@@ -629,36 +643,73 @@ private fun LazyListScope.mainEntrySections(
 @Composable
 private fun SubRow(
     title: String,
+    description: String? = null,
     onClick: () -> Unit,
     position: SegmentPosition = SegmentPosition.Single,
     badge: String? = null,
     selected: Boolean = false,
 ) {
+    // 批次 B 第 8 项：入口卡底走面板主题玻璃合成；选中态 accent。
+    val sheetGlass = LocalTokiSheetGlass.current
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         shape = segmentedCorners(position, 28.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = when {
+                selected -> sheetGlass?.accentColor ?: MaterialTheme.colorScheme.primaryContainer
+                sheetGlass != null -> sheetButtonGlassColor(sheetGlass.veilColor, sheetGlass.backdrop)
+                else -> MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = when {
+                selected -> sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer
+                sheetGlass != null -> sheetGlass.contentColor
+                else -> MaterialTheme.colorScheme.onSurface
+            },
         ),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TokiText(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else Color.Unspecified,
-            )
-            if (badge != null) {
-                SettingsBetaBadge(Modifier.padding(start = 8.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TokiText(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) {
+                            sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            Color.Unspecified
+                        },
+                    )
+                    if (badge != null) {
+                        SettingsBetaBadge(Modifier.padding(start = 8.dp))
+                    }
+                }
+                if (description != null) {
+                    TokiText(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) {
+                            (sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer)
+                                .copy(alpha = 0.75f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) {
+                    sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
     }
@@ -667,7 +718,7 @@ private fun SubRow(
 /** beta 小徽章（Android BetaBadge：surfaceContainerHigh 底、6dp 圆角、
  *  labelSmall、onSurfaceVariant 字，与悬浮标题栏 titleBadge 同款）。 */
 @Composable
-private fun SettingsBetaBadge(modifier: Modifier = Modifier) {
+private fun SettingsBetaBadge(modifier: Modifier = Modifier.padding(start = 8.dp)) {
     Box(
         modifier.clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -703,11 +754,19 @@ private fun SourceRow(
     toggleEnabled: Boolean = loggedIn,
     brandColor: Color = NeteaseBrand,
 ) {
+    val sheetGlass = LocalTokiSheetGlass.current
     Card(
         onClick = { if (toggleEnabled) onToggle(!enabled) },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         shape = segmentedCorners(position, 28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        colors = CardDefaults.cardColors(
+            containerColor = if (sheetGlass != null) {
+                sheetButtonGlassColor(sheetGlass.veilColor, sheetGlass.backdrop)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = sheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),

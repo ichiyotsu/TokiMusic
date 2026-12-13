@@ -314,10 +314,19 @@ class CoverColorsTest {
     }
 
     @Test
-    fun detailCoverThemeOrNullFallsBackWithoutCover() {
+    fun detailCoverThemeForAlwaysThemesFromPageColors() {
+        // 2026-12-13 批次 A 第 3 项：详情页恒有主题色——无封面 /
+        // 取色回退暖棕时按页面渐变同源的暖棕生成色板，不再返回
+        // null 让整页退回中性色；明度档严格按模式分系。
         val colors = CoverColors(Color(0.45f, 0.1f, 0.08f), Color(0.2f, 0.05f, 0.04f))
-        assertTrue(detailCoverThemeOrNull(colors, "https://x/y.jpg", lightMode = true) != null)
-        assertTrue(detailCoverThemeOrNull(colors, "", lightMode = true) == null)
-        assertTrue(detailCoverThemeOrNull(CoverColorsFallback, "https://x/y.jpg", lightMode = false) == null)
+        val light = detailCoverThemeFor(colors, lightMode = true)
+        val dark = detailCoverThemeFor(colors, lightMode = false)
+        assertTrue(light.container.relativeLuminance() > dark.container.relativeLuminance())
+        val fallbackLight = detailCoverThemeFor(CoverColorsFallback, lightMode = true)
+        val fallbackDark = detailCoverThemeFor(CoverColorsFallback, lightMode = false)
+        assertTrue(fallbackLight.container.relativeLuminance() > 0.55)
+        assertTrue(fallbackDark.container.relativeLuminance() < 0.09)
+        // 暖棕回退色板保留暖色相（r 最大），与页面暖棕渐变同源。
+        assertTrue(fallbackDark.container.red > fallbackDark.container.blue)
     }
 }

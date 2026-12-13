@@ -200,14 +200,32 @@ internal fun lchToColor(tone: Float, chroma: Float, hueDeg: Float): Color {
 }
 
 /**
- * 详情页主题色是否可用：无封面或取色仍停在回退暖棕时返回 null，
- * 调用方回退现状，不硬套无关颜色（Android detailCoverThemeOrNull）。
+ * 详情页主题色（Android detailCoverThemeFor，批次 A 第 3 项）：恒有
+ * 主题色，不再有「无主题色」页面。无封面 / 取色回退暖棕 / 灰度封面
+ * 时按同一份 coverColors 生成色板（与页面渐变同源）；明度档严格按
+ * 模式分系（浅色淡系 / 深色暗系），不按封面亮度串档。
  */
-fun detailCoverThemeOrNull(coverColors: CoverColors, coverUrl: String, lightMode: Boolean): DetailCoverTheme? =
-    if (coverUrl.isBlank() || coverColors == CoverColorsFallback) {
-        null
+fun detailCoverThemeFor(coverColors: CoverColors, lightMode: Boolean): DetailCoverTheme =
+    detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
+
+/**
+ * 两档面板按钮主题（Android sheetButtonTheme，批次 B 第 7/8 项）：
+ * 面板恒黑底，按钮恒取封面色深色系，与应用深浅模式无关；无封面
+ * 语境（「我的」无当前歌曲）给全局中性深色，不硬套无关色相。
+ */
+fun sheetButtonTheme(coverColors: CoverColors?): DetailCoverTheme =
+    if (coverColors != null) {
+        detailCoverTheme(coverColors.top, coverColors.bottom, lightMode = false)
     } else {
-        detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
+        DetailCoverTheme(
+            container = Color(0xFF2C2C2E),
+            containerStrong = Color(0xFF3D3D4E),
+            onContainer = Color.White,
+            title = Color.White,
+            titleDim = Color.White.copy(alpha = 0.78f),
+            accent = TokiPlayKey,
+            accentOn = TokiPlayKeyIcon,
+        )
     }
 
 fun coverGradientFromPixels(pixels: IntArray): Pair<Int, Int> {

@@ -57,7 +57,7 @@ import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.detailCoverThemeOrNull
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.TokiPlayKey
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
@@ -83,8 +83,15 @@ fun AlbumDetailScreen(
     // 歌曲都从 QqClient 取；QQ 模式下 albumId 传 0L 占位）。
     qqMid: String? = null,
     onOpenQqArtist: (String) -> Unit = {},
-    // 2026-12-11 第 1 项：上报封面取色给根层（顶栏/MiniPlayer 主题色）。
+    // 2026-12-11 第 1 项：上报封面取色给根层（顶栏/MiniPlayer 主题色）；
+    // 批次 A 第 3 项起恒上报。
     onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
+    // 批次 A 第 4 项：列表离顶状态上报（顶栏悬浮件淡阴影）。
+    onScrolledChange: (Boolean) -> Unit = {},
+    // 批次 D Pad 4：专辑页此前无 Pad 分栏（恒手机单列），现同
+    // 统一 4:6 模板；topPadding = 板块停靠顶（顶栏高）。
+    pad: Boolean = false,
+    topPadding: Dp = 0.dp,
 ) {
     var detail by remember { mutableStateOf<Pair<Album, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -124,9 +131,9 @@ fun AlbumDetailScreen(
     }
     val coverColors = rememberCoverColors(if (isQq) qqAlbumId(qqMid!!) else albumId, album.coverUrl)
     val lightMode = !LocalDarkTheme.current
-    val detailTheme = detailCoverThemeOrNull(coverColors, album.coverUrl, lightMode)
-    LaunchedEffect(coverColors, album.coverUrl) {
-        onCoverColors(if (detailTheme != null) coverColors else null)
+    val detailTheme = detailCoverThemeFor(coverColors, lightMode)
+    LaunchedEffect(coverColors) {
+        onCoverColors(coverColors)
     }
     val playerState by vm.player.state.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
@@ -142,10 +149,13 @@ fun AlbumDetailScreen(
         coverName = album.name,
         coverColors = coverColors,
         gradientBottom = tokiPageColor(),
+        pad = pad,
+        padListTopPadding = topPadding,
         bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
+        onScrolledChange = onScrolledChange,
         loadError = loadError && detail == null,
         errorContent = {
             Column(
@@ -153,8 +163,8 @@ fun AlbumDetailScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TokiText(stringResource(R.string.album_load_failed), style = MaterialTheme.typography.titleMedium, color = Color.White)
-                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+                TokiText(stringResource(R.string.album_load_failed), style = MaterialTheme.typography.titleMedium, color = detailTheme.title)
+                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = detailTheme.titleDim)
                 FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
             }
         },
@@ -170,7 +180,7 @@ fun AlbumDetailScreen(
                 TokiText(
                     album.artistText,
                     style = MaterialTheme.typography.titleSmall,
-                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
+                    color = detailTheme.titleDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (artistClickable) {
@@ -187,16 +197,17 @@ fun AlbumDetailScreen(
             }
             com.tokimusic.app.ui.components.DetailTitle(
                 album.name,
-                detailTheme?.title ?: coverColors.onCoverText(),
+                detailTheme.title,
             )
             Spacer(Modifier.height(16.dp))
             if (tracks.isNotEmpty()) {
                 com.tokimusic.app.ui.components.DetailPlayControls(
                     playMode = playMode,
-                    modeButtonBg = detailTheme?.container ?: coverColors.onCoverButtonBg(),
-                    modeIconTint = detailTheme?.onContainer ?: coverColors.onCoverText(),
-                    playButtonBg = detailTheme?.accent,
-                    playIconTint = detailTheme?.accentOn,
+                    // 批次 A 第 2 项：顺序钮走主题强档（专辑页无下载钮）。
+                    modeButtonBg = detailTheme.containerStrong,
+                    modeIconTint = detailTheme.onContainer,
+                    playButtonBg = detailTheme.accent,
+                    playIconTint = detailTheme.accentOn,
                     onPlayAll = { vm.play(tracks, 0, album.name) },
                     onToggleMode = {
                         vm.player.setPlayMode(
@@ -209,7 +220,7 @@ fun AlbumDetailScreen(
             TokiText(
                 stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
                 style = MaterialTheme.typography.bodyMedium,
-                color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
+                color = detailTheme.titleDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -222,7 +233,7 @@ fun AlbumDetailScreen(
                         stringResource(R.string.common_no_songs),
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = coverColors.onCoverTextDim(),
+                        color = detailTheme.titleDim,
                     )
                 }
             }

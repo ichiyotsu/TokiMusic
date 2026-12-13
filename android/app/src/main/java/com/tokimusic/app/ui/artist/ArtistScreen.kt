@@ -64,7 +64,7 @@ import com.tokimusic.app.player.detailPlayButtonState
 import com.tokimusic.app.ui.components.TokiDialog
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.detailCoverThemeOrNull
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.TokiText
@@ -107,8 +107,11 @@ fun ArtistScreen(
     pad: Boolean = false,
     // 本轮（0132）第 3 条 a：顶栏高（Pad 列表顶距用，透传脚手架）。
     topPadding: Dp = 0.dp,
-    // 2026-12-11 第 1 项：上报封面取色给根层（顶栏/MiniPlayer 主题色）。
+    // 2026-12-11 第 1 项：上报封面取色给根层（顶栏/MiniPlayer 主题色）；
+    // 批次 A 第 3 项起恒上报。
     onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
+    // 批次 A 第 4 项：列表离顶状态上报（顶栏悬浮件淡阴影）。
+    onScrolledChange: (Boolean) -> Unit = {},
 ) {
     var artist by remember { mutableStateOf<Artist?>(null) }
     var allSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -194,9 +197,9 @@ fun ArtistScreen(
     val coverColors = rememberCoverColors(if (isQq) qqArtistId(qqMid!!) else artistId, a?.picUrl ?: "")
     // 2026-12-11 第 1/2 项：封面主题色板 + 长按行内展开状态。
     val lightMode = !LocalDarkTheme.current
-    val detailTheme = detailCoverThemeOrNull(coverColors, a?.picUrl ?: "", lightMode)
-    LaunchedEffect(coverColors, a?.picUrl) {
-        onCoverColors(if (detailTheme != null) coverColors else null)
+    val detailTheme = detailCoverThemeFor(coverColors, lightMode)
+    LaunchedEffect(coverColors) {
+        onCoverColors(coverColors)
     }
     var expandedIndex by remember(allSongs) { mutableStateOf<Int?>(null) }
     val likedIds by vm.likedIds.collectAsState()
@@ -252,27 +255,19 @@ fun ArtistScreen(
         coverColors = coverColors,
         gradientBottom = tokiPageColor(),
         pad = pad,
-        // 本轮（0136）第 7 条：Pad 歌手页改 5:5（此前走脚手架默认
-        // 4:6）——左半歌手信息（封面半高 + 标题块），右半歌曲/专辑
-        // 列表，与脚手架既有信息结构一致、只是权重改平分。
-        padInfoWeight = 5f,
-        padListWeight = 5f,
-        // 本轮（0136）第 7 条：pill 行悬浮——Pad 的停靠 top 与流内
-        // 停靠位置同值（artistPillListTopPaddingDp，即与关注钮同行
-        // 的列表顶）；手机的停靠 top = 顶栏高 topPadding（pill 钉
-        // 在悬浮标题栏正下方，行内自带 8dp 上下 padding 即与标题
-        // 之间的现有间距）。
+        // 批次 D Pad 4：歌手页同统一 4:6 模板（旧 Pad 5:5 废除）；
+        // pill 行流内是列表首项（与标题顶对齐），滚过后作悬浮替身
+        // 停靠在列表板块顶内侧随板块穿越封面；手机停靠 top =
+        // 顶栏高。板块停靠顶 = 顶栏高（关注钮下方）。
         floatingHeader = artistPillRow,
-        floatingHeaderTopPadding = if (pad) artistPillListTopPaddingDp(topPadding.value).dp else topPadding,
-        // 本轮（0132）第 14 条 (1)(2)：Pad 列表顶对齐口径——第一项
-        // pill 行与顶栏关注钮同行居中、歌曲行从钮以下开始（几何见
-        // artistPillListTopPaddingDp）；手机该参数不被脚手架使用。
-        padListTopPadding = if (pad) artistPillListTopPaddingDp(topPadding.value).dp else topPadding,
+        floatingHeaderTopPadding = topPadding,
+        padListTopPadding = topPadding,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
         bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
+        onScrolledChange = onScrolledChange,
         onListScrolling = { expandedIndex = null },
         loadError = loadError && a == null,
         errorContent = {
@@ -281,13 +276,13 @@ fun ArtistScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TokiText(stringResource(R.string.artist_load_failed), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TokiText(stringResource(R.string.artist_load_failed), style = MaterialTheme.typography.titleMedium, color = detailTheme.title)
+                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = detailTheme.titleDim)
                 FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
             }
         },
         titleBlock = {
-            DetailTitle(a?.name ?: stringResource(R.string.common_loading), detailTheme?.title ?: coverColors.onCoverText())
+            DetailTitle(a?.name ?: stringResource(R.string.common_loading), detailTheme.title)
             val counts = a?.let {
                 listOf(
                     if (it.musicSize > 0) stringResource(R.string.artist_song_count, it.musicSize) else "",
@@ -309,7 +304,7 @@ fun ArtistScreen(
             } ?: ""
             if (counts.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = detailTheme?.titleDim ?: coverColors.onCoverTextDim())
+                TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = detailTheme.titleDim)
             }
             a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
                 Spacer(Modifier.height(8.dp))
@@ -322,7 +317,7 @@ fun ArtistScreen(
                     TokiText(
                         desc,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = coverColors.onCoverTextDim(),
+                        color = detailTheme.titleDim,
                         maxLines = if (expanded) Int.MAX_VALUE else 3,
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { if (it.hasVisualOverflow) overflow = true },
@@ -332,7 +327,7 @@ fun ArtistScreen(
                         TokiText(
                             if (expanded) stringResource(R.string.artist_collapse) else stringResource(R.string.artist_expand),
                             style = MaterialTheme.typography.bodySmall,
-                            color = coverColors.onCoverTextDim(),
+                            color = detailTheme.titleDim,
                         )
                     }
                 }
@@ -347,10 +342,11 @@ fun ArtistScreen(
                     // 单按钮只切顺序/随机。之前是封面取色的单 pill。
                     DetailPlayControls(
                         playMode = playMode,
-                        modeButtonBg = detailTheme?.container ?: coverColors.onCoverButtonBg(),
-                        modeIconTint = detailTheme?.onContainer ?: coverColors.onCoverText(),
-                        playButtonBg = detailTheme?.accent,
-                        playIconTint = detailTheme?.accentOn,
+                        // 批次 A 第 2 项：顺序钮走主题强档（歌手页无下载钮）。
+                        modeButtonBg = detailTheme.containerStrong,
+                        modeIconTint = detailTheme.onContainer,
+                        playButtonBg = detailTheme.accent,
+                        playIconTint = detailTheme.accentOn,
                         buttonState = detailButtonState,
                         onPlayAll = {
                             if (detailButtonState == DetailPlayButtonState.Play) {
@@ -366,7 +362,7 @@ fun ArtistScreen(
                 TokiText(
                     stringResource(R.string.playlist_count_duration, allSongs.size, formatTotalDurationMs(totalMs)),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = coverColors.onCoverTextDim(),
+                    color = detailTheme.titleDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -415,7 +411,7 @@ fun ArtistScreen(
                             stringResource(R.string.common_no_songs),
                             Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = coverColors.onCoverTextDim(),
+                            color = detailTheme.titleDim,
                         )
                     }
                 }
@@ -430,7 +426,7 @@ fun ArtistScreen(
                             // QQ 模式：专辑按 mid 进 QQ 专辑页；mid 为
                             // 空时不响应（QQ 专辑 id 与网易云不是同一
                             // 空间，不能进网易云专辑页）。
-                            AlbumCard(album, coverColors.onCoverText(), coverColors.onCoverTextDim()) {
+                            AlbumCard(album, detailTheme.title, detailTheme.titleDim) {
                                 if (isQq) {
                                     if (album.mid.isNotBlank()) onOpenQqAlbum(album.mid)
                                 } else onOpenAlbum(album.id)
@@ -446,7 +442,7 @@ fun ArtistScreen(
                         stringResource(R.string.artist_no_albums),
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = coverColors.onCoverTextDim(),
+                        color = detailTheme.titleDim,
                     )
                 }
             }

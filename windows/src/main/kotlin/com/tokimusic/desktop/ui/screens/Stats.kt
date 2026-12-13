@@ -251,7 +251,7 @@ fun ListeningStatsScreen(
             if (topSongs.isNotEmpty()) {
                 item { SectionTitle("最常听的歌曲") }
                 itemsIndexed(topSongs) { i, song ->
-                    SongRow(song, onLongPress = { state.openSongActions(it) }) {
+                    SongRow(song, onLongPress = { state.openSongActions(it) }, isCurrent = song.id == state.engine.current?.id, isPlaying = state.engine.playing) {
                         state.playSongs(topSongs, i)
                     }
                 }

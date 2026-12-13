@@ -95,6 +95,8 @@ fun MiniPlayer(
     onProTrigger: () -> Unit = {},
     /** 详情页主题（统一模板）：在详情页时 MiniPlayer 走主题色玻璃。 */
     theme: com.tokimusic.desktop.ui.theme.DetailCoverTheme? = null,
+    // 批次 A 第 4 项：详情页内恒 1 的极淡阴影边缘。
+    shadowAlpha: Float = 0f,
 ) {
     val lyricLine = miniPlayerLyricText(lyrics, positionMs, song.name)
     var proFiredWallMs by remember { mutableLongStateOf(0L) }
@@ -113,6 +115,7 @@ fun MiniPlayer(
     }
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .then(com.tokimusic.desktop.ui.theme.tokiFaintShadowModifier(shadowAlpha, shape))
             .clip(shape)
             .clickable {
                 if (System.currentTimeMillis() - proFiredWallMs > 600) onOpen()

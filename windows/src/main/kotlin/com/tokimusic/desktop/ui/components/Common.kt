@@ -1,5 +1,8 @@
 package com.tokimusic.desktop.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -9,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -63,7 +67,9 @@ import com.tokimusic.desktop.ui.theme.CoverColorsFallback
 import com.tokimusic.desktop.ui.theme.TokiWarmBottom
 import com.tokimusic.desktop.ui.theme.TokiWarmTop
 import com.tokimusic.desktop.ui.theme.coverColorsFromPixels
+import com.tokimusic.desktop.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
+import com.tokimusic.desktop.ui.theme.sheetButtonGlassColor
 import com.tokimusic.desktop.ui.theme.withInterRuns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -366,13 +372,24 @@ fun segmentedCorners(position: SegmentPosition, large: Dp, small: Dp = 4.dp): Ro
 fun TokiSettingsCard(
     position: SegmentPosition = SegmentPosition.Single,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    // Unspecified = 自动：两档面板内走主题色玻璃合成底（批次 B
+    // 第 7 项），面板外走 surfaceContainer。
+    containerColor: Color = Color.Unspecified,
     horizontalMargin: Dp = 4.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val sheetGlass = LocalTokiSheetGlass.current
     val cardModifier = Modifier.fillMaxWidth().padding(horizontal = horizontalMargin)
     val cardShape = segmentedCorners(position, 28.dp)
-    val cardColors = CardDefaults.cardColors(containerColor = containerColor)
+    val resolvedContainer = when {
+        containerColor != Color.Unspecified -> containerColor
+        sheetGlass != null -> sheetButtonGlassColor(sheetGlass.veilColor, sheetGlass.backdrop)
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val cardColors = CardDefaults.cardColors(
+        containerColor = resolvedContainer,
+        contentColor = sheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
+    )
     val cardContent: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), content = content)
     }
@@ -507,8 +524,25 @@ fun SongRow(
     titleTrailing: (@Composable () -> Unit)? = null,
     /** 详情页主题色（DetailCoverTheme.onContainer）；null = 中性色。 */
     themedContentColor: Color? = null,
+    isCurrent: Boolean = false,
+    isPlaying: Boolean = false,
+    /** 当前行选中底色（详情页传主题强档）；null = primaryContainer。 */
+    selectedColor: Color? = null,
+    selectedContentColor: Color? = null,
     onClick: () -> Unit,
 ) {
+    // 批次 A 第 1 项：当前行整行直接上选中色（满行宽、无圆角框），
+    // 400ms 过渡；封面圆角变正圆、尾部均衡器与选中底成对。
+    val currentBg by animateColorAsState(
+        targetValue = if (isCurrent) selectedColor ?: MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = tween(400),
+        label = "songRowCurrentBg",
+    )
+    val coverCorner by animateDpAsState(
+        targetValue = if (isCurrent) 24.dp else 14.dp,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+        label = "songRowCoverCorner",
+    )
     val titleColor = themedContentColor ?: MaterialTheme.colorScheme.onSurface
     val subColor = themedContentColor?.copy(alpha = 0.66f) ?: MaterialTheme.colorScheme.onSurfaceVariant
     val subtitle = remember(song) {
@@ -530,12 +564,12 @@ fun SongRow(
     } else {
         Modifier.fillMaxWidth().clickable(onClick = onClick)
     }
-    Row(rowModifier.padding(horizontal = horizontalPadding, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(rowModifier.background(currentBg).padding(horizontal = horizontalPadding, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (index != null) {
             TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = subColor, modifier = Modifier.width(28.dp))
         }
         Box(Modifier.size(48.dp)) {
-            AsyncCover(song.picUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)))
+            AsyncCover(song.picUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(coverCorner)))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -561,6 +595,13 @@ fun SongRow(
                 TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (isCurrent) {
+            SongRowEqualizerBars(
+                active = isPlaying,
+                color = selectedContentColor ?: MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         if (trailingText != null) {
             TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = subColor)
         } else if (song.durationMs > 0) {
@@ -569,6 +610,28 @@ fun SongRow(
         if (trailingAction != null) {
             Spacer(Modifier.width(12.dp))
             trailingAction()
+        }
+    }
+}
+
+/** 当前行尾部均衡器（Android EqualizerBars）：4 根条错峰跳动，暂停静止低位。 */
+@Composable
+fun SongRowEqualizerBars(active: Boolean, color: Color = Color.White) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "equalizer")
+    val bar0 by transition.animateFloat(4f, 16f, androidx.compose.animation.core.infiniteRepeatable(tween(520), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq0")
+    val bar1 by transition.animateFloat(4f, 14f, androidx.compose.animation.core.infiniteRepeatable(tween(640, delayMillis = 130), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq1")
+    val bar2 by transition.animateFloat(4f, 17f, androidx.compose.animation.core.infiniteRepeatable(tween(470, delayMillis = 260), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq2")
+    val bar3 by transition.animateFloat(4f, 13f, androidx.compose.animation.core.infiniteRepeatable(tween(580, delayMillis = 90), androidx.compose.animation.core.RepeatMode.Reverse), label = "eq3")
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(18.dp),
+    ) {
+        listOf(bar0, bar1, bar2, bar3).forEach { h ->
+            Box(
+                Modifier.width(3.dp).height((if (active) h else 4f).dp)
+                    .background(color, RoundedCornerShape(1.5.dp)),
+            )
         }
     }
 }
@@ -683,15 +746,17 @@ fun TokiSwitch(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    // 批次 B 第 7 项：两档面板内开态轨道走封面主题 accent。
+    val sheetGlass = LocalTokiSheetGlass.current
     androidx.compose.material3.Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         enabled = enabled,
         colors = androidx.compose.material3.SwitchDefaults.colors(
-            checkedThumbColor = scheme.onPrimary,
-            checkedTrackColor = scheme.primary,
-            checkedBorderColor = scheme.primary,
+            checkedThumbColor = sheetGlass?.accentOnColor ?: scheme.onPrimary,
+            checkedTrackColor = sheetGlass?.accentColor ?: scheme.primary,
+            checkedBorderColor = sheetGlass?.accentColor ?: scheme.primary,
             uncheckedThumbColor = scheme.onSurfaceVariant,
             uncheckedTrackColor = scheme.surfaceContainerHighest,
             uncheckedBorderColor = scheme.outline,

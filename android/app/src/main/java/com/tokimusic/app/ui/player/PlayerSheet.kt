@@ -128,6 +128,10 @@ fun PlayerSheet(
     coverColors: CoverColors,
     miniPlayerGlass: Modifier,
     miniTheme: DetailCoverTheme?,
+    // 2026-12-13 批次 A 第 4 项：详情页内 collapsed MiniPlayer
+    // 极淡阴影边缘（一点点）；展开过程随 progress 交接给原
+    // 12dp sheet 阴影。
+    detailShadow: Boolean = false,
     hazeState: HazeState,
     expanded: Boolean,
     progress: Animatable<Float, AnimationVector1D>,
@@ -395,7 +399,15 @@ fun PlayerSheet(
                     scaleY = pressFactor
                     shape = RoundedCornerShape(lerpF(35f, 0f, p).dp)
                     clip = true
-                    shadowElevation = 12f * dpPx * p
+                    // 批次 A 第 4 项：collapsed 在详情页带 3dp 淡
+                    // 阴影（spot/ambient 低 alpha），展开时 elevation
+                    // 与 alpha 一并交接原 12dp 全强度阴影。
+                    shadowElevation = maxOf(if (detailShadow) 3f * dpPx * (1f - p) else 0f, 12f * dpPx * p)
+                    if (detailShadow) {
+                        val shadowAlpha = 0.16f + (1f - 0.16f) * p
+                        spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = shadowAlpha)
+                        ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.10f + (1f - 0.10f) * p)
+                    }
                 }
                 .then(gestureModifier),
         ) {
@@ -489,7 +501,13 @@ fun PlayerSheet(
                             sheetMode = true,
                             onCoverAnchor = { if (it != coverAnchor) coverAnchorName = it.name },
                             onControlClusterHeightPx = {
-                                if (coverAnchor != PlayerCoverAnchor.Hidden && it > 0 && it != clusterHeightPx) {
+                                // 第 14 项：歌词页布局无控制簇，高度
+                                // 回报在该态冻结（同沉浸口径），回封面
+                                // 时 Big 终点不跳。
+                                if (coverAnchor != PlayerCoverAnchor.Hidden &&
+                                    coverAnchor != PlayerCoverAnchor.LyricsTop &&
+                                    it > 0 && it != clusterHeightPx
+                                ) {
                                     clusterHeightPx = it
                                 }
                             },
@@ -518,6 +536,17 @@ fun PlayerSheet(
                     val left = (widthPx - size) / 2f
                     targetRect = Rect(left, top, left + size, top + size)
                     targetCornerDp = 20f
+                    logicalSizePx = size
+                }
+                PlayerCoverAnchor.LyricsTop -> {
+                    // 第 14 项歌词页顶部行小封面：56dp、左 24、
+                    // 上 = sheet 顶部内边距 28 + 布局 top 8 +
+                    // 顶部行 vertical padding 8 = 44dp。
+                    val size = 56f * dpPx
+                    val left = 24f * dpPx
+                    val top = 44f * dpPx
+                    targetRect = Rect(left, top, left + size, top + size)
+                    targetCornerDp = 12f
                     logicalSizePx = size
                 }
                 PlayerCoverAnchor.Mini, PlayerCoverAnchor.Hidden -> {

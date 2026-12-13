@@ -94,10 +94,19 @@ fun HomeScreen(
                             Modifier.padding(horizontal = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
+                            // 批次 D Pad 3：Pad 卡宽封顶 200dp、整行居左
+                            // （每日推荐/私人雷达从左页边距起排）；紧凑
+                            // 档 2×2 权重满宽不变。
                             entries.chunked(columns).forEach { rowEntries ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
                                     rowEntries.forEach { entry ->
-                                        HomeEntryCard(entry, Modifier.weight(1f)) {
+                                        HomeEntryCard(
+                                            entry,
+                                            if (pad) Modifier.width(200.dp) else Modifier.weight(1f),
+                                        ) {
                                             if (entry.songs.isEmpty() && !loggedIn) {
                                                 state.openMine()
                                             } else {
@@ -105,7 +114,9 @@ fun HomeScreen(
                                             }
                                         }
                                     }
-                                    repeat(columns - rowEntries.size) { Spacer(Modifier.weight(1f)) }
+                                    if (!pad) {
+                                        repeat(columns - rowEntries.size) { Spacer(Modifier.weight(1f)) }
+                                    }
                                 }
                             }
                         }
@@ -207,9 +218,11 @@ private fun HomeEntryCard(entry: HomeEntry, modifier: Modifier = Modifier, onCli
                 ),
             ),
         )
+        // 批次 D Pad 3：卡内标题/副文恒居左（显式写死防漂移）。
         Column(
             Modifier.align(Alignment.BottomStart).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
             TokiText(
                 entry.title,

@@ -7,15 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -43,34 +40,20 @@ import com.tokimusic.desktop.ui.components.DetailPlayControls
 import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
 import com.tokimusic.desktop.ui.components.DownloadStatusDialog
-import com.tokimusic.desktop.ui.components.PlaylistCoverRail
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.components.formatTotalDurationMs
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
-import com.tokimusic.desktop.ui.theme.detailCoverThemeOrNull
+import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Playlist detail, ported from Android ui/playlists/PlaylistsScreen.kt +
- * the TokiMusicApp Pad composition (0141 detail batch).
- *
- * Pad compositions by origin (Android 0136 items 6/9 + 0132 item 3):
- * - Home / LibraryRecent: 1:4:5 — a covers-only rail (selected cover wears
- *   its own blurred halo; hover shows the name) + the detail at 4:5.
- * - Library: 2:3:5 — the 2-share Library master pane (LibraryMasterPane,
- *   landed with the Library batch, 0141 node 3) + the detail at 8 shares
- *   with its 3:5 info/list split; the pane collapses via its top-end
- *   chevron and re-expands via the detail's padInfoTopAction.
- * - Other / Compact: the scaffold's plain form (Pad 4:6, phone collapsing
- *   cover).
- *
- * Desktop data differences (0141 NOTES): single NetEase source — no
- * virtual daily/radar playlists, no QQ playlists, no per-song blocked
- * labels, no playlist download; the rail's Home data is the single
- * recommend list (Android interleaves two sources).
+ * 歌单详情（Android PlaylistsScreen 移植）：批次 D Pad 4 起 Pad
+ * 统一 4:6（顶部全宽封面固定、左 4 标题按钮、右 6 列表穿越），
+ * 进入来源不再决定几何；紧凑形态单列折叠封面。下载入口恒在，
+ * 点击查看状态（Windows 无整单管线，如实说明）。
  */
 @Composable
 fun PlaylistDetailRoute(
@@ -81,93 +64,19 @@ fun PlaylistDetailRoute(
     pad: Boolean,
     onTitle: (String) -> Unit,
     onHeaderVisible: (Boolean) -> Unit,
+    onScrolledChange: (Boolean) -> Unit = {},
     onFavoriteAction: (Pair<Boolean, () -> Unit>?) -> Unit,
 ) {
-    val onOpenArtist: (Long) -> Unit = { state.openArtist(it) }
-    if (pad && (page.origin == PlaylistOrigin.Home || page.origin == PlaylistOrigin.LibraryRecent)) {
-        // Android 0136 第 6 + 9 条：1:4:5 封面栏布局——最左「1」是纯封面
-        // 窄栏，详情占「9」并以 4:5 分信息/列表。Home 的栏数据 = 主页
-        // 推荐歌单（桌面单源）；LibraryRecent 的栏数据 = myPlaylists。
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight().padding(top = topPadding)) {
-                PlaylistCoverRail(
-                    playlists = if (page.origin == PlaylistOrigin.Home) {
-                        state.recommend.ifEmpty { DemoData.playlists }
-                    } else {
-                        state.myPlaylists.ifEmpty { DemoData.playlists }
-                    },
-                    selectedId = page.id,
-                    onOpenPlaylist = { state.page = Page.PlaylistDetail(it, page.origin) },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Box(Modifier.weight(9f).fillMaxHeight()) {
-                PlaylistDetailScreen(
-                    state, page, bottomPadding, topPadding,
-                    pad = true, padInfoWeight = 4f, padListWeight = 5f,
-                    onTitle = onTitle, onHeaderVisible = onHeaderVisible,
-                    onFavoriteAction = onFavoriteAction, onOpenArtist = onOpenArtist,
-                )
-            }
-        }
-    } else if (pad && page.origin == PlaylistOrigin.Library) {
-        // Android 0132 第 3 条（TokiMusicApp 组合逐值）：Row［主栏 2 +
-        // 详情 8（内 3:5）］。主栏默认展开（按歌单 id 记忆）；收起钮 =
-        // 主栏右上玻璃钮（ChevronLeft，end 8 / top = 壳 topPadding），
-        // 展开钮 = 详情信息列顶的 padInfoTopAction（ChevronRight）。
-        // 主栏点入口 → 退出详情、回资料库打开对应分区（Android
-        // onOpenSection = { librarySection = it; playlistId = null }）。
-        var masterPaneVisible by remember(page.id) { mutableStateOf(true) }
-        Row(Modifier.fillMaxSize()) {
-            if (masterPaneVisible) {
-                Box(Modifier.weight(2f).fillMaxHeight()) {
-                    LibraryMasterPane(
-                        state,
-                        modifier = Modifier.fillMaxSize().padding(top = topPadding),
-                        onOpenSection = { section ->
-                            state.librarySection = section
-                            state.page = Page.Library
-                        },
-                    )
-                    Box(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = topPadding)) {
-                        com.tokimusic.desktop.ui.components.TokiGlassIconButton(
-                            icon = Icons.Rounded.ChevronLeft,
-                            label = "收起",
-                            strong = true,
-                            onClick = { masterPaneVisible = false },
-                        )
-                    }
-                }
-            }
-            Box(Modifier.weight(8f).fillMaxHeight()) {
-                PlaylistDetailScreen(
-                    state, page, bottomPadding, topPadding,
-                    pad = true, padInfoWeight = 3f, padListWeight = 5f,
-                    padInfoTopAction = if (!masterPaneVisible) {
-                        {
-                            com.tokimusic.desktop.ui.components.TokiGlassIconButton(
-                                icon = Icons.Rounded.ChevronRight,
-                                label = "展开",
-                                strong = true,
-                                onClick = { masterPaneVisible = true },
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    onTitle = onTitle, onHeaderVisible = onHeaderVisible,
-                    onFavoriteAction = onFavoriteAction, onOpenArtist = onOpenArtist,
-                )
-            }
-        }
-    } else {
-        PlaylistDetailScreen(
-            state, page, bottomPadding, topPadding,
-            pad = pad,
-            onTitle = onTitle, onHeaderVisible = onHeaderVisible,
-            onFavoriteAction = onFavoriteAction, onOpenArtist = onOpenArtist,
-        )
-    }
+    // 批次 D Pad 4：Pad 歌单详情只保留统一 4:6 一套——旧 1:4:5
+    // 封面栏与 2:3:5 主栏形态废除，进入来源不再决定几何。
+    PlaylistDetailScreen(
+        state, page, bottomPadding, topPadding,
+        pad = pad,
+        onTitle = onTitle, onHeaderVisible = onHeaderVisible,
+        onScrolledChange = onScrolledChange,
+        onFavoriteAction = onFavoriteAction,
+        onOpenArtist = { state.openArtist(it) },
+    )
 }
 
 /**
@@ -205,11 +114,9 @@ fun PlaylistDetailScreen(
     bottomPadding: Dp,
     topPadding: Dp,
     pad: Boolean = false,
-    padInfoWeight: Float = 4f,
-    padListWeight: Float = 6f,
-    padInfoTopAction: (@Composable () -> Unit)? = null,
     onTitle: (String) -> Unit,
     onHeaderVisible: (Boolean) -> Unit,
+    onScrolledChange: (Boolean) -> Unit = {},
     onFavoriteAction: (Pair<Boolean, () -> Unit>?) -> Unit,
     onOpenArtist: (Long) -> Unit,
 ) {
@@ -280,7 +187,8 @@ fun PlaylistDetailScreen(
     LaunchedEffect(pl.name) { onTitle(pl.name) }
     val coverColors = rememberCoverColors(pl.coverUrl)
     // 封面莫奈主题（统一模板）：标题/播放行/行底/顶栏/MiniPlayer 共用。
-    val detailTheme = detailCoverThemeOrNull(coverColors, pl.coverUrl, lightMode = !LocalDarkTheme.current)
+    // 批次 A 第 3 项：恒有主题色（无封面/回退色同源生成），恒上报。
+    val detailTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
     LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     var showDownloadStatus by remember(page.id) { mutableStateOf(false) }
     val totalMs = tracks.sumOf { it.durationMs }
@@ -299,10 +207,8 @@ fun PlaylistDetailScreen(
         coverColors = coverColors,
         gradientBottom = coverColors.bottom,
         pad = pad,
-        padInfoWeight = padInfoWeight,
-        padListWeight = padListWeight,
         padListTopPadding = topPadding,
-        padInfoTopAction = padInfoTopAction,
+        onScrolledChange = onScrolledChange,
         // 封面下缘淡出色由脚手架统一计算（整页渐变在封面底边处的真实色）。
         bottomFadeTo = coverColors.bottom,
         bottomFadeHeight = 32.dp,
@@ -328,14 +234,14 @@ fun PlaylistDetailScreen(
                     pl.creatorName,
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = fontFamilyForText(pl.creatorName),
-                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
             }
             // 0.1.20 第 10 项：标题过长被截断时，点标题展开全文。
-            ExpandableDetailTitle(pl.name, detailTheme?.title ?: coverColors.onCoverTextAt(titleFraction))
+            ExpandableDetailTitle(pl.name, detailTheme.title ?: coverColors.onCoverTextAt(titleFraction))
             Spacer(Modifier.height(16.dp))
             // 播放控制组（56dp 白 pill + 顺序/随机单按钮）= 共用的
             // DetailPlayControls（0.1.18 第 18/21 项，歌手页同款）。
@@ -364,7 +270,7 @@ fun PlaylistDetailScreen(
             TokiText(
                 "$count 首 · ${formatTotalDurationMs(totalMs)}",
                 style = MaterialTheme.typography.bodyMedium,
-                color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -374,7 +280,7 @@ fun PlaylistDetailScreen(
                     pl.description,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = fontFamilyForText(pl.description),
-                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -387,7 +293,7 @@ fun PlaylistDetailScreen(
                         "暂无歌曲",
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = detailTheme?.titleDim ?: coverColors.onCoverTextDim(),
+                        color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
                     )
                 }
             }
@@ -396,6 +302,8 @@ fun PlaylistDetailScreen(
                     song, i, tracks.size,
                     rowBackground = coverColors.onCoverButtonBg(),
                     theme = detailTheme,
+                    isCurrent = song.id == state.engine.current?.id,
+                    isPlaying = state.engine.playing,
                     onOpenArtist = onOpenArtist,
                     // 长按开歌曲操作面板，带歌单上下文（Android
                     // openSongActions(song, playlistId, isOwnPlaylist)；

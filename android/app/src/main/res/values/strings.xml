@@ -31,12 +31,19 @@
     <string name="common_login_to_view">登录后查看</string>
     <string name="common_song_count">%1$d 首</string>
     <string name="common_song_count_with">%1$d 首 · %2$s</string>
-    <string name="login_expired_qr">登录已过期，请重新扫码登录</string>
+    <string name="login_expired_qr">登录已过期，请点击头像重新扫码登录</string>
     <string name="network_error">网络错误</string>
 
     <!-- 设置主框架 -->
     <string name="settings_my">我的</string>
     <string name="settings_close">关闭</string>
+    <string name="settings_general_desc">管理听歌记录上报、算法推荐、启动检查更新与关于信息。</string>
+    <string name="settings_storage_desc">查看应用总占用与缓存大小，清理缓存并核对本地歌曲占用。</string>
+    <string name="settings_design_desc">切换浅色模式与减少动效，并选择界面显示所用的语言。</string>
+    <string name="settings_audio_desc">选择播放音质档位，并开启或关闭系统的空间音频效果。</string>
+    <string name="settings_lyrics_desc">设置翻译与罗马音显示，以及实时、锁屏和悬浮歌词。</string>
+    <string name="settings_achievements_desc">查看各来源的加入天数与陪伴记录，回顾你的听歌历程。</string>
+    <string name="settings_account_desc">绑定 Google 账号，用自己的 Drive 同步设置与等级。</string>
     <string name="settings_general">通用</string>
     <string name="settings_storage">存储</string>
     <string name="settings_design">设计</string>
@@ -48,11 +55,10 @@
     <string name="settings_avatar_change_failed">头像更换失败</string>
     <string name="settings_change_avatar">更换头像</string>
     <string name="settings_not_logged_in">未登录</string>
-    <string name="settings_login_hint_qr">点击下方按钮扫码登录 NeteaseMusic</string>
+    <string name="settings_login_hint_qr">点击头像扫码登录 NeteaseMusic</string>
     <string name="settings_collapse">收起</string>
     <string name="settings_edit">编辑</string>
     <string name="settings_save">保存</string>
-    <string name="settings_qr_login">二维码登录</string>
     <string name="settings_logged_in">已登录</string>
     <string name="settings_logout">退出登录</string>
     <string name="settings_login">登录</string>
@@ -77,7 +83,7 @@
     <string name="settings_scrobble_desc">开启后，播放的歌曲会同步到你的 NeteaseMusic 听歌记录；仅上报该源的歌曲，需要先登录。</string>
     <string name="settings_algo_unavailable">算法推荐暂不可用</string>
     <string name="settings_algo">算法推荐</string>
-    <string name="settings_algo_desc">关闭时，推荐歌单与推荐新歌按音乐源的默认顺序；开启后，按你的听歌口味重新排序。播放记录只保存在本机（不上传），用于口味画像与回顾歌单；画像存内部存储、更新不丢，定期整理成月度汇总，不会无限增长。</string>
+    <string name="settings_algo_desc">关闭时按源默认顺序推荐；开启后按口味重排，记录只存本机。</string>
     <string name="settings_check_update_on_start">启动时检查更新</string>
     <string name="settings_check_update_on_start_desc">每次打开软件时检查一次新版本；关闭后只在设置里手动检查。</string>
     <string name="settings_update_latest">已是最新版本</string>
@@ -112,7 +118,7 @@
     <string name="settings_cache">缓存</string>
     <string name="settings_clear_cache">清理缓存</string>
     <string name="settings_storage_bucket">%1$d 首 · %2$s</string>
-    <string name="settings_storage_note">总占用含应用本体与全部内部数据；三桶占用按已导入登记逐条统计真实文件大小，统计不到的文件按 0 计。清理缓存只删缓存目录，不影响已导入歌曲与播放记录。</string>
+    <string name="settings_storage_note">总占用含应用本体与内部数据；清缓存不影响导入歌曲与记录。</string>
 
     <!-- 设置 · 歌词 -->
     <string name="settings_lyric_translation">翻译显示</string>
@@ -180,7 +186,7 @@
     <string name="account_sync_now">立即同步</string>
     <string name="account_auto_sync">自动同步</string>
     <string name="account_auto_sync_desc">等级或设置变化后自动同步（静默失败不打扰）</string>
-    <string name="account_sync_data_note">同步数据保存在你自己 Google Drive 的应用专属文件夹中（tokimusic-sync.json），包含设置偏好、音乐等级、口味记录、已下载歌单结构与喜欢歌曲的身份信息，不包含音频文件，也不包含任何登录凭据。删除该文件即可清除云端同步数据。</string>
+    <string name="account_sync_data_note">同步数据存于你 Drive 的应用专属文件夹，不含音频与登录凭据。</string>
     <string name="account_unbind_title">解绑 Google 账号？</string>
     <string name="account_unbind_desc">解绑后将停止 Drive 同步；已同步到 Drive 的数据不会被删除，App 本地数据不受影响。</string>
 
@@ -313,6 +319,8 @@
     <string name="player_lyric_timing">逐字时序</string>
     <string name="player_lyric_timing_hint">正值让逐字高亮延后、负值提前；0 为跟随原时间轴。</string>
     <string name="player_date_pattern">yyyy年M月d日</string>
+    <string name="lyrics_share">分享</string>
+    <string name="lyrics_translated">已翻译</string>
     <string name="lyrics_empty">暂无歌词</string>
     <string name="lyrics_back_to_current">回到当前行</string>
 
@@ -321,6 +329,9 @@
     <string name="search_tab_playlists">歌单</string>
     <string name="search_tab_artists">歌手</string>
     <string name="search_tab_lyrics">歌词</string>
+    <string name="search_suggestions">建议</string>
+    <string name="search_close">关闭搜索</string>
+    <string name="search_clear">清除</string>
     <string name="search_hint">搜索歌曲、歌手、歌单</string>
     <string name="search_hint_local_mode">本地模式下搜索不可用</string>
     <string name="search_local_mode_note">本地模式下搜索不可用，本地歌曲在Home浏览。</string>
@@ -572,9 +583,9 @@
     <string name="msg_retrospective_name">%1$d年%2$d月回顾</string>
     <string name="err_network">网络错误</string>
     <string name="detail_resume">继续播放</string>
-    <string name="onboarding_welcome">欢迎使用</string>
-    <string name="onboarding_welcome_back">欢迎回到</string>
-    <string name="onboarding_welcome_desc">TokiMusic 把网易云、QQ 音乐与本地音乐收进一个播放器。花一分钟完成设置。</string>
+    <string name="onboarding_welcome">欢迎使用 TokiMusic</string>
+    <string name="onboarding_welcome_back">欢迎回到 TokiMusic</string>
+    <string name="onboarding_welcome_desc">TokiMusic 把网易云、QQ 音乐与本地音乐收进一个播放器：歌词带翻译与罗马音，还能和朋友一起听。花一分钟完成设置。</string>
     <string name="onboarding_sources">选择音源</string>
     <string name="onboarding_sources_desc">开启你使用的在线音源，本地音乐始终可用。之后可在设置中调整。</string>
     <string name="onboarding_appearance">外观</string>

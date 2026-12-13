@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,6 +57,8 @@ fun onboardingKind(
 /**
  * 启动教程（PixelMusic Setup 分步形态借鉴）：欢迎 → 音源 →
  * 外观 → 完成，可跳过。只在判定场景显示一次（调用方记版本标记）。
+ * 2026-12-13 第 16 项：首屏标题为「欢迎使用 TokiMusic」（升级
+ * 用户「欢迎回到 TokiMusic」），标题下方是 App 介绍文字。
  */
 @Composable
 fun OnboardingOverlay(
@@ -68,6 +69,9 @@ fun OnboardingOverlay(
     onSourceChange: (netease: Boolean, qq: Boolean) -> Unit,
     onLightModeChange: (Boolean) -> Unit,
     onFinish: () -> Unit,
+    // 批次 D Pad 1：Pad 欢迎页全屏适配（去 560dp 限宽居中，
+    // 内容按全宽排布）；手机版不变。
+    pad: Boolean = false,
 ) {
     val pagerState = rememberPagerState(pageCount = { 4 })
     val scope = rememberCoroutineScope()
@@ -77,11 +81,16 @@ fun OnboardingOverlay(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center,
     ) {
-        // 2026-12-13 第 12 项 Pad 同步：教程内容宽封顶居中，
-        // 大屏不拉满整幅。
+        // 批次 D Pad 1：Pad 全屏排布——整幅宽高、页边距放大到
+        // 64/56dp，标题升 displayLarge、介绍升 titleLarge 且只占
+        // 左半幅（不拉满整行），选项改横排卡片利用全宽；手机版
+        // 保持原 28/48dp 边距与字号逐值不变。
         Column(
-            Modifier.fillMaxHeight().widthIn(max = 560.dp)
-                .padding(horizontal = 28.dp, vertical = 48.dp),
+            Modifier.fillMaxSize()
+                .padding(
+                    horizontal = if (pad) 64.dp else 28.dp,
+                    vertical = if (pad) 56.dp else 48.dp,
+                ),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onFinish) {
@@ -103,60 +112,89 @@ fun OnboardingOverlay(
                                         R.string.onboarding_welcome
                                     },
                                 ),
-                                style = MaterialTheme.typography.displaySmall,
+                                style = if (pad) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
                             )
                             Spacer(Modifier.height(16.dp))
                             TokiText(
                                 stringResource(R.string.onboarding_welcome_desc),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = if (pad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(if (pad) 0.55f else 1f),
                             )
                         }
                         1 -> {
                             TokiText(
                                 stringResource(R.string.onboarding_sources),
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = if (pad) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
                             )
                             Spacer(Modifier.height(12.dp))
                             TokiText(
                                 stringResource(R.string.onboarding_sources_desc),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = if (pad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(if (pad) 0.55f else 1f),
                             )
                             Spacer(Modifier.height(24.dp))
-                            OnboardingToggle("NeteaseMusic", netease) {
-                                netease = it
-                                onSourceChange(it, qq)
-                            }
-                            OnboardingToggle("QQMusic", qq) {
-                                qq = it
-                                onSourceChange(netease, it)
+                            if (pad) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    OnboardingToggleCard("NeteaseMusic", netease, Modifier.weight(1f)) {
+                                        netease = it
+                                        onSourceChange(it, qq)
+                                    }
+                                    OnboardingToggleCard("QQMusic", qq, Modifier.weight(1f)) {
+                                        qq = it
+                                        onSourceChange(netease, it)
+                                    }
+                                }
+                            } else {
+                                OnboardingToggle("NeteaseMusic", netease) {
+                                    netease = it
+                                    onSourceChange(it, qq)
+                                }
+                                OnboardingToggle("QQMusic", qq) {
+                                    qq = it
+                                    onSourceChange(netease, it)
+                                }
                             }
                         }
                         2 -> {
                             TokiText(
                                 stringResource(R.string.onboarding_appearance),
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = if (pad) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
                             )
                             Spacer(Modifier.height(12.dp))
                             TokiText(
                                 stringResource(R.string.onboarding_appearance_desc),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = if (pad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(if (pad) 0.55f else 1f),
                             )
                             Spacer(Modifier.height(24.dp))
-                            OnboardingToggle(stringResource(R.string.onboarding_light_mode), lightMode, onLightModeChange)
+                            if (pad) {
+                                OnboardingToggleCard(
+                                    stringResource(R.string.onboarding_light_mode),
+                                    lightMode,
+                                    Modifier.fillMaxWidth(0.5f),
+                                    onLightModeChange,
+                                )
+                            } else {
+                                OnboardingToggle(stringResource(R.string.onboarding_light_mode), lightMode, onLightModeChange)
+                            }
                         }
                         else -> {
                             TokiText(
                                 stringResource(R.string.onboarding_done),
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = if (pad) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
                             )
                             Spacer(Modifier.height(12.dp))
                             TokiText(
                                 stringResource(R.string.onboarding_done_desc),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = if (pad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(if (pad) 0.55f else 1f),
                             )
                         }
                     }
@@ -212,6 +250,27 @@ private fun OnboardingToggle(label: String, checked: Boolean, onChange: (Boolean
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TokiText(label, style = MaterialTheme.typography.titleMedium)
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** Pad 欢迎页选项卡（批次 D Pad 1）：surfaceContainer 圆角卡 +
+ * 标题/开关横排，宽度由调用方 weight/比例给，不拉伸变形。 */
+@Composable
+private fun OnboardingToggleCard(
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier.clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TokiText(label, style = MaterialTheme.typography.titleLarge)
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

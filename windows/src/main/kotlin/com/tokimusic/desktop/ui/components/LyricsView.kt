@@ -68,6 +68,8 @@ import com.tokimusic.desktop.data.lyric.LyricLine
 import com.tokimusic.desktop.data.lyric.YrcParser
 import com.tokimusic.desktop.ui.theme.CoverColors
 import com.tokimusic.desktop.ui.theme.InterFamily
+import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.withInterRuns
 import kotlinx.coroutines.delay
@@ -107,6 +109,10 @@ fun LyricsView(
     // 扫光/平滑滚动不受影响（0128 第 7 条：关 = 歌词区无任何模糊）。
     distanceBlurEnabled: Boolean = true,
     coverColors: CoverColors? = null,
+    // 第 14 项：歌词面板底色按深浅分系后浅色系需深字，调用方传
+    // override；null = 主题色板 title（批次 B 第 5 项）。
+    textColorOverride: Color? = null,
+    dimColorOverride: Color? = null,
     // 第三轮第 8 项：切页时首屏行 stagger 入场（只触发一次）。
     animateEntrance: Boolean = false,
     // 第三轮第 16 项：歌词字体预设（默认 InterFamily，与主题一致）。
@@ -127,8 +133,11 @@ fun LyricsView(
     // 0.1.13 第 3 项（发热）：暂停时逐字轮询降频用。
     isPlaying: Boolean = true,
 ) {
-    val textColor = coverColors?.onCoverText() ?: Color.White
-    val dimColor = coverColors?.onCoverTextDim() ?: Color.White.copy(alpha = 0.7f)
+    // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相），
+    // 明度档按应用模式分系，不再按封面亮度二值黑/白。
+    val lyricTheme = coverColors?.let { detailCoverThemeFor(it, lightMode = !LocalDarkTheme.current) }
+    val textColor = textColorOverride ?: lyricTheme?.title ?: Color.White
+    val dimColor = dimColorOverride ?: lyricTheme?.titleDim ?: Color.White.copy(alpha = 0.7f)
     if (lines.isEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             TokiText("暂无歌词", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = dimColor)
@@ -420,66 +429,68 @@ private fun LyricLineRow(
                 renderEffect = if (blurPx > 0f) BlurEffect(blurPx, blurPx, if (distanceBlur > 0f) TileMode.Clamp else TileMode.Decal) else null
             },
     ) {
+        // 第 14 项歌词三行式（图一）：有罗马音且开启时原文小字在上
+        // （17sp）、罗马音大粗体居中（28sp 主行）、译文小字在下
+        // （17sp）；无罗马音原文升为主行、译文小字在下，缺失行不
+        // 占位。当前句三行全亮、其余弱化（主行 0.85/已播 0.75，
+        // 小行 0.4/0.3）；主行恒 28sp + 外层 0.8 缩放，非当前行
+        // 不折行，当前行可折行。
+        val romajiShown = showRomaji && !line.romaji.isNullOrBlank()
+        val translationShown = showTranslation && !line.translation.isNullOrBlank()
+        val mainColor = if (isActive) textColor
+            else textColor.copy(alpha = if (isPlayed) 0.75f else 0.85f)
+        val smallColor = if (isActive) dimColor
+            else textColor.copy(alpha = if (isPlayed) 0.3f else 0.4f)
         Column(Modifier.fillMaxWidth()) {
-            if (isActive) {
-                // 整句定位：当前行整行实色（逐字扫过已删除）。
+            if (romajiShown) {
                 TokiText(
                     line.text,
                     textAlign = TextAlign.Start,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
-                    color = textColor,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    color = if (isActive) textColor else smallColor,
+                    maxLines = if (isActive) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                )
+                TokiText(
+                    line.romaji!!,
+                    textAlign = TextAlign.Start,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamilyForText(line.romaji!!, InterFamily),
+                    color = mainColor,
+                    maxLines = if (isActive) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     onTextLayout = { textWidthPx = it.size.width },
                 )
             } else {
-                // 0.1.14 第 11 条：非当前行也按 28sp 排版（与当前行同高），
-                // 视觉缩小只靠外层 graphicsLayer 的 0.8 缩放。
-                // 0128 第 21 条：非当前行不折行——maxLines = 1 + 省略号截断；
-                // 只有当前行允许折成两行。
                 TokiText(
                     line.text,
                     textAlign = TextAlign.Start,
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
-                    // 第六轮第 26 项：中间净区非当前行固定 0.85；0.1.15 第 1 项：
-                    // 已播放过的行 0.75。
-                    color = textColor.copy(alpha = if (isPlayed) 0.75f else 0.85f),
-                    maxLines = 1,
+                    color = mainColor,
+                    maxLines = if (isActive) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = 10.dp, bottom = if (translationShown) 2.dp else 10.dp),
                     onTextLayout = { textWidthPx = it.size.width },
                 )
             }
-            // 第五轮第 26 项：罗马音行夹在原文与翻译之间，与翻译行同款式
-            // （bodyLarge 粗体），不参与逐字高亮；三行之间不另加间距。
-            // 0128 第 21 条：罗马音/翻译行在非当前行同样不折行。
-            if (showRomaji && !line.romaji.isNullOrBlank()) TokiText(
-                line.romaji!!,
-                textAlign = TextAlign.Start,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Bold,
-                // 0.1.21：罗马音行按自身文本判定（拉丁走 Inter）。
-                fontFamily = fontFamilyForText(line.romaji!!, InterFamily),
-                // 0.1.15 第 1 项：已播放行的翻译/罗马音同比例再淡（0.4 → 0.3）。
-                color = if (isActive) dimColor else textColor.copy(alpha = if (isPlayed) 0.3f else 0.4f),
-                maxLines = if (isActive) Int.MAX_VALUE else 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (showTranslation && !line.translation.isNullOrBlank()) TokiText(
+            if (translationShown) TokiText(
                 line.translation!!,
                 textAlign = TextAlign.Start,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                 fontWeight = FontWeight.Bold,
-                // 0.1.21：翻译行按自身文本判定。
                 fontFamily = fontFamilyForText(line.translation!!, InterFamily),
-                color = if (isActive) dimColor else textColor.copy(alpha = if (isPlayed) 0.3f else 0.4f),
+                color = smallColor,
                 maxLines = if (isActive) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
             )
         }
         // 第六轮第 27 项：点歌词行跳到行首——只有文本区可点（实宽 + 8dp

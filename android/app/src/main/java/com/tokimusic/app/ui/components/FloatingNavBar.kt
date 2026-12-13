@@ -2,7 +2,6 @@ package com.tokimusic.app.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -265,11 +264,13 @@ fun FloatingNavBar(
                         .size(width = itemWidth, height = 56.dp)
                         .align(Alignment.CenterStart)
                         .graphicsLayer {
-                            val stretch = 1f + (abs(centerAnim.velocity) / itemWidthPx * 0.10f).coerceIn(0f, 0.32f)
+                            // 2026-12-13 第 10 项：选中框跨项移动取消果冻
+                            // 拉伸/椭圆变形——框形恒定、只平移落位（拖拽
+                            // 跟手同理不变形）；等比 lift 放大保留。
                             val liftScale = 1f + 0.08f * liftAnim.value
                             translationX = (if (dragging) dragCenterPx else centerAnim.value) - itemWidthPx / 2f
-                            scaleX = stretch * liftScale
-                            scaleY = (1f - (stretch - 1f) * 0.5f).coerceIn(0.88f, 1f) * liftScale
+                            scaleX = liftScale
+                            scaleY = liftScale
                             alpha = indicatorAlpha.value
                             shadowElevation = with(density) { 10.dp.toPx() } * liftAnim.value
                             this.shape = RoundedCornerShape(percent = 50)
@@ -295,9 +296,10 @@ fun FloatingNavBar(
             }
         }
         // 2026-12-12 第 1 项：长按选择框顶层渲染——与指示器底色
-        // 同几何同变换（中心/果冻拉伸/lift/透明度），但画在图标
-        // 与胶囊边框之上、不被任何 clip 裁切，长按时框完整可见。
-        // 只画边框 + lift 高光，不挡图标、不接指针。
+        // 同几何同变换（中心/lift/透明度），但画在图标与胶囊
+        // 边框之上、不被任何 clip 裁切，长按时框完整可见。
+        // 2026-12-13 第 10 项：去掉选中框边框与果冻拉伸，只留
+        // lift 高光底色；框形恒定平移。不挡图标、不接指针。
         Box(
             Modifier
                 .align(Alignment.CenterStart)
@@ -305,20 +307,14 @@ fun FloatingNavBar(
                 .size(width = itemWidth, height = 56.dp)
                 .zIndex(2f)
                 .graphicsLayer {
-                    val stretch = 1f + (abs(centerAnim.velocity) / itemWidthPx * 0.10f).coerceIn(0f, 0.32f)
                     val liftScale = 1f + 0.08f * liftAnim.value
                     translationX = (if (dragging) dragCenterPx else centerAnim.value) - itemWidthPx / 2f
-                    scaleX = stretch * liftScale
-                    scaleY = (1f - (stretch - 1f) * 0.5f).coerceIn(0.88f, 1f) * liftScale
+                    scaleX = liftScale
+                    scaleY = liftScale
                     alpha = indicatorAlpha.value
                 }
                 .background(
                     Color.White.copy(alpha = 0.10f * liftAnim.value),
-                    RoundedCornerShape(percent = 50),
-                )
-                .border(
-                    1.5.dp,
-                    Color.White.copy(alpha = 0.18f + 0.42f * liftAnim.value),
                     RoundedCornerShape(percent = 50),
                 ),
         )

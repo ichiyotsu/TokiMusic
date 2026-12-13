@@ -28,12 +28,19 @@
     <string name="common_login_to_view">Log in to view</string>
     <string name="common_song_count">%1$d songs</string>
     <string name="common_song_count_with">%1$d songs · %2$s</string>
-    <string name="login_expired_qr">Login expired. Please scan the QR code to log in again</string>
+    <string name="login_expired_qr">Login expired. Tap your avatar to log in again by QR code</string>
     <string name="network_error">Network error</string>
 
     <!-- Settings framework -->
     <string name="settings_my">My</string>
     <string name="settings_close">Close</string>
+    <string name="settings_general_desc">Listening-history sync, recommendations, update checks and about info.</string>
+    <string name="settings_storage_desc">See total usage and cache size, clear cache and check local songs.</string>
+    <string name="settings_design_desc">Switch light mode and reduced motion, and choose the display language.</string>
+    <string name="settings_audio_desc">Choose playback quality and turn system spatial audio on or off.</string>
+    <string name="settings_lyrics_desc">Translation and romaji display, plus live, lock-screen and floating lyrics.</string>
+    <string name="settings_achievements_desc">Days joined and companion records from each source, and your journey.</string>
+    <string name="settings_account_desc">Bind a Google account and sync settings and level via your Drive.</string>
     <string name="settings_general">General</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_design">Design</string>
@@ -45,11 +52,10 @@
     <string name="settings_avatar_change_failed">Failed to change avatar</string>
     <string name="settings_change_avatar">Change avatar</string>
     <string name="settings_not_logged_in">Not logged in</string>
-    <string name="settings_login_hint_qr">Tap the button below to log in to NeteaseMusic by QR code</string>
+    <string name="settings_login_hint_qr">Tap your avatar to log in to NeteaseMusic by QR code</string>
     <string name="settings_collapse">Collapse</string>
     <string name="settings_edit">Edit</string>
     <string name="settings_save">Save</string>
-    <string name="settings_qr_login">QR code login</string>
     <string name="settings_logged_in">Logged in</string>
     <string name="settings_logout">Log out</string>
     <string name="settings_login">Log in</string>
@@ -74,7 +80,7 @@
     <string name="settings_scrobble_desc">When on, songs you play are synced to your NeteaseMusic listening history. Only songs from this source are reported, and login is required.</string>
     <string name="settings_algo_unavailable">Algorithmic recommendations unavailable</string>
     <string name="settings_algo">Algorithmic recommendations</string>
-    <string name="settings_algo_desc">When off, recommended playlists and new songs follow the source\'s default order; when on, they are reordered to your taste. Play records stay only on this device (never uploaded) and feed your taste profile and retrospective playlists; the profile lives in internal storage, survives updates, and is compacted into monthly summaries so it does not grow without limit.</string>
+    <string name="settings_algo_desc">Off: source default order. On: reordered to your taste; records stay on-device.</string>
     <string name="settings_check_update_on_start">Check for updates on launch</string>
     <string name="settings_check_update_on_start_desc">Checks for a new version once each time you open the app. When off, checks happen only manually in Settings.</string>
     <string name="settings_update_latest">You are on the latest version</string>
@@ -109,7 +115,7 @@
     <string name="settings_cache">Cache</string>
     <string name="settings_clear_cache">Clear cache</string>
     <string name="settings_storage_bucket">%1$d songs · %2$s</string>
-    <string name="settings_storage_note">Total usage includes the app itself and all internal data. The three buckets are tallied from actual file sizes of imported entries; files that cannot be measured count as 0. Clearing the cache only deletes the cache directories and does not affect imported songs or play records.</string>
+    <string name="settings_storage_note">Total includes the app and its data; clearing cache keeps imports and records.</string>
 
     <!-- Settings · Lyrics -->
     <string name="settings_lyric_translation">Show translation</string>
@@ -177,7 +183,7 @@
     <string name="account_sync_now">Sync now</string>
     <string name="account_auto_sync">Auto sync</string>
     <string name="account_auto_sync_desc">Syncs automatically when your level or settings change (silent on failure)</string>
-    <string name="account_sync_data_note">Sync data is stored in your own Google Drive app-specific folder (tokimusic-sync.json). It includes settings preferences, music level, taste records, downloaded playlist structure and liked-song identities. It contains no audio files and no login credentials. Delete that file to clear the cloud sync data.</string>
+    <string name="account_sync_data_note">Sync data lives in your Drive app folder, with no audio or login credentials.</string>
     <string name="account_unbind_title">Unbind Google account?</string>
     <string name="account_unbind_desc">Drive sync will stop. Data already synced to Drive will not be deleted, and local app data is unaffected.</string>
 
@@ -310,6 +316,8 @@
     <string name="player_lyric_timing">Word timing</string>
     <string name="player_lyric_timing_hint">Positive values delay the word-by-word highlight, negative values advance it; 0 follows the original timeline.</string>
     <string name="player_date_pattern">MMM d, yyyy</string>
+    <string name="lyrics_share">Share</string>
+    <string name="lyrics_translated">Translated</string>
     <string name="lyrics_empty">No lyrics</string>
     <string name="lyrics_back_to_current">Back to current line</string>
 
@@ -318,6 +326,9 @@
     <string name="search_tab_playlists">Playlists</string>
     <string name="search_tab_artists">Artists</string>
     <string name="search_tab_lyrics">Lyrics</string>
+    <string name="search_suggestions">Suggestions</string>
+    <string name="search_close">Close search</string>
+    <string name="search_clear">Clear</string>
     <string name="search_hint">Search songs, artists, playlists</string>
     <string name="search_hint_local_mode">Search is unavailable in local mode</string>
     <string name="search_local_mode_note">Search is unavailable in local mode. Browse local songs on Home.</string>
@@ -568,9 +579,9 @@
     <string name="msg_retrospective_name">Retrospective %2$d/%1$d</string>
     <string name="err_network">Network error</string>
     <string name="detail_resume">Resume</string>
-    <string name="onboarding_welcome">Welcome</string>
-    <string name="onboarding_welcome_back">Welcome back</string>
-    <string name="onboarding_welcome_desc">TokiMusic brings NetEase, QQ Music and your local library into one player. Take a minute to set up.</string>
+    <string name="onboarding_welcome">Welcome to TokiMusic</string>
+    <string name="onboarding_welcome_back">Welcome back to TokiMusic</string>
+    <string name="onboarding_welcome_desc">TokiMusic brings NetEase, QQ Music and your local library into one player, with translated lyrics, romaji and listening together with friends. Take a minute to set up.</string>
     <string name="onboarding_sources">Choose sources</string>
     <string name="onboarding_sources_desc">Turn on the online sources you use. Local music is always available. You can change this later in Settings.</string>
     <string name="onboarding_appearance">Appearance</string>

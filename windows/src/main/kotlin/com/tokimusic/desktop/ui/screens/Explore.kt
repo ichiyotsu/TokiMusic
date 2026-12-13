@@ -183,6 +183,8 @@ private fun NewSongsBlock(label: String, songs: List<Song>, state: AppState) {
                 song,
                 onOpenArtist = { id -> state.openArtist(id) },
                 onLongPress = { state.openSongActions(it) },
+                isCurrent = song.id == state.engine.current?.id,
+                isPlaying = state.engine.playing,
                 trailingAction = {
                     SmallRoundPlayButton { state.playSongs(songs, index, null, "推荐新歌") }
                 },

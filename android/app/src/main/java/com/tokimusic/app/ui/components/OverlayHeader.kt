@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.ui.pressScale
 import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
+import com.tokimusic.app.ui.theme.tokiFaintShadow
 import com.tokimusic.app.ui.theme.tokiSpace
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -109,6 +110,10 @@ fun OverlayTitleHeader(
     // 改主题容器色、图标/标题字改主题 on 色；空 = 原玻璃 + onSurface。
     chipContainerColor: Color? = null,
     chipContentColor: Color? = null,
+    // 2026-12-13 批次 A 第 4 项：悬浮件淡阴影强度 0→1（详情页
+    // 滚动离顶后根层淡入、回顶淡出）；返回/标题 chip 同步，
+    // 收藏/关注钮由调用方给 TokiGlassIconButton 传同一值。
+    shadowAlpha: Float = 0f,
 ) {
     val density = LocalDensity.current
     val content = chipContentColor ?: MaterialTheme.colorScheme.onSurface
@@ -187,7 +192,7 @@ fun OverlayTitleHeader(
                             alpha = chipProgress.value.coerceIn(0f, 1f)
                         },
                     ) {
-                        TokiScrollBackChip(hazeState, lastOnBack!!, strong = strong, containerColor = chipContainerColor, contentColor = chipContentColor)
+                        TokiScrollBackChip(hazeState, lastOnBack!!, strong = strong, containerColor = chipContainerColor, contentColor = chipContentColor, shadowAlpha = shadowAlpha)
                     }
                 }
             }
@@ -195,10 +200,13 @@ fun OverlayTitleHeader(
                 Modifier
                     .weight(1f, fill = false)
                     .heightIn(min = 56.dp)
-                    .clip(titleShape)
                     // 第六轮第 3 项：底色在 graphicsLayer 之内——与文字一起淡入淡出、
                     // 一起上移；放外面时 alpha 管不到底色，进页会留一个空黑框。
+                    // 批次 A 第 4 项：淡阴影同样在 graphicsLayer 之内
+                    // （标题隐藏时阴影一起隐形，不留空影），clip 在其后。
                     .graphicsLayer { alpha = titleAlpha; translationY = titleOffsetY }
+                    .tokiFaintShadow(shadowAlpha, titleShape)
+                    .clip(titleShape)
                     .let { if (titleSolidColor != null && chipContainerColor == null) it.background(titleSolidColor, titleShape) else it },
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -270,6 +278,8 @@ fun TokiScrollBackChip(
     strong: Boolean = false,
     containerColor: Color? = null,
     contentColor: Color? = null,
+    // 批次 A 第 4 项：淡阴影强度（见 OverlayTitleHeader.shadowAlpha）。
+    shadowAlpha: Float = 0f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val content = contentColor ?: MaterialTheme.colorScheme.onSurface
@@ -277,6 +287,7 @@ fun TokiScrollBackChip(
         Box(
             Modifier
                 .size(56.dp)
+                .tokiFaintShadow(shadowAlpha, CircleShape)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = ripple()) { onClick() }
                 .pressScale(interaction),
@@ -313,6 +324,8 @@ fun TokiGlassIconButton(
     // 放在 onClick 之前，保证既有尾随 lambda 调用不变。
     containerColor: Color? = null,
     contentColor: Color? = null,
+    // 批次 A 第 4 项：淡阴影强度（详情页滚动离顶后淡入）。
+    shadowAlpha: Float = 0f,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -320,6 +333,7 @@ fun TokiGlassIconButton(
         Box(
             Modifier
                 .size(56.dp)
+                .tokiFaintShadow(shadowAlpha, CircleShape)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = ripple()) { onClick() }
                 .pressScale(interaction),

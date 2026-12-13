@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -30,21 +30,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
+import com.tokimusic.desktop.ui.theme.LocalTokiSheetGlass
+import com.tokimusic.desktop.ui.theme.sheetGlassColor
+import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * 两档面板（2026-12-11 大改版第 7 项；Android TwoDetentSheet 的桌面
- * 等价）：默认露出 2/3 窗高，拖手柄上滑撑满、下滑回 2/3、再下滑或
- * 点遮罩关闭。玻璃底与面板同帧挂载（无延迟门控，遮罩 alpha 随
- * 露出比例：2/3 约 0.27、撑满 0.4，与 Android 一致）。内容区自身
- * 滚动，拖拽只认手柄区，避免与内容滚动打架（桌面滚轮优先）。
+ * 两档底部面板（批次 B 第 7/8 项 + 批次 D Pad 5/6 的桌面形态）：
+ * 本体全宽、底边贴窗口底边，默认露出 2/3 窗高，撑满停在窗口顶边
+ * （Android 状态栏锚点的桌面等价）；内容列限宽居中（[contentMaxWidth]，
+ * 「更多」640dp /「我的」720dp，Android Pad 同值），sheet 本体不
+ * 悬空、无侧边距。底色 = 黑底低模糊档合成（16dp 模糊标识 + 黑
+ * veil 0.80，见 sheetGlassColor），参数不随 offset 变化。
+ *
+ * 桌面取舍：内容区滚轮滚动优先，不做 Android 的嵌套滚动仲裁与
+ * 整面板拖拽——拖手柄区上下拖、点手柄在 2/3 ↔ 撑满间切换、点遮罩
+ * 关闭，等价可达两档与关闭。预测性返回桌面无对应手势，不搬。
  */
 
-/** 锚点偏移（纯函数，单测覆盖）：0=撑满，h/3=2/3，h=关闭。 */
+/** 锚点偏移（纯函数，单测覆盖）：0=撑满（窗口顶边），h/3=2/3，h=关闭。 */
 fun twoDetentAnchors(heightPx: Float): Triple<Float, Float, Float> =
     Triple(0f, heightPx / 3f, heightPx)
 
@@ -60,13 +68,15 @@ fun twoDetentSettle(offsetPx: Float, velocityPxPerSec: Float, heightPx: Float): 
 fun TwoDetentSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color? = null,
+    contentMaxWidth: Dp = 640.dp,
     content: @Composable () -> Unit,
 ) {
     var heightPx by remember { mutableStateOf(0f) }
     val offset = remember { Animatable(Float.MAX_VALUE) }
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
+    // 合成背板：面板主题给的打开前页面底色；无主题时取当前页色。
+    val backdrop = LocalTokiSheetGlass.current?.backdrop ?: tokiPageColor()
 
     fun settleTo(target: Float) {
         scope.launch {
@@ -88,7 +98,8 @@ fun TwoDetentSheet(
         } else {
             0f
         }
-        // 遮罩与玻璃同帧出现（无延迟门控）。
+        // 遮罩与面板同帧出现（无延迟门控）；浓度随露出比例
+        // （2/3 档约 0.27、撑满 0.4，与 Android 一致）。
         Box(
             Modifier.fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.4f * revealed))
@@ -102,18 +113,22 @@ fun TwoDetentSheet(
         val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
         Box(
             Modifier.fillMaxSize()
-                .offset { IntOffset(0, if (offset.value == Float.MAX_VALUE) heightPx.roundToInt() else offset.value.roundToInt()) },
+                .offset { IntOffset(0, if (offset.value == Float.MAX_VALUE) heightPx.roundToInt() else offset.value.roundToInt()) }
+                .clip(shape)
+                .background(sheetGlassColor(backdrop)),
         ) {
-            // 玻璃底：统一配方（veil 0.45）；containerColor 给定时用其作 veil 色。
-            TokiGlassBackdrop(
-                shape = shape,
-                modifier = Modifier.fillMaxSize(),
-                overrideColor = containerColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
-            )
-            Column(Modifier.fillMaxSize()) {
-                // 手柄区：唯一拖拽面。
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                // 手柄区：拖拽面 + 点按切换两档（桌面等价手势撑满）。
                 Box(
                     Modifier.fillMaxWidth().height(36.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (!closing && heightPx > 0f) {
+                                settleTo(if (offset.value < heightPx / 6f) heightPx / 3f else 0f)
+                            }
+                        }
                         .pointerInput(heightPx) {
                             var velocity = 0f
                             var lastTime = 0L
@@ -144,7 +159,10 @@ fun TwoDetentSheet(
                             .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
                     )
                 }
-                Box(Modifier.fillMaxWidth().weight(1f).padding(bottom = 8.dp)) { content() }
+                Box(
+                    Modifier.widthIn(max = contentMaxWidth).fillMaxWidth()
+                        .weight(1f).padding(bottom = 8.dp),
+                ) { content() }
             }
         }
     }

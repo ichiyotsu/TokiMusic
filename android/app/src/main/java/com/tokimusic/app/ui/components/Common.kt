@@ -1,5 +1,4 @@
 package com.tokimusic.app.ui.components
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -61,7 +60,9 @@ import com.tokimusic.app.ui.pressCard
 import com.tokimusic.app.ui.pressDim
 import com.tokimusic.app.ui.pressGeneric
 import com.tokimusic.app.ui.pressScale
+import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import com.tokimusic.app.ui.theme.isCurrentSongId
 import kotlin.math.roundToInt
 import coil.compose.AsyncImage
@@ -136,15 +137,35 @@ import com.tokimusic.app.ui.theme.withInterRuns
 fun TokiSettingsCard(
     position: SegmentPosition = SegmentPosition.Single,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    // Unspecified = 自动：两档面板内（LocalTokiSheetGlass 非空）走
+    // 封面主题色玻璃底（批次 B 第 7 项），面板外走 surfaceContainer。
+    containerColor: Color = Color.Unspecified,
     horizontalMargin: Dp = 4.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardInteraction = remember { MutableInteractionSource() }
+    val sheetGlass = LocalTokiSheetGlass.current
+    val cardShape = segmentedCorners(position, 28.dp)
     val cardModifier = Modifier.fillMaxWidth().padding(horizontal = horizontalMargin)
         .let { if (onClick != null) it.pressCard(cardInteraction) else it }
-    val cardShape = segmentedCorners(position, 28.dp)
-    val cardColors = CardDefaults.cardColors(containerColor = containerColor)
+        .then(
+            if (sheetGlass != null && containerColor == Color.Unspecified) {
+                Modifier.clip(cardShape)
+                    .tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor)
+            } else {
+                Modifier
+            },
+        )
+    val resolvedContainer = when {
+        containerColor != Color.Unspecified -> containerColor
+        // 玻璃层已带主题 veil，卡面透明避免双层叠加洗掉模糊。
+        sheetGlass != null -> Color.Transparent
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val cardColors = CardDefaults.cardColors(
+        containerColor = resolvedContainer,
+        contentColor = sheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
+    )
     val cardContent: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), content = content)
     }
@@ -245,21 +266,19 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     // 2026-12-13 第 4 项：详情页行内文字主题色（标题/歌手/序号/
     // 时长）；null = 原主题色口径，其余调用点不变。
     titleColor: Color? = null, subtitleColor: Color? = null,
+    // 2026-12-13 批次 A 第 1 项：当前行选中底色（详情页传封面主题
+    // 强档 containerStrong）；null = 全局 primaryContainer。
+    // selectedContentColor 是均衡器色，与选中底成对。
+    selectedColor: Color? = null, selectedContentColor: Color? = null,
     onClick: () -> Unit) {
-    // Phase C 第 3 步状态即形状（PixelMusic 第 8 节）：当前播放行
-    // 400ms 内底色转 primaryContainer、行圆角变胶囊、封面圆角变正
-    // 圆、尾部均衡器图标。颜色走 colorTween（400）、圆角走
-    // cirroSpring(400, 0.1) 位移档；非当前行底色透明、圆角 20dp
-    // （详情行外层分段圆角之上再叠一层同量级，不露边）。
+    // 2026-12-13 批次 A 第 1 项（覆盖 Phase C 状态即形状的行胶囊）：
+    // 当前播放行不再套圆角选中框/胶囊——整行直接上选中色，底色
+    // 满行宽（详情行即满分段栏宽、普通列表即满屏宽），400ms
+    // colorTween 过渡；封面圆角变正圆与尾部均衡器保留。
     val currentBg by animateColorAsState(
-        targetValue = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        targetValue = if (isCurrent) selectedColor ?: MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         animationSpec = TokiMotion.colorTween(),
         label = "songRowCurrentBg",
-    )
-    val rowCorner by animateDpAsState(
-        targetValue = if (isCurrent) 50.dp else 20.dp,
-        animationSpec = TokiMotion.cirroSpring(400, 0.1f),
-        label = "songRowCorner",
     )
     val coverCorner by animateDpAsState(
         targetValue = if (isCurrent) 24.dp else 14.dp,
@@ -285,8 +304,8 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     }
     // 第 6 项：长按打开歌曲操作弹窗；没传 onLongPress 的地方保持普通点击。
     // 0.1.21：dimmed（关源且无本地文件）时整行不可点、不可长按。
-    // 按压走 DimIndication 压暗替代 ripple（Cirro），与当前行胶囊
-    // 底同形裁剪。
+    // 按压走 DimIndication 压暗替代 ripple（Cirro），压暗矩形与
+    // 整行选中底同宽。
     val rowInteraction = remember { MutableInteractionSource() }
     val rowModifier = when {
         dimmed -> Modifier.fillMaxWidth()
@@ -304,11 +323,12 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     }
     Row(
         rowModifier
-            .padding(horizontal = maxOf(0.dp, horizontalPadding - 8.dp), vertical = 2.dp)
-            .clip(RoundedCornerShape(rowCorner))
+            // 批次 A 第 1 项：选中底先于内边距绘制、满行宽；内容
+            // 内缩与改前一致（横 horizontalPadding、纵 2+8=10dp），
+            // 行高与文字位置一字不变，只是底色不再内缩成胶囊。
             .background(currentBg)
             .pressDim(rowInteraction)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (index != null) { TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(28.dp)) }
@@ -356,10 +376,10 @@ fun Song.isCurrentOf(current: Song?): Boolean =
                 TokiText(dimmedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        // 当前行尾部均衡器（状态即形状）：播放中跳动、暂停静止低位；
-        // 颜色取 onPrimaryContainer 与胶囊底成对。
+        // 当前行尾部均衡器：播放中跳动、暂停静止低位；颜色与整行
+        // 选中底成对（详情页主题 on 色 / 全局 onPrimaryContainer）。
         if (isCurrent && !dimmed) {
-            EqualizerBars(active = isPlaying, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            EqualizerBars(active = isPlaying, color = selectedContentColor ?: MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(8.dp))
         }
         // trailingText 优先（听歌排行显示“x 次”）；否则显示歌曲时长。
@@ -794,8 +814,12 @@ fun TokiSheetContainer(
                 }
             }
         }
-        BackHandler { dismissAnimated() }
-        Box(Modifier.fillMaxSize()) {
+        // 2026-12-13 第 13 项预测性返回（Pad 停靠形态）：缩放/
+        // 位移/圆角预览，确认关闭、取消回弹。手机形态走
+        // ModalBottomSheet，预测返回由 M3 + 系统驱动。
+        val predictiveState = rememberPredictiveBackState()
+        PredictiveBackPreview(state = predictiveState) { dismissAnimated() }
+        Box(Modifier.fillMaxSize().then(Modifier.predictiveBackTransform(predictiveState))) {
             // 进弹簧、出 tween（Cirro）：scrim alpha 0.4 + tween200 进、
             // 退场 exitTween150；面板大表面 400/0.15 进、150 tween 出。
             AnimatedVisibility(

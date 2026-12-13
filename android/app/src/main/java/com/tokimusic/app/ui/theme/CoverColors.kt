@@ -314,15 +314,40 @@ internal fun lchToColor(tone: Float, chroma: Float, hueDeg: Float): Color {
 }
 
 /**
- * 详情页主题色是否可用（纯函数）：无封面（coverUrl 空）或取色仍停在
- * 回退暖棕（未取到 / 取色失败 / 灰度封面无可用色相）时返回 null，
- * 调用方回退现状，不硬套无关颜色。
+ * 详情页主题色（纯函数，2026-12-13 批次 A 第 3 项）：恒有主题色，
+ * 不再有「无主题色」页面。旧口径 detailCoverThemeOrNull 在无封面 /
+ * 取色回退暖棕（灰白黑封面、取色未到或失败）时返回 null，整页
+ * 按钮/行/顶栏/MiniPlayer 全部退回中性色——用户反馈「部分页面
+ * 没有主题色」正是这一档。页面渐变背景在这些情况下本就是回退
+ * 暖棕（或灰度种子），按同一份 coverColors 生成色板与背景同源：
+ * 灰度种子色度归零走中性灰阶、暖棕走暖色板，都不算硬套无关色；
+ * 取色到达后渐变与色板同帧切换。明度档严格按模式（浅色淡系 /
+ * 深色暗系，见 [detailCoverTheme]），不按封面亮度串档。
  */
-fun detailCoverThemeOrNull(coverColors: CoverColors, coverUrl: String, lightMode: Boolean): DetailCoverTheme? =
-    if (coverUrl.isBlank() || coverColors == CoverColorsFallback) {
-        null
+fun detailCoverThemeFor(coverColors: CoverColors, lightMode: Boolean): DetailCoverTheme =
+    detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
+
+/**
+ * 两档面板按钮主题（2026-12-13 批次 B 第 7/8 项，纯函数）：面板
+ * 恒黑底，按钮恒取封面色深色系（lightMode=false 的色板），与
+ * 应用深浅模式无关——浅色系容器压黑底再配白字即用户明令禁止的
+ * 浅底浅字。无封面语境（「我的」无当前歌曲）时给全局中性深色
+ * （#2C2C2E/#3D3D4E + 播放键米色 accent），不硬套无关色相；
+ * 头像无现成取色管线，不为此新增采样。
+ */
+fun sheetButtonTheme(coverColors: CoverColors?): DetailCoverTheme =
+    if (coverColors != null) {
+        detailCoverTheme(coverColors.top, coverColors.bottom, lightMode = false)
     } else {
-        detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
+        DetailCoverTheme(
+            container = Color(0xFF2C2C2E),
+            containerStrong = Color(0xFF3D3D4E),
+            onContainer = Color.White,
+            title = Color.White,
+            titleDim = Color.White.copy(alpha = 0.78f),
+            accent = TokiPlayKey,
+            accentOn = TokiPlayKeyIcon,
+        )
     }
 
 /**

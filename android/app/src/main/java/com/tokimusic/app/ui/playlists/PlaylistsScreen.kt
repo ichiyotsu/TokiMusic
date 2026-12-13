@@ -37,7 +37,8 @@ import com.tokimusic.app.ui.components.DetailTitle
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.detailCoverThemeOrNull
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
+import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.TokiText
 
@@ -76,15 +77,15 @@ import com.tokimusic.app.ui.components.TokiText
     onFavoriteAction: (Pair<Boolean, () -> Unit>?) -> Unit = {},
     // 本轮（0130）第 3 条：Pad 4:6 分栏（透传 DetailScaffold）。
     pad: Boolean = false,
-    // 本轮（0132）第 3 条：顶栏高（Pad 列表顶距用，透传脚手架）与
-    // 三栏权重/信息列顶部动作位（透传脚手架）。
+    // 批次 D Pad 4：顶栏高（Pad 列表板块停靠顶，透传脚手架）；
+    // 详情统一 4:6，三栏权重/主栏动作位已废除。
     topPadding: Dp = 0.dp,
-    padInfoWeight: Float = 4f,
-    padListWeight: Float = 6f,
-    padInfoTopAction: (@Composable () -> Unit)? = null,
     // 2026-12-11 第 1 项：向根层上报本页封面取色（顶栏返回/收藏钮与
-    // MiniPlayer 的主题色）；无封面/取色回退时上报 null。
+    // MiniPlayer 的主题色）；批次 A 第 3 项起恒上报（无封面/回退
+    // 暖棕也按页面渐变同源色上报，不再有无主题色页）。
     onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
+    // 批次 A 第 4 项：列表离顶状态上报（顶栏悬浮件淡阴影）。
+    onScrolledChange: (Boolean) -> Unit = {},
 ) {
     var detail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -153,12 +154,12 @@ import com.tokimusic.app.ui.components.TokiText
     val isOwnPlaylist = pl.creatorId != 0L && pl.creatorId == profile?.uid && !pl.name.contains("喜欢的音乐")
     LaunchedEffect(pl.name) { onTitle(pl.name) }
     val coverColors = rememberCoverColors(playlistId, pl.coverUrl)
-    // 2026-12-11 第 1 项：封面主题色板（无封面/取色回退为 null，
-    // 各元素回退现状）；同时上报根层供顶栏与 MiniPlayer 使用。
+    // 2026-12-11 第 1 项：封面主题色板；批次 A 第 3 项起恒有
+    // （detailCoverThemeFor），同时上报根层供顶栏与 MiniPlayer 使用。
     val lightMode = !LocalDarkTheme.current
-    val detailTheme = detailCoverThemeOrNull(coverColors, pl.coverUrl, lightMode)
-    LaunchedEffect(coverColors, pl.coverUrl) {
-        onCoverColors(if (detailTheme != null) coverColors else null)
+    val detailTheme = detailCoverThemeFor(coverColors, lightMode)
+    LaunchedEffect(coverColors) {
+        onCoverColors(coverColors)
     }
     // 2026-12-11 第 2 项：长按行内展开（单开一首；滚动/点行收起）。
     var expandedIndex by remember(tracks) { mutableStateOf<Int?>(null) }
@@ -200,19 +201,20 @@ import com.tokimusic.app.ui.components.TokiText
         coverUrl = pl.coverUrl,
         coverName = pl.name,
         coverColors = coverColors,
-        gradientBottom = coverColors.bottom,
+        // 批次 A 第 3 项：渐变末端与歌手/专辑页统一走页面底色
+        // （深色黑/浅色白）——旧口径恒用封面下端深色，浅色模式下
+        // 歌单页整页仍是深色系，与「浅色模式浅色系」串档。
+        gradientBottom = tokiPageColor(),
         pad = pad,
-        padInfoWeight = padInfoWeight,
-        padListWeight = padListWeight,
         padListTopPadding = topPadding,
-        padInfoTopAction = padInfoTopAction,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算（整页渐变在
         // 封面底边处的真实色）——第六轮第 3 项传的 colorAt(1/3) 与
         // 三段渐变的实际底边色对不上，底边仍有台阶（截图反馈）。
-        bottomFadeTo = coverColors.bottom,
+        bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
+        onScrolledChange = onScrolledChange,
         onListScrolling = { expandedIndex = null },
         loadError = loadError && detail == null,
         errorContent = {
@@ -221,8 +223,8 @@ import com.tokimusic.app.ui.components.TokiText
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TokiText(stringResource(R.string.playlist_load_failed), style = MaterialTheme.typography.titleMedium)
-                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TokiText(stringResource(R.string.playlist_load_failed), style = MaterialTheme.typography.titleMedium, color = detailTheme.title)
+                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = detailTheme.titleDim)
                 FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
             }
         },
@@ -234,7 +236,7 @@ import com.tokimusic.app.ui.components.TokiText
                     pl.creatorName,
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.creatorName),
-                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme.titleDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -242,7 +244,7 @@ import com.tokimusic.app.ui.components.TokiText
             }
             // 2026-12-11 第 3 项：歌单名固定完整显示（换行呈现，
             // 不再截断、不需要二次点击）；颜色走封面主题色。
-            DetailTitle(pl.name, detailTheme?.title ?: coverColors.onCoverTextAt(titleFraction))
+            DetailTitle(pl.name, detailTheme.title)
             Spacer(Modifier.height(16.dp))
             // 0.1.14 第 6/7 项的播放控制组（56dp 白 pill + 顺序/随机单
             // 按钮，单按钮只切模式不开始播放）已抽到共用的
@@ -263,10 +265,11 @@ import com.tokimusic.app.ui.components.TokiText
             if (tracks.isNotEmpty()) {
                 DetailPlayControls(
                     playMode = playMode,
-                    modeButtonBg = detailTheme?.container ?: coverColors.onCoverButtonBg(),
-                    modeIconTint = detailTheme?.onContainer ?: coverColors.onCoverTextAt(titleFraction),
-                    playButtonBg = detailTheme?.accent,
-                    playIconTint = detailTheme?.accentOn,
+                    // 批次 A 第 2 项：顺序/下载钮走主题强档。
+                    modeButtonBg = detailTheme.containerStrong,
+                    modeIconTint = detailTheme.onContainer,
+                    playButtonBg = detailTheme.accent,
+                    playIconTint = detailTheme.accentOn,
                     buttonState = detailButtonState,
                     onPlayAll = {
                         if (detailButtonState == DetailPlayButtonState.Play) {
@@ -303,7 +306,7 @@ import com.tokimusic.app.ui.components.TokiText
             TokiText(
                 stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
                 style = MaterialTheme.typography.bodyMedium,
-                color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                color = detailTheme.titleDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -313,7 +316,7 @@ import com.tokimusic.app.ui.components.TokiText
                     pl.description,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.description),
-                    color = detailTheme?.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                    color = detailTheme.titleDim,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -333,7 +336,7 @@ import com.tokimusic.app.ui.components.TokiText
                         },
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = coverColors.onCoverTextDim(),
+                        color = detailTheme.titleDim,
                     )
                 }
             }

@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -124,6 +125,10 @@ fun LevelDetailScreen(
                     )
                     Box(
                         Modifier.align(Alignment.CenterStart)
+                            // 批次 A 第 12 项：标签宽首帧为 0、偏移按
+                            // 0 宽算会在量测后跳一格（进页闪动之一）；
+                            // 量测完成前先隐形，落位即显形。
+                            .alpha(if (labelWidthPx > 0) 1f else 0f)
                             .offset {
                                 IntOffset(
                                     levelProgressLabelOffsetPx(barWidthPx, labelWidthPx, snapshot.progress, labelInsetPx),

@@ -47,26 +47,18 @@ import com.tokimusic.desktop.ui.theme.CoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
 import com.tokimusic.desktop.ui.theme.MiniPlayerGlassBackdrop
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
-import com.tokimusic.desktop.ui.theme.moreSheetGlassFallback
-import com.tokimusic.desktop.ui.theme.moreSheetGlassVeil
+import com.tokimusic.desktop.ui.theme.TokiDarkSheetTheme
+import com.tokimusic.desktop.ui.theme.TokiSheetGlassStyle
+import com.tokimusic.desktop.ui.theme.sheetButtonTheme
+import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlin.math.roundToInt
 
-/** 「更多」面板停靠宽（Android MoreSheetDockedWidthDp）：Pad 右下停靠面板的列宽。 */
-const val MoreSheetDockedWidthDp = 420
-
 /**
- * 播放器「更多」面板（Android ui/player/PlayerScreen.kt 的 MoreSheet /
- * MoreSheetDocked / MoreSheetPanelContent 逐值移植，0141 节点 4），在
- * 壳根层渲染（Android 0132 第 12 条同口径）：
- * - Pad：应用内全屏层——0.32 黑 scrim（点按关闭）+ 右下停靠面板
- *   （宽 420dp、距右/底 24dp、四角 28dp、moreSheetGlassVeil 玻璃）。
- * - 紧凑形态：ModalBottomSheet（顶 28dp 圆角、skipPartiallyExpanded、
- *   无自带拖柄、容器透明），内容装在同款玻璃 Box 里。
- * 桌面玻璃口径（0141 差异清单第 1 条）：停靠面板与 MiniPlayer Pro
- * 同款 MiniPlayerGlassBackdrop（veil 合成）；底部弹窗用
- * moreSheetGlassFallback 定色（Android 动画期间的回退色，同一配方）。
- * 进出动画按差异清单第 5 条以即时显隐替代 motionScheme。
- * [castActive] 桌面恒 false（无投放设施，见差异清单）。
+ * 播放器「更多」面板（批次 B 第 7 项 + 批次 D Pad 5）：手机/Pad
+ * 同装两档底部 sheet（本体全宽贴窗口底边、内容限宽 640dp 居中、
+ * 2/3 + 撑满），黑底低模糊合成、内容恒深色系、按钮/卡片走封面
+ * 主题色（深色系）。在壳根层渲染，恒关于当前歌曲。投放桌面无
+ * 设施，[castActive] 恒 false、点击如实提示。
  */
 @Composable
 fun MoreSheet(
@@ -79,11 +71,22 @@ fun MoreSheet(
     onDismiss: () -> Unit,
     docked: Boolean = false,
 ) {
-    // 两档面板（大改版第 7 项）：默认 2/3 窗高、拖手柄撑满；
-    // 玻璃与面板同帧出现。docked 旧参数保留兼容，形态统一。
-    TwoDetentSheet(onDismiss = onDismiss) {
-        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
-            item { MoreSheetPanelContent(state, song, castActive, onPlayNext, onCast) }
+    @Suppress("UNUSED_EXPRESSION") docked
+    val sheetTheme = sheetButtonTheme(coverColors)
+    val backdrop = tokiPageColor()
+    TokiDarkSheetTheme(
+        TokiSheetGlassStyle(
+            veilColor = sheetTheme.containerStrong,
+            accentColor = sheetTheme.accent,
+            accentOnColor = sheetTheme.accentOn,
+            contentColor = sheetTheme.onContainer,
+            backdrop = backdrop,
+        ),
+    ) {
+        TwoDetentSheet(onDismiss = onDismiss, contentMaxWidth = 640.dp) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+                item { MoreSheetPanelContent(state, song, castActive, onPlayNext, onCast) }
+            }
         }
     }
 }
@@ -169,8 +172,7 @@ private fun MoreSheetPanelContent(
 
 /**
  * 「更多」面板的分组卡（Android MoreSheetCard）：与「我的」页同组件
- * TokiSettingsCard，只是底色用半透明 surfaceContainer 压在主题色玻璃
- * 上、横向边距 0（面板列已留 24dp）。
+ * TokiSettingsCard，横向边距 0（面板列已留 24dp）。
  */
 @Composable
 private fun MoreSheetCard(
@@ -178,10 +180,11 @@ private fun MoreSheetCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // 批次 B 第 7 项：不传 containerColor——面板内自动走封面
+    // 主题色玻璃合成底（TokiSettingsCard 自动口径）。
     TokiSettingsCard(
         position = position,
         onClick = onClick,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
         horizontalMargin = 0.dp,
         content = content,
     )

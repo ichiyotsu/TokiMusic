@@ -5,9 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -75,6 +79,18 @@ object TokiGlassParams {
     const val veilAlpha: Float = 0.45f
     const val noise: Float = 0.02f
     const val darkTintAlpha: Float = 0.30f
+
+    /**
+     * 两档面板（播放页「更多」/「我的」，2026-12-13 批次 B 第 7/8 项）
+     * 专用档：模糊降到全局一半 16dp、底色改黑色且更实（黑 veil
+     * 0.80，旧口径主题 veil 0.45），滑动全程参数恒定不跳变。
+     * 面板恒黑底，故内容恒走深色系（见 [TokiDarkSheetTheme]），
+     * 浅色模式也不出现浅底浅字。按钮底同 16dp 模糊 + 封面主题
+     * 色 veil 0.55（深色系容器，压黑底可读）。
+     */
+    val sheetBlurRadius: Dp = 16.dp
+    const val sheetBlackVeilAlpha: Float = 0.80f
+    const val sheetButtonVeilAlpha: Float = 0.55f
 
     // 兼容旧命名：强档即全局档，数值与上面完全一致。
     val strongBlurRadius: Dp = blurRadius
@@ -251,6 +267,31 @@ fun TokiScrollChipBackdrop(
 }
 
 /**
+ * 极淡阴影边缘（2026-12-13 批次 A 第 4 项，用户原话「一点点哦」）：
+ * 详情页 MiniPlayer 与滚动后的顶栏悬浮件（返回/标题/收藏/关注）
+ * 用——3dp elevation + 低 alpha spot/ambient 黑，只给玻璃件一圈
+ * 可辨的边缘、不做投影感。[alpha] 0→1 平滑驱动（顶栏随离顶状态
+ * 淡入、回顶淡出；MiniPlayer 在详情页恒 1）。alpha=0 时不挂
+ * shadow 节点，静止在顶部与改前一字不变。须挂在 clip 之前
+ * （shadow 按 [shape] 绘制、clip=false 不裁自身）。
+ */
+fun Modifier.tokiFaintShadow(alpha: Float, shape: Shape): Modifier {
+    val a = alpha.coerceIn(0f, 1f)
+    if (a <= 0.001f) return this
+    return shadow(
+        elevation = (3f * a).dp,
+        shape = shape,
+        clip = false,
+        ambientColor = Color.Black.copy(alpha = 0.10f * a),
+        spotColor = Color.Black.copy(alpha = 0.16f * a),
+    )
+}
+
+/** [tokiFaintShadow] 的函数式入口（条件拼 modifier 时用）。 */
+fun tokiFaintShadowModifier(alpha: Float, shape: Shape): Modifier =
+    Modifier.tokiFaintShadow(alpha, shape)
+
+/**
  * 详情页模板的页内 HazeState（2026-12-11 第 11 项）：详情页渐变
  * 背景在 DetailScaffold 内注册为 source，播放行/行内展开色块等
  * 内容玻璃经此采样背景真模糊（veil = 莫奈主题色 α0.45）。
@@ -265,3 +306,93 @@ fun tokiChromeGlassModifier(
     veilColor: Color? = null,
     veilAlpha: Float = TokiGlassParams.veilAlpha,
 ): Modifier = Modifier.tokiChromeGlass(state, veilColor, veilAlpha)
+
+/** 两档面板玻璃样式（批次 B 第 7 项）：16dp 模糊 + 黑 tint + 黑 veil。 */
+internal fun tokiSheetBlurStyle(): HazeBlurStyle = HazeBlurStyle {
+    blurEnabled(true)
+    blurRadius(TokiGlassParams.sheetBlurRadius)
+    noiseFactor(TokiGlassParams.noise)
+    backgroundColor(Color.Transparent)
+    colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.55f))))
+    fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.92f)))
+}
+
+/**
+ * 两档面板本体背景（「更多」/「我的」共用）：采样根 hazeSource 的
+ * 16dp 真模糊 + 黑色底（veil 0.80）。参数全程恒定，拖拽/撑满
+ * 期间不随 offset 变化。调用方须在 hazeSource 子树之外。
+ */
+@Composable
+fun Modifier.tokiSheetGlass(state: HazeState): Modifier =
+    hazeBlur(
+        input = HazeInput.Sources(state),
+        style = tokiSheetBlurStyle(),
+        performanceMode = HazePerformanceMode.Quality,
+    ).background(Color.Black.copy(alpha = TokiGlassParams.sheetBlackVeilAlpha))
+
+/** [tokiSheetGlass] 的函数式入口。 */
+@Composable
+fun tokiSheetGlassModifier(state: HazeState): Modifier = Modifier.tokiSheetGlass(state)
+
+/**
+ * 面板内按钮/卡片的主题玻璃（批次 B 第 7 项）：同 16dp 模糊采样
+ * 根源，veil 换封面主题色（深色系容器）0.55；黑 tint 0.45 压住
+ * 浅色页背板，保证白字在深浅模式下都可读（不浅底浅字）。
+ */
+@Composable
+fun Modifier.tokiSheetButtonGlass(state: HazeState, veilColor: Color): Modifier =
+    hazeBlur(
+        input = HazeInput.Sources(state),
+        style = HazeBlurStyle {
+            blurEnabled(true)
+            blurRadius(TokiGlassParams.sheetBlurRadius)
+            noiseFactor(TokiGlassParams.noise)
+            backgroundColor(Color.Transparent)
+            colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.45f))))
+            fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.85f)))
+        },
+        performanceMode = HazePerformanceMode.Quality,
+    ).background(veilColor.copy(alpha = TokiGlassParams.sheetButtonVeilAlpha))
+
+/**
+ * 面板按钮主题（批次 B 第 7/8 项）：由面板调用方按封面色生成
+ * （深色系，见 detailCoverTheme lightMode=false；无封面语境时
+ * 调用方给全局中性深色）。[veilColor] 是卡片/按钮底色相，
+ * [accentColor]/[accentOnColor] 给开关开态/滑杆等强调件，
+ * [contentColor] 与 veil 成对（浅字）。
+ */
+data class TokiSheetGlassStyle(
+    val hazeState: HazeState,
+    val veilColor: Color,
+    val accentColor: Color,
+    val accentOnColor: Color,
+    val contentColor: Color,
+)
+
+/** 当前面板的按钮主题；null = 不在两档面板内，组件走原口径。 */
+val LocalTokiSheetGlass = compositionLocalOf<TokiSheetGlassStyle?> { null }
+
+/**
+ * 两档面板内容主题（批次 B 第 7/8 项）：面板恒黑底，内容恒深色
+ * 系——深色 ColorScheme + LocalDarkTheme=true + 白内容色，深浅
+ * 应用模式下文字/开关/卡片都成对可读。字体/形状沿用外层主题，
+ * 只换色板。面板内弹窗（登录/确认）同属深色系，与面板一致。
+ */
+@Composable
+fun TokiDarkSheetTheme(
+    style: TokiSheetGlassStyle,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalDarkTheme provides true,
+        LocalContentColor provides Color.White,
+        LocalTokiSheetGlass provides style,
+    ) {
+        MaterialTheme(
+            colorScheme = tokiMusicColorScheme(),
+            typography = MaterialTheme.typography,
+            shapes = MaterialTheme.shapes,
+            content = content,
+        )
+    }
+}
