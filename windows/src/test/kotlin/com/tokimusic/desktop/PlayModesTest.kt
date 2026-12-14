@@ -123,6 +123,21 @@ class PlayModesTest {
         )
     }
 
+    @Test fun widePlayerNeedsBothDesktopWidthAndLandscapeShape() {
+        assertEquals(true, com.tokimusic.desktop.ui.screens.isWidePlayerLayout(1200f, 800f))
+        assertEquals(false, com.tokimusic.desktop.ui.screens.isWidePlayerLayout(1200f, 1300f))
+        assertEquals(false, com.tokimusic.desktop.ui.screens.isWidePlayerLayout(1200f, 1200f))
+        assertEquals(false, com.tokimusic.desktop.ui.screens.isWidePlayerLayout(700f, 500f))
+    }
+
+    @Test fun queueGridKeepsAbsolutePlaybackIndicesAcrossWidths() {
+        val index = { row: Int, col: Int, columns: Int ->
+            com.tokimusic.desktop.ui.screens.queueGridIndex(row, col, columns)
+        }
+        assertEquals(listOf(0, 1, 2, 3), (0..3).map { index(it, 0, 1) })
+        assertEquals(listOf(0, 1, 2, 3), (0..1).flatMap { row -> (0..1).map { index(row, it, 2) } })
+    }
+
     @Test fun queueRowStates() {
         assertEquals(QueueRowState.Current, queueRowState(2, 2, reverse = false))
         assertEquals(QueueRowState.Played, queueRowState(2, 1, reverse = false))

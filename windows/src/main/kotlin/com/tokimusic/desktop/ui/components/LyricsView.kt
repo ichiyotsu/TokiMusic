@@ -131,6 +131,7 @@ fun LyricsView(
     focusButtonBottom: Dp? = null,
     // 0.1.13 第 3 项（发热）：暂停时逐字轮询降频用。
     isPlaying: Boolean = true,
+    actions: (@Composable (canLocate: Boolean, follow: () -> Unit) -> Unit)? = null,
 ) {
     val motion = LocalDesktopMotion.current
     // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相），
@@ -141,6 +142,7 @@ fun LyricsView(
     if (lines.isEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             TokiText("暂无歌词", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = dimColor)
+            if (actions != null) Box(Modifier.align(Alignment.TopEnd)) { actions(false) {} }
         }
         return
     }
@@ -217,7 +219,8 @@ fun LyricsView(
     var userBrowsing by remember { mutableStateOf(false) }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(isDragged) { if (isDragged) userBrowsing = true }
-    LaunchedEffect(active, viewportH, userBrowsing, springRunning, motion) {
+    var locateRequest by remember { mutableStateOf(0) }
+    LaunchedEffect(active, viewportH, userBrowsing, springRunning, motion, locateRequest) {
         if (active >= 0 && viewportH > 0 && !userBrowsing && !springRunning) {
             // 0.1.21 第 6 项：跟随滚动改平滑——当前行已在视口内时用
             // animateScrollBy 按像素差走 260ms 缓动；不在视口内（切歌/
@@ -241,7 +244,7 @@ fun LyricsView(
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().onSizeChanged { viewportH = it.height }
+            modifier = Modifier.fillMaxSize().padding(end = if (actions != null) 56.dp else 0.dp).onSizeChanged { viewportH = it.height }
                 .fadingEdges(vertical = true, edge = 72.dp),
             contentPadding = PaddingValues(
                 top = if (viewportH > 0) with(density) { anchorPx.toDp() } else 120.dp,
@@ -285,7 +288,11 @@ fun LyricsView(
         // 0.1.15 第 9 项：align + padding 放在作为歌词区直接子元素的普通
         // Box 上（Android 的 TooltipBox 会吞 BoxScope.align；桌面
         // TokiLongPressLabel 同理只包按钮本身）。
-        if (userBrowsing && active >= 0) {
+        if (actions != null) {
+            Box(Modifier.align(Alignment.TopEnd)) {
+                actions(active >= 0) { userBrowsing = false; locateRequest++ }
+            }
+        } else if (userBrowsing && active >= 0) {
             val backToCurrentBottom by animateDpAsState(
                 targetValue = focusButtonBottom ?: if (immersive) 16.dp else 4.dp,
                 animationSpec = motion.spring(dampingRatio = 0.75f, stiffness = 400f),

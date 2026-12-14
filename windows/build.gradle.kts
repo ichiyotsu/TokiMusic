@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "261208"
+version = "261210"
 val appVersion = version.toString()
 val appPackageName = "TokiMusicTest"
 
