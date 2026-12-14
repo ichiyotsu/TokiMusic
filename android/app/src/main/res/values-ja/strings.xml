@@ -603,4 +603,7 @@
     <string name="search_hint_playlists">プレイリストを検索</string>
     <string name="home_music_memory_empty">まだ再生履歴がありません。音楽を聴くと月ごとの上位30曲が表示されます。</string>
     <string name="home_music_memory_no_details">この月の再生履歴はありますが、楽曲の詳細を表示できません。</string>
+    <string name="home_mix_genre_basis">最も聴いたジャンル：%1$s</string>
+    <string name="home_mix_artist_basis">ジャンル情報が不足しているため、よく聴いたアーティストをもとに選曲します。</string>
+    <string name="home_mix_track_basis">これまでの再生回数をもとに選曲します。</string>
 </resources>

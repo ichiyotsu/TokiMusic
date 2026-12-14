@@ -157,7 +157,6 @@ fun HomeScreen(
     // 0.1.21：算法推荐分区与开关已撤除（画像改为常开基础设施，在
     // VM 的 loadHome 里直接重排推荐流），主页不再有独立推荐区。
     val localTracks by vm.localTracks.collectAsState()
-    val mixLikedSongs by vm.likedSongs.collectAsState()
     // 本轮（0124）第 19 项：徽标显示条件从「双源都开」放宽为「≥2 个在线源开启」。
     val bothEnabled = listOf(neteaseEnabled, qqEnabled).count { it } >= 2
     var entered by remember { mutableStateOf(false) }
@@ -173,7 +172,7 @@ fun HomeScreen(
     // 只看主页自己的区块（四板块 / Mix / 音乐回忆 / 本地模式）。
     val hasContent = home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
         home.qqDaily.isNotEmpty() || home.qqRadar.isNotEmpty() ||
-        home.mixes.any { it.songs.isNotEmpty() } ||
+        home.favoriteMix.songs.isNotEmpty() ||
         home.retrospectives.isNotEmpty() ||
         home.localMode
     val pullState = rememberPullToRefreshState()
@@ -222,7 +221,7 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
-            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -243,7 +242,7 @@ fun HomeScreen(
                     FilledTonalButton(onClick = onOpenLogin, Modifier.height(56.dp)) { TokiText(stringResource(R.string.home_go_login)) }
                 }
             }
-            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
@@ -404,7 +403,7 @@ fun HomeScreen(
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
         // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
-        musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }, onOpenPlaylist)
+        musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
 
     }
         Box(
@@ -439,8 +438,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.musicMemoryItems(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "memory-mix") { mixCard() }
-                items(months, key = { it.first }) { (monthKey, _) ->
-                    RetrospectiveCard(monthKey) {
+                items(months, key = { it.first }) { (monthKey, tracks) ->
+                    RetrospectiveCard(monthKey, tracks.size) {
                         onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
                     }
                 }
@@ -745,7 +744,7 @@ private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifie
 
 /** Generated monthly artwork. The date is part of the cover, not a second row title. */
 @Composable
-private fun RetrospectiveCard(monthKey: Int, onClick: () -> Unit) {
+private fun RetrospectiveCard(monthKey: Int, songCount: Int, onClick: () -> Unit) {
     val darkTheme = com.tokimusic.app.ui.theme.LocalDarkTheme.current
     val colors = com.tokimusic.app.player.Retrospective.coverColors(monthKey, darkTheme)
     Card(
@@ -795,8 +794,8 @@ private fun RetrospectiveCard(monthKey: Int, onClick: () -> Unit) {
                     color = Color.White.copy(alpha = 0.75f),
                     maxLines = 1,
                 )
-
             }
+            MemoryCoverCount(songCount, Modifier.align(Alignment.BottomEnd).padding(12.dp))
         }
     }
 }

@@ -607,4 +607,7 @@
     <string name="search_hint_playlists">搜索歌单</string>
     <string name="home_music_memory_empty">还没有播放记录，开始听歌后就会在这里生成每月前 30 首。</string>
     <string name="home_music_memory_no_details">本月有播放记录，但歌曲详情已不可用。</string>
+    <string name="home_mix_genre_basis">最常听的曲风：%1$s</string>
+    <string name="home_mix_artist_basis">曲风资料不足，按一直以来最常听的歌手挑选。</string>
+    <string name="home_mix_track_basis">按一直以来的播放次数挑选。</string>
 </resources>

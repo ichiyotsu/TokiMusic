@@ -116,8 +116,6 @@ import com.tokimusic.app.ui.components.navEntries
 import com.tokimusic.app.ui.home.HomeScreen
 import com.tokimusic.app.ui.home.MIX_PLAYLIST_ROUTE
 import com.tokimusic.app.ui.home.MixPlaylistScreen
-import com.tokimusic.app.ui.home.MixPlaylistSelector
-import com.tokimusic.app.ui.home.MixPlaylistTab
 import com.tokimusic.app.ui.library.LibraryScreen
 import com.tokimusic.app.ui.library.LibrarySection
 import com.tokimusic.app.ui.stats.ListeningStatsScreen
@@ -248,7 +246,6 @@ fun TokiMusicApp(
         var submittedSearch by remember { mutableStateOf<com.tokimusic.app.ui.search.SearchHistoryEntry?>(null) }
         var searchResultsOpen by remember { mutableStateOf(false) }
         var mixesOpen by rememberSaveable { mutableStateOf(false) }
-        var mixTab by rememberSaveable { mutableStateOf(MixPlaylistTab.Frequent) }
         var mixHeaderVisible by remember { mutableStateOf(false) }
         var playlistId by remember { mutableStateOf<Long?>(null) }
         // 歌单详情进入来源（批次 D Pad 4 后不再决定几何，详情
@@ -709,11 +706,6 @@ fun TokiMusicApp(
                                     // 第六轮第二批第 10 项：听歌时长页标题栏右侧放一个〈!〉，
                                     // 点开在 icon 下方显示悬浮注释（Netease x h）。
                                     trailing = when {
-                                        currentDetailKey == MIX_PLAYLIST_ROUTE -> {
-                                            {
-                                                MixPlaylistSelector(mixTab, visible = !mixHeaderVisible) { mixTab = it }
-                                            }
-                                        }
                                         // 0.1.13 第 25 项：歌单详情页顶栏右侧收藏星星
                                         // （单个 icon；详情未加载完时不显示）。
                                         // 0.1.14 第 5 项：改成返回 chip 同款磨砂圆钮。
@@ -1086,10 +1078,12 @@ fun TokiMusicApp(
                                             Modifier.fillMaxSize()
                                                 .then(if (playerSong != null) Modifier.background(playerCoverColors.toBrush()) else Modifier),
                                         ) {
+                                            val immersiveQueue = playerQueueStage.isOpen
                                             Box(
-                                                Modifier.fillMaxSize()
-                                                    .padding(top = 28.dp)
-                                                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)),
+                                                Modifier.fillMaxSize().then(
+                                                    if (immersiveQueue) Modifier else Modifier.padding(top = 28.dp)
+                                                        .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)),
+                                                ),
                                             ) {
                                                 PlayerScreen(
                                                     vm,
@@ -1103,6 +1097,7 @@ fun TokiMusicApp(
                                                     onOpenQqArtist = { qqArtistMid = it; showPlayer = false; artistFromPlayer = true },
                                                     // 本轮（0130）第 4/6 条：Pad 分栏 + 更多面板停靠。
                                                     pad = pad,
+                                                    statusBarTopInset = if (immersiveQueue) maxOf(28.dp, statusBarHeight) else 0.dp,
                                                     // 本轮（0132）第 12 条：「更多」页提升到
                                                     // 根层渲染（状态在根层），这里只发请求。
                                                     onShowMore = { playerShowMore = true },
@@ -1245,7 +1240,6 @@ fun TokiMusicApp(
                                             hazeState,
                                             onOpenLogin = { showSettings = true },
                                             onOpenMix = {
-                                                mixTab = MixPlaylistTab.Frequent
                                                 mixHeaderVisible = false
                                                 mixesOpen = true
                                             },
@@ -1274,7 +1268,6 @@ fun TokiMusicApp(
                                         )
                                         key == MIX_PLAYLIST_ROUTE -> MixPlaylistScreen(
                                             vm = vm,
-                                            tab = mixTab,
                                             topPadding = topPadding,
                                             bottomPadding = bottomPadding,
                                             pad = pad,

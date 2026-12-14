@@ -27,7 +27,8 @@ fun encodeQueue(songs: List<Song>): String {
                 .put("duration", s.durationMs)
                 .put("source", s.source.name)
                 .put("sourceId", s.sourceId)
-                .put("mediaMid", s.mediaMid),
+                .put("mediaMid", s.mediaMid)
+                .put("genre", s.genre),
         )
     }
     return arr.toString()
@@ -53,6 +54,7 @@ fun decodeQueue(json: String): List<Song> {
                 source = source,
                 sourceId = o.optString("sourceId", ""),
                 mediaMid = o.optString("mediaMid", ""),
+                genre = o.optString("genre", ""),
             )
         }
     }.getOrDefault(emptyList())

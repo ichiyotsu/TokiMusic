@@ -62,6 +62,10 @@ private val SheetInset = 12.dp // Half the shared 24dp content padding.
 private val SheetGripHeight = 28.dp
 private val SheetShape = RoundedCornerShape(28.dp)
 
+/** The maximum detent is additionally clamped to measured content height during layout. */
+internal fun sheetOpeningOffset(initiallyExpanded: Boolean): Float =
+    if (initiallyExpanded) 0f else PartialSheetOffset
+
 /** The content height includes the handle. Unknown or tall content can use all safe space. */
 internal fun sheetMinOffset(contentHeightPx: Float?, safeHeightPx: Float): Float {
     if (contentHeightPx == null || safeHeightPx <= 0f) return 0f
@@ -97,6 +101,7 @@ fun TokiFloatingGlassSheet(
     coverColors: CoverColors? = null,
     onBackToParent: (() -> Unit)? = null,
     pageTint: Color? = null,
+    initiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val fallbackHaze = remember { HazeState() }
@@ -114,6 +119,7 @@ fun TokiFloatingGlassSheet(
         TokiTwoDetentSheet(
             onDismiss = onDismiss,
             onBackToParent = onBackToParent,
+            initiallyExpanded = initiallyExpanded,
             background = if (hazeState == null) Modifier.background(MaterialTheme.colorScheme.surface)
                 else tokiSheetGlassModifier(hazeState, pageTint),
             content = content,
@@ -130,6 +136,7 @@ fun TokiFloatingGlassSheet(
 private fun TokiTwoDetentSheet(
     onDismiss: () -> Unit,
     onBackToParent: (() -> Unit)?,
+    initiallyExpanded: Boolean,
     background: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -143,12 +150,13 @@ private fun TokiTwoDetentSheet(
     val onContentHeightChanged = remember { { pixels: Int? ->
         contentHeightPx = pixels?.takeIf { it > 0 }
     } }
-    val offset = remember { Animatable(if (reduceMotion) PartialSheetOffset else 1f) }
+    val openingOffset = sheetOpeningOffset(initiallyExpanded)
+    val offset = remember { Animatable(if (reduceMotion) openingOffset else 1f) }
     var visibleMinOffset by remember { mutableStateOf(0f) }
-    LaunchedEffect(reduceMotion) {
+    LaunchedEffect(reduceMotion, openingOffset) {
         if (!closing) {
-            if (reduceMotion) offset.snapTo(PartialSheetOffset)
-            else if (offset.value == 1f) offset.animateTo(PartialSheetOffset, TokiMotion.surfaceEnter())
+            if (reduceMotion) offset.snapTo(openingOffset)
+            else if (offset.value == 1f) offset.animateTo(openingOffset, TokiMotion.surfaceEnter())
         }
     }
     val dismissAnimated: () -> Unit = {

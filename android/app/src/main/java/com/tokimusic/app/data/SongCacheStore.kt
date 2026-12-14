@@ -21,10 +21,15 @@ class SongCacheStore(context: Context) {
     fun putAll(songs: List<Song>) {
         if (songs.isEmpty()) return
         val existing = all()
+        val oldByKey = existing.associateBy { it.source to it.id }
         val seen = HashSet<Pair<MusicSource, Long>>()
         val merged = ArrayList<Song>(songs.size + existing.size)
         for (song in songs + existing) {
-            if (seen.add(song.source to song.id)) merged.add(song)
+            val key = song.source to song.id
+            if (seen.add(key)) {
+                val genre = song.genre.ifBlank { oldByKey[key]?.genre.orEmpty() }
+                merged.add(if (genre == song.genre) song else song.copy(genre = genre))
+            }
             if (merged.size >= MAX_ENTRIES) break
         }
         prefs.edit().putString(KEY, encodeQueue(merged)).apply()

@@ -1,8 +1,5 @@
 package com.tokimusic.app.ui.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +39,8 @@ import com.tokimusic.app.ui.AppViewModel
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.tokimusic.app.ui.components.LevelStyleProgressBadge
+import com.tokimusic.app.ui.components.LevelStyleProgressTrack
 import com.tokimusic.app.ui.components.TokiText
 
 /**
@@ -109,25 +108,14 @@ fun LevelDetailScreen(
                 // 当前总积分数值标签跟随填充占比（0125 第 4 项）：中心
                 // 锚在填充前缘、随占比左右移动，两端带 6dp 留白钳制
                 // （不出条、不贴边）；实色底衬保证可读。
-                BoxWithConstraints(
-                    Modifier.fillMaxWidth().height(28.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                ) {
+                LevelStyleProgressTrack(fraction = { snapshot.progress }) {
                     val density = LocalDensity.current
                     val barWidthPx = with(density) { maxWidth.roundToPx() }
                     val labelInsetPx = with(density) { 6.dp.roundToPx() }
                     var labelWidthPx by remember { mutableStateOf(0) }
-                    Box(
-                        Modifier.fillMaxWidth(snapshot.progress)
-                            .height(28.dp)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                    Box(
+                    LevelStyleProgressBadge(
+                        formatPointCount(snapshot.totalPoints),
                         Modifier.align(Alignment.CenterStart)
-                            // 批次 A 第 12 项：标签宽首帧为 0、偏移按
-                            // 0 宽算会在量测后跳一格（进页闪动之一）；
-                            // 量测完成前先隐形，落位即显形。
                             .alpha(if (labelWidthPx > 0) 1f else 0f)
                             .offset {
                                 IntOffset(
@@ -135,17 +123,8 @@ fun LevelDetailScreen(
                                     0,
                                 )
                             }
-                            .onSizeChanged { labelWidthPx = it.width }
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        TokiText(
-                            formatPointCount(snapshot.totalPoints),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                            .onSizeChanged { labelWidthPx = it.width },
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth()) {

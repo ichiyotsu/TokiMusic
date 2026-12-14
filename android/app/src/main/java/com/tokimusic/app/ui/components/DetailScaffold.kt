@@ -546,6 +546,7 @@ fun DetailSongRow(
                 // 均衡器与之成对走 onContainer。
                 selectedColor = theme?.containerStrong,
                 selectedContentColor = theme?.onContainer,
+                fadeLongTitle = true,
             ) { onClick() }
             // 长按行内展开（Cirro animateBounds 配方）：bounds
             // spring 300/0.1 进、内容 fade200；收起 exitTween150。

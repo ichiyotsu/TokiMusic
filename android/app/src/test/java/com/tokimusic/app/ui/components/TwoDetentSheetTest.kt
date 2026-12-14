@@ -29,4 +29,18 @@ class TwoDetentSheetTest {
         assertEquals(0f, sheetMinOffset(contentHeightPx = 330f, safeHeightPx = 240f), 0.0001f)
         assertEquals(0f, sheetSettleOffset(PartialSheetOffset, -1200f), 0.0001f)
     }
+
+    @Test fun expandedOpeningStopsAtTheContentBound() {
+        val safeHeight = 900f
+        val shortContent = 330f
+        val expanded = sheetOpeningOffset(initiallyExpanded = true)
+        val minOffset = sheetMinOffset(shortContent, safeHeight)
+        val shownHeight = safeHeight * (1f - expanded.coerceIn(minOffset, 1f))
+        assertEquals(shortContent, shownHeight, 0.0001f)
+        assertEquals(0f, expanded, 0.0001f)
+    }
+
+    @Test fun otherSheetsStillOpenAtThePartialDetent() {
+        assertEquals(PartialSheetOffset, sheetOpeningOffset(initiallyExpanded = false), 0.0001f)
+    }
 }

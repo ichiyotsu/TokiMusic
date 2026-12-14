@@ -603,4 +603,7 @@
     <string name="search_hint_playlists">Search playlists</string>
     <string name="home_music_memory_empty">No plays yet. Listen to music to see your top 30 each month.</string>
     <string name="home_music_memory_no_details">This month has play history, but its song details are unavailable.</string>
+    <string name="home_mix_genre_basis">Most-played genre: %1$s</string>
+    <string name="home_mix_artist_basis">Not enough genre data. Based on your most-played artists of all time.</string>
+    <string name="home_mix_track_basis">Based on your lifetime play counts.</string>
 </resources>

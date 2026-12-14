@@ -324,6 +324,7 @@ fun SettingsOverlay(
         hazeState = hazeState,
         coverColors = coverColors,
         onBackToParent = backToParent.takeIf { sub != null },
+        initiallyExpanded = true,
     ) {
         Column(Modifier.fillMaxSize()) {
             sub?.let { activeSub ->

@@ -67,7 +67,7 @@ data class HomeUiState(val loading: Boolean = true, val error: Boolean = false, 
     /** 本轮（0134）第 5 条：网易云推荐全池（personalized 池按刷新计数整表旋转，不走 12 张窗口截断）——Pad 主页网格按宽度取数用；手机与详情主栏仍用 playlists 的 12 张窗口。 */
     val playlistsFull: List<Playlist> = emptyList(),
     /** 2026-12-11 大改版 Phase A：主页 Mix 推荐组合（本地生成，见 buildMixes）。 */
-    val mixes: List<MixPlaylist> = buildMixPreviews(emptyList(), emptyList(), emptyList()))
+    internal val favoriteMix: com.tokimusic.app.ui.home.FavoriteMix = com.tokimusic.app.ui.home.FavoriteMix())
 data class MineUiState(val profile: UserProfile? = null, val likeCount: Int = 0, val playlistCount: Int = 0, val record: List<RecordItem> = emptyList(), val recent: List<Song> = emptyList())
 
 /** Mix 种类（2026-12-11 大改版 Phase A）：全部本地数据生成，不造服务端数据。 */
@@ -701,12 +701,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Retrospective.topSongsInRange；解析走回顾同路（缓存 + 网易云
      * songDetail 兜底，本地模式不联网兜底，本地歌走登记表）。
      */
-    suspend fun frequentSongs(startMs: Long, endMs: Long, limit: Int = 5): List<Pair<Song, com.tokimusic.app.player.Retrospective.PlayCount>> {
+    suspend fun frequentSongs(startMs: Long, endMs: Long, limit: Int = 5, lifetime: Boolean = false): List<Pair<Song, com.tokimusic.app.player.Retrospective.PlayCount>> {
         val counts = withContext(Dispatchers.IO) {
+            val (events, aggregates) = if (lifetime) player.playEventLog.monthlyMemorySnapshot() else
+                player.playEventLog.recentEvents(20_000) to player.playEventLog.monthlySongAggregates()
             com.tokimusic.app.player.Retrospective.topSongsInRange(
-                player.playEventLog.recentEvents(20_000),
-                player.playEventLog.monthlySongAggregates(),
-                startMs, endMs, limit,
+                events, aggregates, startMs, endMs, limit,
             )
         }
         if (counts.isEmpty()) return emptyList()
@@ -717,7 +717,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .map { it.songId }
             .filter { (MusicSource.NETEASE to it) !in byKey }
             .distinct()
-        val fetched = if (missingNetease.isNotEmpty() && !isLocalModeNow()) {
+        val fetched = if (missingNetease.isNotEmpty() && _neteaseEnabled.value) {
             runCatching { api.songDetail(missingNetease.take(200)) }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -728,8 +728,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val source = runCatching { MusicSource.valueOf(count.source) }.getOrNull()
                 ?: return@mapNotNull null
             val song = byKey[source to count.songId]
-                ?: fetchedById[count.songId]
-                ?: localById[count.songId]?.let { localLibraryStore.toSong(it) }
+                ?: fetchedById[count.songId]?.takeIf { source == MusicSource.NETEASE }
+                ?: localById[count.songId]?.takeIf { source == MusicSource.LOCAL }?.let { localLibraryStore.toSong(it) }
                 ?: return@mapNotNull null
             song to count
         }
@@ -838,24 +838,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var mixJob: Job? = null
 
-    /**
-     * Mix 刷新（2026-12-11 大改版 Phase A）：常听走 frequentSongs
-     * 全时段（PlayEventLog + 月度聚合，解析口径与回顾一致）、最近
-     * 走 resolveLocalRecent、喜欢走已加载的 likedSongs（顺带触发
-     * loadLikedSongs，加载完成后 init 里的订阅会再刷一次补上喜欢
-     * 组）。与回顾同生命周期：启动无条件刷 + 新播放事件后重算。
-     */
+    /** A single Mix built from all retained local plays, not the Favorites library. */
     fun refreshMixes() {
         mixJob?.cancel()
         mixJob = viewModelScope.launch {
-            loadLikedSongs()
-            val frequent = runCatching {
-                frequentSongs(0L, System.currentTimeMillis(), 30).map { it.first }
-            }.getOrDefault(emptyList())
-            val recent = runCatching { resolveLocalRecent(30) }.getOrDefault(emptyList())
-            _home.value = _home.value.copy(
-                mixes = buildMixPreviews(frequent, recent, _likedSongs.value),
-            )
+            val history = try {
+                frequentSongs(0L, Long.MAX_VALUE, Int.MAX_VALUE, lifetime = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the last complete local Mix if history or its cache
+                // is temporarily unavailable.
+                return@launch
+            }
+            val mix = withContext(Dispatchers.Default) { com.tokimusic.app.ui.home.buildFavoriteMix(history) }
+            ensureActive()
+            _home.update { it.copy(favoriteMix = mix) }
         }
     }
 
@@ -1365,16 +1363,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 永远不刷新，回顾区要等播完一首歌触发 changeCount 才出现。
         refreshRetrospectives()
         refreshMixes()
-        // 喜欢列表加载完成（首数变化）→ 补刷 Mix 的喜欢组。
-        viewModelScope.launch {
-            var lastLikedSize = -1
-            _likedSongs.collect { songs ->
-                if (songs.size != lastLikedSize) {
-                    lastLikedSize = songs.size
-                    if (songs.isNotEmpty()) refreshMixes()
-                }
-            }
-        }
         // 本轮（0127）第 18 条：新播放事件落库 → 重算回顾。
         // 此前 refreshRetrospectives 只在启动登录校验后跑一次，会话内
         // 新播的歌永远进不了派生（且月份曾写死 2026 年 10 月，

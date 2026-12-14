@@ -53,11 +53,13 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.ui.pressCard
 import com.tokimusic.app.ui.pressDim
@@ -273,6 +275,7 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     // 强档 containerStrong）；null = 全局 primaryContainer。
     // selectedContentColor 是均衡器色，与选中底成对。
     selectedColor: Color? = null, selectedContentColor: Color? = null,
+    fadeLongTitle: Boolean = false,
     onClick: () -> Unit) {
     // 2026-12-13 批次 A 第 1 项（覆盖 Phase C 状态即形状的行胶囊）：
     // 当前播放行不再套圆角选中框/胶囊——整行直接上选中色，底色
@@ -354,7 +357,24 @@ fun Song.isCurrentOf(current: Song?): Boolean =
             // 同一行、居中对齐；歌名 weight(fill=false) 先量，长名截断后
             // icon 仍紧贴可见文字之后。
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TokiText(song.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontFamily = fontFamilyForText(song.name), color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else titleColor ?: MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                var titleOverflow by remember(song.name) { mutableStateOf(false) }
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                TokiText(
+                    song.name,
+                    Modifier.weight(1f, fill = false).then(
+                        if (fadeLongTitle && titleOverflow) {
+                            Modifier.fadingEdges(horizontal = true, edge = 18.dp, left = rtl, right = !rtl)
+                        } else Modifier,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = fontFamilyForText(song.name),
+                    color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant
+                        else titleColor ?: MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = !fadeLongTitle,
+                    overflow = if (fadeLongTitle) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    onTextLayout = if (fadeLongTitle) { layout -> titleOverflow = layout.didOverflowWidth } else null,
+                )
                 if (titleTrailing != null) {
                     Spacer(Modifier.width(6.dp))
                     titleTrailing()
@@ -387,6 +407,9 @@ fun Song.isCurrentOf(current: Song?): Boolean =
         }
         // trailingText 优先（听歌排行显示“x 次”）；否则显示歌曲时长。
         // 第五轮第 10 项：可选尾部操作位（搜索行的小圆播放钮），其余调用点默认无。
+        if (fadeLongTitle && !dimmed && (trailingText != null || song.durationMs > 0)) {
+            Spacer(Modifier.width(8.dp))
+        }
         if (dimmed) Unit
         else if (trailingText != null) TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
         else if (song.durationMs > 0) TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)

@@ -719,6 +719,8 @@ fun PlayerScreen(
     // 页而非本页渐变（MiniPlayerPro 同款伪影，见其注释），故 sheet
     // 形态关磨砂带、只留颜色渐变淡出；Pad 页面形态照常。
     sheetMode: Boolean = false,
+    // Artwork can draw into this inset; interactive player content stays below it.
+    statusBarTopInset: Dp = 0.dp,
     onCoverAnchor: ((PlayerCoverAnchor) -> Unit)? = null,
     onControlClusterHeightPx: ((Int) -> Unit)? = null,
     onBigCoverSizePx: ((Int) -> Unit)? = null,
@@ -1152,6 +1154,7 @@ fun PlayerScreen(
                         secondaryText = panelTextDim,
                         modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp),
                         accessibilityLabel = stringResource(R.string.lyrics_playback_progress),
+                        levelStyle = true,
                         onSeek = { target ->
                             pos = target
                             vm.player.seekTo(target)
@@ -1259,7 +1262,8 @@ fun PlayerScreen(
         )
         BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
             val availableWidth = maxWidth
-            val availableHeight = maxHeight
+            val playerSafeTop = statusBarTopInset.coerceIn(0.dp, maxHeight)
+            val availableHeight = maxHeight - playerSafeTop
             val queueFractionAnimated by animateFloatAsState(
                 targetValue = if (queueOpen) 1f else 0f,
                 animationSpec = TokiMotion.standard(),
@@ -1275,15 +1279,15 @@ fun PlayerScreen(
             val fullFraction = if (reduceMotion) (if (queueStage == PlayerQueueStage.Full) 1f else 0f)
                 else fullFractionAnimated.coerceIn(0f, 1f)
             val compactQueue = queueStage == PlayerQueueStage.Full || fullFraction > 0.52f
-            val splitArtwork = (pad || useInlineQueueSideBySide(maxWidth.value, maxHeight.value)) && queueFraction > 0f
-            val shortArea = maxHeight.value < PadPlayerLayout.COMPACT_HEIGHT_DP && queueFraction > 0f
-            val padQueue = pad && maxWidth > maxHeight && queueFraction > 0f
+            val splitArtwork = (pad || useInlineQueueSideBySide(maxWidth.value, availableHeight.value)) && queueFraction > 0f
+            val shortArea = availableHeight.value < PadPlayerLayout.COMPACT_HEIGHT_DP && queueFraction > 0f
+            val padQueue = pad && maxWidth > availableHeight && queueFraction > 0f
             val queueSideInset = if (padQueue) PadPlayerLayout.QUEUE_INSET_DP.dp else 20.dp
             val queueGutter = PadPlayerLayout.QUEUE_GUTTER_DP.dp
-            val padQueueControlsHeight = padQueuePlaybackReserveDp(maxHeight.value, density.fontScale)
+            val padQueueControlsHeight = padQueuePlaybackReserveDp(availableHeight.value, density.fontScale)
 
             val queueHeight = playerQueueViewportDp(
-                availableHeightDp = maxHeight.value,
+                availableHeightDp = availableHeight.value,
                 shortControls = shortArea,
                 revealFraction = queueFraction,
                 fullscreenFraction = fullFraction,
@@ -1297,10 +1301,12 @@ fun PlayerScreen(
                     if (backdropStrength > 0f) {
                         QueueCoverBackground(song, backdropStrength, coverColors.bottom, shadeControlColumn = splitArtwork)
                     }
+                    // The controls stay inset; only the artwork behind them is edge to edge.
                     if (padQueue) {
                         // Keep a single set of controls mounted during Reveal → Full.
                         // Center alignment continuously repositions them as the list grows.
                         PadPlayerQueueLayout(
+                            modifier = Modifier.padding(top = playerSafeTop),
                             playback = {
                                 Column(
                                     Modifier.fillMaxWidth().graphicsLayer {
@@ -1357,6 +1363,7 @@ fun PlayerScreen(
                         )
                     } else Crossfade(
                         targetState = compactQueue,
+                        modifier = Modifier.fillMaxSize().padding(top = playerSafeTop),
                         animationSpec = TokiMotion.fade(),
                         label = "queueCompactControls",
                     ) { compact ->
@@ -2731,6 +2738,7 @@ internal fun MoreSheet(
             onDismiss = onDismiss,
             hazeState = hazeState,
             pageTint = palette.container,
+            initiallyExpanded = true,
         ) {
             Box(
                 Modifier.weight(1f).fillMaxWidth(),

@@ -515,7 +515,7 @@ fun PlayerSheet(
                             },
                         ),
                 ) {
-                    Box(Modifier.fillMaxSize().padding(top = statusInset)) {
+                    Box(Modifier.fillMaxSize()) {
                         PlayerScreen(
                             vm,
                             onBack = { onExpandedChange(false) },
@@ -528,6 +528,7 @@ fun PlayerSheet(
                             onQueueStageChange = onQueueStageChange,
                             coverOverlayActive = overlayActive,
                             sheetMode = true,
+                            statusBarTopInset = statusInset,
                             onCoverAnchor = { if (it != coverAnchor) coverAnchorName = it.name },
                             onControlClusterHeightPx = {
                                 // 第 14 项：歌词页布局无控制簇，高度
