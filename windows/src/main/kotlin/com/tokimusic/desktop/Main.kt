@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,10 +50,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowDecoration
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.tokimusic.desktop.platform.WindowBackdrop
+import com.tokimusic.desktop.platform.WindowCorners
+import com.tokimusic.desktop.platform.chooseDownloadFolder
+import com.tokimusic.desktop.ui.OnboardingKind
+import com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION
+import com.tokimusic.desktop.ui.StartupCanvas
+import com.tokimusic.desktop.ui.StartupSetup
+import com.tokimusic.desktop.ui.onboardingKind
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import com.tokimusic.desktop.ui.components.Avatar
 import com.tokimusic.desktop.ui.components.MiniPlayer
 import com.tokimusic.desktop.ui.components.MiniPlayerPro
@@ -77,6 +89,7 @@ import com.tokimusic.desktop.ui.screens.LibraryScreen
 import com.tokimusic.desktop.ui.screens.MinePanelOverlay
 import com.tokimusic.desktop.ui.screens.PlayerScreen
 import com.tokimusic.desktop.ui.screens.PlaylistDetailRoute
+import com.tokimusic.desktop.ui.theme.DesktopChromeShape
 import com.tokimusic.desktop.ui.theme.TokiMusicTheme
 import com.tokimusic.desktop.ui.theme.tokiPageColor
 
@@ -180,6 +193,17 @@ private fun runApp() {
         // resizes. Set in px via the window's own density, refreshed if
         // the density changes (monitor move).
         val density = LocalDensity.current
+        val floating by rememberUpdatedState(windowState.placement == WindowPlacement.Floating)
+        val windowCorners = remember(window) {
+            WindowCorners(window, DesktopChromeShape.windowFallbackRadiusDp) { floating }
+        }
+        DisposableEffect(windowCorners) {
+            windowCorners.install()
+            onDispose { windowCorners.dispose() }
+        }
+        LaunchedEffect(windowCorners, floating) {
+            windowCorners.refresh()
+        }
         LaunchedEffect(density) {
             window.minimumSize = java.awt.Dimension(
                 with(density) { LayoutMath.MIN_WINDOW_WIDTH_DP.dp.roundToPx() },
@@ -191,7 +215,6 @@ private fun runApp() {
         LaunchedEffect(state.darkTheme) {
             WindowBackdrop.apply(window, dark = state.darkTheme)
         }
-        LaunchedEffect(Unit) { state.loadInitial() }
         var systemAnimationsEnabled by remember { mutableStateOf(WindowsAnimationPreference.animationsEnabled()) }
         DisposableEffect(window) {
             val listener = object : WindowAdapter() {
@@ -205,10 +228,78 @@ private fun runApp() {
         val motion = DesktopMotion.fromPreferences(state.reduceMotion, systemAnimationsEnabled)
         CompositionLocalProvider(LocalDesktopMotion provides motion) {
             TokiMusicTheme(darkTheme = state.darkTheme) {
-                AppShell(state, windowState, closeApp)
+                StartupHost(state, windowState, closeApp)
             }
         }
     }
+    }
+}
+
+@Composable
+private fun FrameWindowScope.StartupHost(
+    state: AppState,
+    windowState: WindowState,
+    onCloseRequest: () -> Unit,
+) {
+    val motion = LocalDesktopMotion.current
+    var showingBrand by remember { mutableStateOf(true) }
+    var kind by remember {
+        mutableStateOf(onboardingKind(
+            hasExistingData = state.settings.hasExistingData(),
+            shownVersion = state.settings.onboardingShownVersion,
+            lastLaunchedVersion = state.settings.lastLaunchedVersionCode,
+            currentVersion = ONBOARDING_CURRENT_VERSION,
+        ))
+    }
+    LaunchedEffect(Unit) {
+        state.loadInitial()
+        // The logo must paint once, but offline/network loading never blocks startup.
+        withFrameNanos { }
+        delay(430)
+        showingBrand = false
+    }
+    Crossfade(
+        targetState = !showingBrand && kind == OnboardingKind.None,
+        animationSpec = motion.tween(DesktopMotion.SurfaceMillis),
+        label = "desktopStartup",
+    ) { enterApp ->
+        if (enterApp) {
+            AppShell(state, windowState, onCloseRequest)
+        } else {
+            val runningSetup = !showingBrand && kind != OnboardingKind.None
+            StartupCanvas(
+                runningSetup = runningSetup,
+                windowChrome = {
+                    WindowDragStrip(windowState, Modifier.align(Alignment.TopCenter))
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp)) {
+                        WindowControlsBare(windowState, onCloseRequest)
+                    }
+                },
+            ) {
+                if (runningSetup) {
+                    StartupSetup(
+                        kind = kind,
+                        neteaseEnabled = state.neteaseEnabled,
+                        qqEnabled = state.qqEnabled,
+                        lightMode = !state.darkTheme,
+                        downloadFolderLabel = state.downloadFolder.path,
+                        onSourceChange = { netease, qq ->
+                            state.neteaseEnabled = netease
+                            state.qqEnabled = qq
+                        },
+                        onLightModeChange = { state.darkTheme = !it },
+                        onChooseDownloadFolder = {
+                            chooseDownloadFolder(window, state.downloadFolder)?.let(state::setDownloadFolder)
+                        },
+                        onFinish = {
+                            state.settings.onboardingShownVersion = ONBOARDING_CURRENT_VERSION
+                            state.settings.lastLaunchedVersionCode = ONBOARDING_CURRENT_VERSION
+                            kind = OnboardingKind.None
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -578,7 +669,7 @@ private fun FrameWindowScope.AppShell(
             // ---- Mine dropdown panel (0148): the avatar in the brand
             // row pulls this panel down under itself; the panel IS the
             // Mine page (settings sub-pages navigate inside it). ----
-            MinePanelOverlay(state)
+            MinePanelOverlay(state, window)
 
             // ---- MiniPlayer Pro (root layer, Android 0127 item 12) ----
             if (showMiniPro && currentSong != null) {
@@ -629,39 +720,6 @@ private fun FrameWindowScope.AppShell(
                         ctx.playlistId?.let { state.removeSongFromPlaylist(ctx.song, it) }
                     },
                     docked = pad,
-                )
-            }
-
-            // 启动教程（第 10 项）：只弹一次，判定同 Android。
-            var onboardingKindState by remember {
-                mutableStateOf(
-                    com.tokimusic.desktop.ui.onboardingKind(
-                        hasExistingData = state.settings.hasExistingData(),
-                        shownVersion = state.settings.onboardingShownVersion,
-                        lastLaunchedVersion = state.settings.lastLaunchedVersionCode,
-                        currentVersion = com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION,
-                    ),
-                )
-            }
-            if (onboardingKindState != com.tokimusic.desktop.ui.OnboardingKind.None) {
-                com.tokimusic.desktop.ui.OnboardingOverlay(
-                    kind = onboardingKindState,
-                    neteaseEnabled = state.neteaseEnabled,
-                    qqEnabled = state.qqEnabled,
-                    lightMode = !state.darkTheme,
-                    pad = pad,
-                    onSourceChange = { netease, qq ->
-                        state.neteaseEnabled = netease
-                        state.qqEnabled = qq
-                    },
-                    onLightModeChange = { state.darkTheme = !it },
-                    onFinish = {
-                        state.settings.onboardingShownVersion =
-                            com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION
-                        state.settings.lastLaunchedVersionCode =
-                            com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION
-                        onboardingKindState = com.tokimusic.desktop.ui.OnboardingKind.None
-                    },
                 )
             }
 

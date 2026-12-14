@@ -1,4 +1,8 @@
 package com.tokimusic.desktop.ui.screens
+
+import com.tokimusic.desktop.update.APP_VERSION
+import com.tokimusic.desktop.update.ChannelRelease
+import com.tokimusic.desktop.update.openUpdateDownload
 import com.tokimusic.desktop.ui.theme.LocalDesktopMotion
 import com.tokimusic.desktop.ui.theme.DesktopMotion
 
@@ -88,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tokimusic.desktop.AppState
 import com.tokimusic.desktop.Page
+import com.tokimusic.desktop.platform.chooseDownloadFolder
 import com.tokimusic.desktop.ui.components.Avatar
 import com.tokimusic.desktop.ui.components.SegmentPosition
 import com.tokimusic.desktop.ui.components.SettingsRow
@@ -111,6 +116,7 @@ import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.awt.Window
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -130,7 +136,7 @@ private sealed interface SourceConfirm {
 }
 
 /** 与 windows/build.gradle.kts 的 version 同步（关于 / 检查更新用）。 */
-internal const val APP_VERSION = "261204"
+
 private const val TOKIUI_VERSION = "0.2.0-beta1"
 
 /** Android components/NeteaseBadgeBackground（源图标品牌色 #FF5757）。 */
@@ -149,7 +155,7 @@ private val QqBrand = Color(0xFF31C27C)
  * 「登录」已去掉；QQ 登录入口不受影响。
  */
 @Composable
-fun BoxScope.MinePanelOverlay(state: AppState) {
+fun BoxScope.MinePanelOverlay(state: AppState, owner: Window) {
     val motion = LocalDesktopMotion.current
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
     val shownGroups = remember { mutableSetOf<String>() }
@@ -157,6 +163,7 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
     var algoNotice by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<String?>(null) }
+    var availableUpdate by remember { mutableStateOf<ChannelRelease?>(null) }
     var showLogin by remember { mutableStateOf(false) }
     var showQqLogin by remember { mutableStateOf(false) }
     var achievementSource by remember { mutableStateOf<String?>(null) }
@@ -229,8 +236,9 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
                                 onAlgoNotice = { algoNotice = true },
                                 onCheckUpdate = { onDone ->
                                     scope.launch {
-                                        val result = com.tokimusic.desktop.update.checkForUpdate(APP_VERSION)
+                                        val result = com.tokimusic.desktop.update.checkForUpdate()
                                         onDone()
+                                        availableUpdate = (result as? com.tokimusic.desktop.update.UpdateCheckResult.UpdateAvailable)?.release
                                         updateResult = when (result) {
                                             is com.tokimusic.desktop.update.UpdateCheckResult.UpdateAvailable ->
                                                 "发现新版本 ${result.release.version}"
@@ -240,7 +248,7 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
                                     }
                                 },
                             )
-                            SettingsSub.Storage -> storageSection(state)
+                            SettingsSub.Storage -> storageSection(state, owner)
                             SettingsSub.Personalize -> personalizeSection(state)
                             SettingsSub.Audio -> audioSection(state)
                             SettingsSub.Lyrics -> lyricsSection(state)
@@ -323,7 +331,18 @@ fun BoxScope.MinePanelOverlay(state: AppState) {
         TokiDialog(
             icon = Icons.Rounded.Info,
             title = "检查更新",
-            onDismiss = { updateResult = null },
+            onDismiss = { updateResult = null; availableUpdate = null },
+            confirmText = if (availableUpdate != null) "下载 Windows 安装程序" else null,
+            onConfirm = availableUpdate?.let { release ->
+                {
+                    if (openUpdateDownload(release)) {
+                        updateResult = "已在浏览器打开下载。下载完成后请手动运行安装程序。"
+                    } else {
+                        updateResult = "无法打开浏览器。请在 GitHub 发布页下载对应的 Windows 安装程序。"
+                    }
+                    availableUpdate = null
+                }
+            },
         ) {
             TokiText(result, style = MaterialTheme.typography.bodyMedium)
         }
@@ -981,7 +1000,7 @@ private fun computeStorageStats(dataDir: File): Pair<Long, Long> {
  * （清理 = 真删该目录内容）。Android 的三桶占用行依赖本地导入登记，
  * 桌面无本地曲库，不出现（见 NOTES 缺口清单）。
  */
-private fun LazyListScope.storageSection(state: AppState) {
+private fun LazyListScope.storageSection(state: AppState, owner: Window) {
     item {
         var statsKey by remember { mutableIntStateOf(0) }
         var stats by remember { mutableStateOf<Pair<Long, Long>?>(null) }
@@ -1014,6 +1033,17 @@ private fun LazyListScope.storageSection(state: AppState) {
                     }) { TokiText("清理缓存") }
                 }
             }
+        }
+    }
+    item {
+        val changeFolder = { chooseDownloadFolder(owner, state.downloadFolder)?.let(state::setDownloadFolder); Unit }
+        TokiSettingsCard(SegmentPosition.Single, onClick = changeFolder) {
+            SettingsRow(
+                headline = "下载文件夹",
+                supporting = state.downloadFolder.path,
+                horizontalPadding = 0.dp,
+                trailing = { TextButton(onClick = changeFolder) { TokiText("更改") } },
+            )
         }
     }
     item {

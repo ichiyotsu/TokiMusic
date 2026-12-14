@@ -28,6 +28,19 @@ class DesktopApiSettings(
         }
     }
 
+    /** Local preference only: changing this does not move or import files. */
+    var savedDownloadFolder: File?
+        get() = props.getProperty("downloadFolder")
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::File)
+            ?.takeIf { it.isAbsolute }
+            ?.normalize()
+        set(value) {
+            if (value == null) props.remove("downloadFolder")
+            else props.setProperty("downloadFolder", value.absoluteFile.normalize().path)
+            persist()
+        }
+
     var cookie: String
         get() = props.getProperty("cookie", "")
         set(value) {

@@ -49,6 +49,7 @@ import com.tokimusic.desktop.data.lyric.LyricLine
 import com.tokimusic.desktop.data.lyric.YrcParser
 import com.tokimusic.desktop.ui.theme.CoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.DesktopChromeShape
 import com.tokimusic.desktop.ui.theme.MiniPlayerGlassBackdrop
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.miniPlayerGlassVeil
@@ -105,7 +106,7 @@ fun MiniPlayer(
     var proFiredWallMs by remember { mutableLongStateOf(0L) }
     val playLabel = if (isPlaying) "暂停" else "播放"
     var swipeTotalPx by remember { mutableFloatStateOf(0f) }
-    val shape = RoundedCornerShape(percent = 50)
+    val shape = DesktopChromeShape.capsule
     val dark = LocalDarkTheme.current
     val veil = if (coverColors != null) {
         miniPlayerGlassVeil(coverColors.top, coverColors.bottom, lightMode = !dark)

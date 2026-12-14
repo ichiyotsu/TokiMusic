@@ -1,7 +1,6 @@
 package com.tokimusic.desktop.update
 
 import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -11,9 +10,14 @@ import org.json.JSONObject
  * 标准版 release，测试版只读测试版 release，互不串读。 */
 enum class UpdateChannel { STANDARD, TEST }
 
-/** 本构建的包名标识（与 build.gradle.kts 的 packageName 一致；
- * 标准版为 TokiMusic，测试版为 TokiMusicTest）。 */
-const val APP_PACKAGE_NAME = "TokiMusicTest"
+private val buildInfo by lazy {
+    java.util.Properties().apply {
+        UpdateChannel::class.java.getResourceAsStream("/tokimusic-build.properties")
+            ?.use { load(it) } ?: error("Missing packaged TokiMusic build metadata")
+    }
+}
+val APP_VERSION: String get() = buildInfo.getProperty("version")
+val APP_PACKAGE_NAME: String get() = buildInfo.getProperty("packageName")
 
 /** 渠道判定（纯函数）：包名 TokiMusicTest 走 TEST，其余走 STANDARD。 */
 fun updateChannelForPackage(packageName: String): UpdateChannel =
@@ -28,18 +32,19 @@ fun testCodeFromTag(tag: String): Int? {
     return code.toIntOrNull()
 }
 
-/** Semver 比较（忽略前导 v 与 -后缀；缺段按 0 计），与 Android 同口径。 */
+private val standardTag = Regex("""v?([0-9]+\.[0-9]+\.[0-9]+)(?:-(alpha|beta|rc)([0-9]+))?""")
+
+/** Positive when latest is newer; final > rc > beta > alpha of the same base. */
 fun compareVersions(current: String, latest: String): Int {
-    fun parts(v: String): List<Int> =
-        v.trim().removePrefix("v").substringBefore("-").split(".")
-            .map { it.toIntOrNull() ?: 0 }
-    val a = parts(current)
-    val b = parts(latest)
-    for (i in 0 until maxOf(a.size, b.size)) {
-        val d = (b.getOrElse(i) { 0 }) - (a.getOrElse(i) { 0 })
-        if (d != 0) return d
+    fun key(value: String): List<Int>? {
+        val m = standardTag.matchEntire(value.trim()) ?: return null
+        val base = m.groupValues[1].split('.').map { it.toIntOrNull() ?: return null }
+        val label = m.groupValues[2]
+        return base + listOf(listOf("alpha", "beta", "rc", "").indexOf(label), m.groupValues[3].toIntOrNull() ?: 0)
     }
-    return 0
+    val a = key(current) ?: return 0
+    val b = key(latest) ?: return 0
+    return b.indices.firstNotNullOfOrNull { i -> b[i].compareTo(a[i]).takeIf { it != 0 } } ?: 0
 }
 
 data class ChannelRelease(
@@ -49,49 +54,67 @@ data class ChannelRelease(
     val exeUrl: String?,
 )
 
-/** 从 releases/latest JSON 解析标准版（纯函数）。 */
-fun parseLatestRelease(json: String): ChannelRelease? {
-    val obj = JSONObject(json)
-    if (!obj.has("tag_name")) return null
-    val version = obj.optString("tag_name").removePrefix("v")
-    return ChannelRelease(version, pickExeUrl(obj, "TokiMusic-$version.exe"))
+fun parseLatestRelease(json: String): ChannelRelease? = standardRelease(JSONObject(json))
+
+private fun standardRelease(obj: JSONObject): ChannelRelease? {
+    if (obj.optBoolean("draft")) return null
+    val tag = obj.optString("tag_name")
+    if (!standardTag.matches(tag)) return null
+    val version = tag.removePrefix("v")
+    val url = pickExeUrl(obj, tag, setOf("TokiMusic-$version.exe")) ?: return null
+    return ChannelRelease(version, url)
 }
 
-/**
- * 从 releases 列表 JSON 挑最新测试版（纯函数）：只认 tag 前缀 test-
- * 且 prerelease=true 的条目，取代号最大者；无合格条目返回 null。
- */
-fun pickLatestTestRelease(json: String): ChannelRelease? {
+fun pickLatestStandardRelease(json: String): ChannelRelease? =
+    releasesFrom(json, ::standardRelease).maxWithOrNull { a, b -> compareVersions(b.version, a.version) }
+
+fun pickLatestTestRelease(json: String): ChannelRelease? =
+    releasesFrom(json) { obj ->
+        if (obj.optBoolean("draft") || !obj.optBoolean("prerelease")) return@releasesFrom null
+        val tag = obj.optString("tag_name")
+        val code = testCodeFromTag(tag)?.toString()?.takeIf { it.length == 6 } ?: return@releasesFrom null
+        val packageVersion = code.chunked(2).joinToString(".") { it.toInt().toString() }
+        val url = pickExeUrl(obj, tag, setOf("TokiMusicTest-$code.exe", "TokiMusicTest-$packageVersion.exe"))
+            ?: return@releasesFrom null
+        ChannelRelease(code, url)
+    }.maxByOrNull { it.version.toInt() }
+
+private fun releasesFrom(json: String, parse: (JSONObject) -> ChannelRelease?): List<ChannelRelease> {
     val array = JSONArray(json)
-    var bestCode = -1
-    var best: JSONObject? = null
-    for (i in 0 until array.length()) {
-        val obj = array.optJSONObject(i) ?: continue
-        if (!obj.optBoolean("prerelease", false)) continue
-        val code = testCodeFromTag(obj.optString("tag_name")) ?: continue
-        if (code > bestCode) {
-            bestCode = code
-            best = obj
-        }
-    }
-    val obj = best ?: return null
-    val version = bestCode.toString()
-    return ChannelRelease(version, pickExeUrl(obj, "TokiMusicTest-$version.exe"))
+    return (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(parse) }
 }
 
-private fun pickExeUrl(release: JSONObject, preferredName: String): String? {
+private fun isOfficialExeUrl(url: String, tag: String, fileName: String): Boolean =
+    runCatching {
+        val uri = java.net.URI(url)
+        uri.scheme == "https" && uri.host.equals("github.com", ignoreCase = true) &&
+            uri.userInfo == null && uri.port == -1 && uri.query == null && uri.fragment == null &&
+            uri.path == "/ichiyotsu/tokimusic/releases/download/$tag/$fileName"
+    }.getOrDefault(false)
+
+private fun pickExeUrl(release: JSONObject, tag: String, names: Set<String>): String? {
     val assets = release.optJSONArray("assets") ?: return null
-    var anyExeUrl: String? = null
     for (i in 0 until assets.length()) {
         val asset = assets.optJSONObject(i) ?: continue
         val name = asset.optString("name")
         val url = asset.optString("browser_download_url")
-        if (url.isEmpty() || !name.endsWith(".exe")) continue
-        if (name == preferredName) return url
-        if (anyExeUrl == null) anyExeUrl = url
+        if (name in names && isOfficialExeUrl(url, tag, name)) return url
     }
-    return anyExeUrl
+    return null
 }
+
+/** Explicit user action: open the validated GitHub asset in the default browser.
+ * The browser saves the installer; the app never runs it automatically. */
+fun openUpdateDownload(release: ChannelRelease): Boolean = runCatching {
+    val url = release.exeUrl ?: return false
+    val uri = java.net.URI(url)
+    val parts = uri.path.orEmpty().split('/')
+    if (parts.size != 7 || !parts.last().endsWith(".exe") ||
+        !isOfficialExeUrl(url, parts[5], parts[6])) return false
+    if (!java.awt.Desktop.isDesktopSupported()) return false
+    java.awt.Desktop.getDesktop().browse(uri)
+    true
+}.getOrDefault(false)
 
 sealed interface UpdateCheckResult {
     data class UpdateAvailable(val release: ChannelRelease) : UpdateCheckResult
@@ -106,39 +129,48 @@ fun evaluateUpdate(
     currentVersion: String,
     release: ChannelRelease?,
 ): UpdateCheckResult {
-    if (release == null) return UpdateCheckResult.UpToDate
+    if (release?.exeUrl == null) return UpdateCheckResult.UpToDate
     val newer = when (channel) {
         UpdateChannel.STANDARD -> compareVersions(currentVersion, release.version) > 0
         UpdateChannel.TEST ->
-            (release.version.toIntOrNull() ?: 0) > (currentVersion.trim().toIntOrNull() ?: 0)
+            (release.version.toIntOrNull() ?: 0) > (currentVersion.trim().toIntOrNull() ?: return UpdateCheckResult.Failed)
     }
     return if (newer) UpdateCheckResult.UpdateAvailable(release) else UpdateCheckResult.UpToDate
 }
 
-private const val LATEST_URL = "https://api.github.com/repos/ichiyotsu/tokimusic/releases/latest"
 private const val RELEASES_URL =
     "https://api.github.com/repos/ichiyotsu/tokimusic/releases?per_page=30"
 
 /** 查一次更新（按包名分渠道）；失败返回 Failed。 */
 suspend fun checkForUpdate(
-    currentVersion: String,
+    currentVersion: String = APP_VERSION,
     packageName: String = APP_PACKAGE_NAME,
 ): UpdateCheckResult = withContext(Dispatchers.IO) {
     val channel = updateChannelForPackage(packageName)
     runCatching {
-        val conn = URL(if (channel == UpdateChannel.TEST) RELEASES_URL else LATEST_URL)
-            .openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "TokiMusic-Desktop")
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
-        if (conn.responseCode !in 200..299) return@runCatching UpdateCheckResult.Failed
-        val text = conn.inputStream.bufferedReader().use { it.readText() }
-        val release = when (channel) {
-            UpdateChannel.STANDARD -> parseLatestRelease(text)
-                ?: return@runCatching UpdateCheckResult.Failed
-            UpdateChannel.TEST -> pickLatestTestRelease(text)
+        for (page in 1..3) {
+            val conn = java.net.URI("$RELEASES_URL&page=$page").toURL()
+                .openConnection() as HttpURLConnection
+            val text: String
+            val hasNext: Boolean
+            try {
+                conn.setRequestProperty("User-Agent", "TokiMusic-Desktop")
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 10_000
+                if (conn.responseCode !in 200..299) return@runCatching UpdateCheckResult.Failed
+                text = conn.inputStream.bufferedReader().use { it.readText() }
+                hasNext = conn.getHeaderField("Link").orEmpty().contains("rel=\"next\"")
+            } finally {
+                conn.disconnect()
+            }
+            val candidate = when (channel) {
+                UpdateChannel.STANDARD -> pickLatestStandardRelease(text)
+                UpdateChannel.TEST -> pickLatestTestRelease(text)
+            }
+            if (candidate != null) return@runCatching evaluateUpdate(channel, currentVersion, candidate)
+            if (!hasNext) break
         }
-        evaluateUpdate(channel, currentVersion, release)
+        UpdateCheckResult.UpToDate
     }.getOrElse { UpdateCheckResult.Failed }
 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
+import com.tokimusic.desktop.ui.theme.DesktopChromeShape
 import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
 
 /**
@@ -78,7 +78,7 @@ fun WindowControlsCapsule(
     onCloseRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(percent = 50)
+    val shape = DesktopChromeShape.capsule
     val maximized = windowState.placement == WindowPlacement.Maximized
     Box(modifier.clip(shape)) {
         // Glass layer as a matchParentSize sibling; the segment row is the
@@ -164,7 +164,7 @@ private fun WindowControlButton(
             if (bare) {
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(DesktopChromeShape.capsule)
                     .background(wash)
                     .clickable(interactionSource = interaction, indication = null) { onClick() }
             } else {

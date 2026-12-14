@@ -9,7 +9,18 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "261207"
+version = "261208"
+val appVersion = version.toString()
+val appPackageName = "TokiMusicTest"
+
+tasks.processResources {
+    inputs.property("appVersion", appVersion)
+    inputs.property("appPackageName", appPackageName)
+    filesMatching("tokimusic-build.properties") {
+        expand("appVersion" to appVersion, "appPackageName" to appPackageName)
+    }
+}
+
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -58,7 +69,7 @@ compose.desktop {
         }
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
-            packageName = "TokiMusicTest"
+            packageName = appPackageName
             // jpackage/MSI packageVersion must stay numeric (x.y.z): the
             // -beta1 suffix lives in the project version above and in the
             // release-facing naming, not in the MSI product version.
@@ -72,8 +83,10 @@ compose.desktop {
             // 0148: bumped 0.1.31 -> 0.1.32 for the same reason (the 0143
             // test build with internal 0.1.31 is already installed).
             // 大改版同步轮：0.1.32 -> 0.1.33（产品版本号不变）。
-            // Test 代号 261207（YYMMNN）映射为 jpackage 的 x.y.z：26.12.7。
-            packageVersion = "26.12.7"
+            // Map the Test YYMMNN build number to jpackage's numeric version.
+            packageVersion = if (appPackageName == "TokiMusicTest") {
+                appVersion.chunked(2).joinToString(".") { it.toInt().toString() }
+            } else appVersion.substringBefore("-")
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its

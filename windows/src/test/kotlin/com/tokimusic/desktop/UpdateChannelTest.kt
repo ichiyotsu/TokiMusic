@@ -31,23 +31,23 @@ class UpdateChannelTest {
     private fun releasesListJson() = """
         [
           {"tag_name": "v0.1.29", "prerelease": false,
-           "assets": [{"name": "TokiMusic-0.1.29.exe", "browser_download_url": "https://example.com/std.exe"}]},
+           "assets": [{"name": "TokiMusic-0.1.29.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}]},
           {"tag_name": "test-261201", "prerelease": true,
-           "assets": [{"name": "TokiMusicTest-261201.exe", "browser_download_url": "https://example.com/261201.exe"}]},
+           "assets": [{"name": "TokiMusicTest-261201.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261201/TokiMusicTest-261201.exe"}]},
           {"tag_name": "test-261203", "prerelease": true,
            "assets": [
              {"name": "TokiMusicTest-261203.apk", "browser_download_url": "https://example.com/261203.apk"},
-             {"name": "TokiMusicTest-261203.exe", "browser_download_url": "https://example.com/261203.exe"}
+             {"name": "TokiMusicTest-261203.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261203/TokiMusicTest-261203.exe"}
            ]},
           {"tag_name": "test-261299", "prerelease": false,
-           "assets": [{"name": "TokiMusicTest-261299.exe", "browser_download_url": "https://example.com/261299.exe"}]}
+           "assets": [{"name": "TokiMusicTest-261299.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261299/TokiMusicTest-261299.exe"}]}
         ]
     """.trimIndent()
 
     @Test fun pickLatestTestReleaseFiltersAndPicksMaxCode() {
         val release = pickLatestTestRelease(releasesListJson())!!
         assertEquals("261203", release.version)
-        assertEquals("https://example.com/261203.exe", release.exeUrl)
+        assertEquals("https://github.com/ichiyotsu/tokimusic/releases/download/test-261203/TokiMusicTest-261203.exe", release.exeUrl)
     }
 
     @Test fun pickLatestTestReleaseNoneWhenNoTestRelease() {
@@ -58,15 +58,15 @@ class UpdateChannelTest {
     @Test fun parseLatestReleaseStandard() {
         val release = parseLatestRelease(
             """{"tag_name": "v0.1.29", "assets": [
-                {"name": "TokiMusic-0.1.29.exe", "browser_download_url": "https://example.com/std.exe"}
+                {"name": "TokiMusic-0.1.29.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}
             ]}""",
         )!!
         assertEquals("0.1.29", release.version)
-        assertEquals("https://example.com/std.exe", release.exeUrl)
+        assertEquals("https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe", release.exeUrl)
     }
 
     @Test fun evaluateTestChannel() {
-        val newer = evaluateUpdate(UpdateChannel.TEST, "261202", ChannelRelease("261203", null))
+        val newer = evaluateUpdate(UpdateChannel.TEST, "261202", ChannelRelease("261203", "https://github.com/ichiyotsu/tokimusic/releases/download/test-261203/TokiMusicTest-261203.exe"))
         assertTrue(newer is UpdateCheckResult.UpdateAvailable)
         assertEquals(
             UpdateCheckResult.UpToDate,
@@ -80,12 +80,46 @@ class UpdateChannelTest {
 
     @Test fun evaluateStandardChannel() {
         assertTrue(
-            evaluateUpdate(UpdateChannel.STANDARD, "0.1.28", ChannelRelease("0.1.29", null))
+            evaluateUpdate(UpdateChannel.STANDARD, "0.1.28", ChannelRelease("0.1.29", "https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"))
                 is UpdateCheckResult.UpdateAvailable,
         )
         assertEquals(
             UpdateCheckResult.UpToDate,
             evaluateUpdate(UpdateChannel.STANDARD, "0.1.29", ChannelRelease("0.1.29", null)),
         )
+    }
+    @Test fun apkOnlyAndWrongDownloadHostDoNotHideNewestWindowsTest() {
+        val result = pickLatestTestRelease(
+            """[
+                {"tag_name":"test-261209","prerelease":true,"assets":[{"name":"TokiMusicTest-261209.apk","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261209/TokiMusicTest-261209.apk"}]},
+                {"tag_name":"test-261208","prerelease":true,"assets":[{"name":"TokiMusicTest-261208.exe","browser_download_url":"https://example.com/install.exe"}]},
+                {"tag_name":"test-261206","prerelease":true,"assets":[{"name":"TokiMusicTest-26.12.6.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261206/TokiMusicTest-26.12.6.exe"}]}
+            ]""",
+        )!!
+        assertEquals("261206", result.version)
+        assertEquals(UpdateCheckResult.UpToDate, evaluateUpdate(UpdateChannel.TEST, "261206", result))
+        assertEquals(UpdateCheckResult.UpToDate, evaluateUpdate(UpdateChannel.TEST, "261207", result))
+    }
+
+    @Test fun standardAcceptsSemverBetasButNeverDateCodeTest() {
+        val result = com.tokimusic.desktop.update.pickLatestStandardRelease(
+            """[
+                {"tag_name":"test-261209","prerelease":true,"assets":[{"name":"TokiMusicTest-261209.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261209/TokiMusicTest-261209.exe"}]},
+                {"tag_name":"v0.1.31","assets":[]},
+                {"tag_name":"v0.1.30-beta1","prerelease":true,"assets":[{"name":"TokiMusic-0.1.30-beta1.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.30-beta1/TokiMusic-0.1.30-beta1.exe"}]},
+                {"tag_name":"v0.1.29","assets":[{"name":"TokiMusic-0.1.29.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}]}
+            ]""",
+        )!!
+        assertEquals("0.1.30-beta1", result.version)
+        assertTrue(evaluateUpdate(UpdateChannel.STANDARD, "0.1.29", result) is UpdateCheckResult.UpdateAvailable)
+        assertEquals(UpdateCheckResult.UpToDate, evaluateUpdate(UpdateChannel.STANDARD, "0.1.30", result))
+    }
+
+    @Test fun buildMetadataIsInRuntimeResources() {
+        val source = java.util.Properties()
+        UpdateChannel::class.java.getResourceAsStream("/tokimusic-build.properties")!!.use { source.load(it) }
+        assertEquals(source.getProperty("version"), com.tokimusic.desktop.update.APP_VERSION)
+        assertTrue(!com.tokimusic.desktop.update.APP_VERSION.contains("$"))
+        assertTrue(com.tokimusic.desktop.update.APP_VERSION.isNotBlank())
     }
 }

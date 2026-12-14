@@ -6,8 +6,8 @@ import com.sun.jna.platform.win32.WinDef.HWND
 import java.awt.Window
 
 /**
- * PLATFORM EFFECTS LAYER — Windows system backdrop (the only place Windows-specific
- * rendering lives; the TokiUI design code never calls this).
+ * PLATFORM EFFECTS LAYER — Windows system backdrop + frame corner preference
+ * (the TokiUI design code never calls Win32 directly).
  *
  * TokiUI for Music rule (0138): blur-type effects use the operating system's capability
  * where one exists. On Windows 11 the window backdrop is DWM's Mica/Acrylic
@@ -30,6 +30,9 @@ object WindowBackdrop {
     }
 
     private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+    private const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
+    private const val DWMWCP_DONOTROUND = 1
+    private const val DWMWCP_ROUND = 2
     private const val DWMWA_SYSTEMBACKDROP_TYPE = 38
     private const val BACKDROP_MICA = 2
     private const val BACKDROP_ACRYLIC = 3
@@ -47,4 +50,18 @@ object WindowBackdrop {
             api.DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, mem, 4)
         }
     }
+    /**
+     * Request platform rounding on Windows 11. Unsupported attributes (older Windows)
+     * return a failing HRESULT; callers can keep or use the AWT fallback.
+     */
+    internal fun applyCornerPreference(window: Window, rounded: Boolean): Boolean =
+        runCatching {
+            val api = DwmApi.INSTANCE ?: return false
+            val hwnd = HWND(Native.getWindowPointer(window))
+            com.sun.jna.Memory(4).use { value ->
+                value.setInt(0, if (rounded) DWMWCP_ROUND else DWMWCP_DONOTROUND)
+                api.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, value, 4) >= 0
+            }
+        }.getOrDefault(false)
+
 }

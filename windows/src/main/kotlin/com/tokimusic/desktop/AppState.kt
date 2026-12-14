@@ -21,6 +21,7 @@ import com.tokimusic.desktop.data.api.NeteaseClient
 import com.tokimusic.desktop.data.api.QqClient
 import com.tokimusic.desktop.data.api.QqProfile
 import com.tokimusic.desktop.data.local.LocalLibraryStore
+import com.tokimusic.desktop.platform.defaultDownloadFolder
 import com.tokimusic.desktop.player.MusicLevel
 import com.tokimusic.desktop.player.MusicLevelStore
 import com.tokimusic.desktop.player.PlayEvent
@@ -132,6 +133,15 @@ fun buildMixes(
 
 class AppState(private val scope: CoroutineScope) {
     val settings = DesktopApiSettings()
+    private val downloadFolderState = mutableStateOf(settings.savedDownloadFolder ?: defaultDownloadFolder())
+    val downloadFolder: File get() = downloadFolderState.value
+
+    fun setDownloadFolder(folder: File) {
+        val selected = folder.absoluteFile.normalize()
+        settings.savedDownloadFolder = selected
+        downloadFolderState.value = selected
+    }
+
     val client = NeteaseClient(settings)
     /** QQ 音乐客户端（0148 任务 3 ⑥；直连 CGI + QIMEI，登录态存 settings）。 */
     val qqClient = QqClient(com.tokimusic.desktop.data.api.DesktopQqSettings(settings))
@@ -1020,13 +1030,11 @@ class AppState(private val scope: CoroutineScope) {
                 // 渠道分离（2026-12-14）：测试版只读 test- release，
                 // 标准版只读标准版 latest。
                 val result = runCatching {
-                    com.tokimusic.desktop.update.checkForUpdate(
-                        com.tokimusic.desktop.ui.screens.APP_VERSION,
-                    )
+                    com.tokimusic.desktop.update.checkForUpdate()
                 }.getOrNull()
                 if (result is com.tokimusic.desktop.update.UpdateCheckResult.UpdateAvailable) {
                     launchUpdateNotice =
-                        "发现新版本 ${result.release.version}（当前 ${com.tokimusic.desktop.ui.screens.APP_VERSION}）"
+                        "发现新版本 ${result.release.version}（当前 ${com.tokimusic.desktop.update.APP_VERSION}）"
                 }
             }
             // 回顾瘦身（0148 ④）：距上次超过一周才把当前月之前的原始
