@@ -16,13 +16,14 @@ import org.junit.Test
 class PadLayoutTest {
 
     @Test
-    fun padBreakpointIs600() {
-        assertFalse(isPadLayout(0f))
-        assertFalse(isPadLayout(399f))
-        assertFalse(isPadLayout(599.9f))
-        assertTrue(isPadLayout(600f))
-        assertTrue(isPadLayout(800f))
-        assertTrue(isPadLayout(1280f))
+    fun padLayoutOnlyUsesWideLandscapeTabletWindows() {
+        assertFalse(isPadLayout(0f, 0f, 0f))
+        assertFalse(isPadLayout(599.9f, 460f, 675f))
+        assertFalse(isPadLayout(915f, 412f, 412f)) // landscape phone
+        assertFalse(isPadLayout(800f, 1280f, 800f)) // portrait tablet
+        assertFalse(isPadLayout(840f, 840f, 840f)) // square split window
+        assertTrue(isPadLayout(600f, 560f, 600f))
+        assertTrue(isPadLayout(1280f, 800f, 800f))
         assertEquals(600, PadWindowBreakpointDp)
     }
 
@@ -30,7 +31,7 @@ class PadLayoutTest {
     fun recommendCardWidthFourAcross() {
         // Pad 1280：内容宽 1280 − 48 页边距 = 1232，减 3×16 间距后四等分。
         assertEquals(296f, recommendCardWidthDp(1232f, PAD_RECOMMEND_COLUMNS), 0.01f)
-        // Pad 800 竖屏：内容宽 752 → 176。
+        // 窄横屏 Pad：内容宽 752 → 176。
         assertEquals(176f, recommendCardWidthDp(752f, PAD_RECOMMEND_COLUMNS), 0.01f)
         // 对照：手机 400 屏 2 列权重格的等效宽 168（手机不走定宽，仅锁口径）。
         assertEquals(168f, recommendCardWidthDp(352f, 2), 0.01f)

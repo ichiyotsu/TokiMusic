@@ -10,6 +10,8 @@
     <string name="home_mix_frequent">Frequent Mix</string>
     <string name="home_mix_recent">Recent Mix</string>
     <string name="home_mix_liked">Liked Mix</string>
+    <string name="home_mix_frequent_filter">Frequent</string>
+    <string name="home_mix_liked_filter">Liked</string>
     <string name="home_mix_preview">Design preview</string>
     <string name="home_music_memory">Music Memories</string>
     <string name="explore_no_recent">No recently added playlists</string>
@@ -314,6 +316,7 @@
     <string name="player_lyric_timing_hint">Positive values delay the word-by-word highlight, negative values advance it; 0 follows the original timeline.</string>
     <string name="player_date_pattern">MMM d, yyyy</string>
     <string name="lyrics_share">Share</string>
+    <string name="lyrics_playback_progress">Playback progress</string>
     <string name="lyrics_translated">Translated</string>
     <string name="lyrics_empty">No lyrics</string>
     <string name="lyrics_back_to_current">Back to current line</string>
@@ -598,4 +601,6 @@
     <string name="search_hint_artists">Search artists</string>
     <string name="search_hint_lyrics">Search lyrics</string>
     <string name="search_hint_playlists">Search playlists</string>
+    <string name="home_music_memory_empty">No plays yet. Listen to music to see your top 30 each month.</string>
+    <string name="home_music_memory_no_details">This month has play history, but its song details are unavailable.</string>
 </resources>

@@ -80,7 +80,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.data.AppStrings
@@ -108,7 +107,6 @@ import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SmallRoundPlayButton
 import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.SourceBadge
-import com.tokimusic.app.ui.components.SourceIcon
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.tokiGlassFade
@@ -159,6 +157,7 @@ fun HomeScreen(
     // 0.1.21：算法推荐分区与开关已撤除（画像改为常开基础设施，在
     // VM 的 loadHome 里直接重排推荐流），主页不再有独立推荐区。
     val localTracks by vm.localTracks.collectAsState()
+    val mixLikedSongs by vm.likedSongs.collectAsState()
     // 本轮（0124）第 19 项：徽标显示条件从「双源都开」放宽为「≥2 个在线源开启」。
     val bothEnabled = listOf(neteaseEnabled, qqEnabled).count { it } >= 2
     var entered by remember { mutableStateOf(false) }
@@ -223,7 +222,8 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
-            item(key = "mix") { MixHeroCard(home.mixes, onOpenMix) }
+            item(key = "mix") { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }
+            musicMemoryItems(home.retrospectives, onOpenPlaylist)
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -244,7 +244,8 @@ fun HomeScreen(
                     FilledTonalButton(onClick = onOpenLogin, Modifier.height(56.dp)) { TokiText(stringResource(R.string.home_go_login)) }
                 }
             }
-            item(key = "mix") { MixHeroCard(home.mixes, onOpenMix) }
+            item(key = "mix") { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }
+            musicMemoryItems(home.retrospectives, onOpenPlaylist)
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
@@ -404,30 +405,10 @@ fun HomeScreen(
         // 第 22 项的本机 PlayEventLog 横排卡）。资料库「歌曲」页的
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
-        // 0.1.20 第 6 项：回顾歌单——过去月份的月度回顾（数据来自
-        // PlayEventLog，与算法推荐共用同一批事件；每月不同歌曲 ≥10
-        // 才生成，VM 已过滤）。卡片与每日推荐同版式（200/260）：封面
-        // 是生成封面（0125 第 6 项：同类色 45° 渐变 + 大字
-        // OCT'26 + 副标「回顾 · M月」），点开走虚拟歌单详情。
-        // 本轮（0137）：本区曾于 0134 被误删、0137 按用户纠正恢复
-        // （删的是音乐记忆的当前月卡，不是本区）。
-        item(key = "mix") { MixHeroCard(home.mixes, onOpenMix) }
-        if (home.retrospectives.isNotEmpty()) {
-            item {
-                TokiText(stringResource(R.string.home_music_memory), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(14.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(home.retrospectives, key = { it.first }) { (monthKey, songs) ->
-                        RetrospectiveCard(monthKey, songs) {
-                            onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
-                        }
-                    }
-                }
-            }
-        }
+        // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
+        item(key = "mix") { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }
+        musicMemoryItems(home.retrospectives, onOpenPlaylist)
+
     }
         Box(
             Modifier.fillMaxWidth().height(32.dp).align(Alignment.TopCenter).background(
@@ -444,6 +425,40 @@ fun HomeScreen(
 }
 
 
+private fun androidx.compose.foundation.lazy.LazyListScope.musicMemoryItems(
+    months: List<Pair<Int, List<Song>>>,
+    onOpenPlaylist: (Long) -> Unit,
+) {
+    item(key = "music-memory") {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TokiText(
+                stringResource(R.string.home_music_memory),
+                Modifier.padding(horizontal = 24.dp),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            if (months.isEmpty()) {
+                TokiText(
+                    stringResource(R.string.home_music_memory_empty),
+                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(months, key = { it.first }) { (monthKey, _) ->
+                        RetrospectiveCard(monthKey) {
+                            onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** 推荐新歌分源小标题（0.1.19 第 1 项；0.1.20 第 3 项改英文原名
  * "Netease Music" / "QQ Music"）。 */
 @Composable
@@ -456,12 +471,7 @@ internal fun NewSongsSourceLabel(text: String) {
     )
 }
 
-/** Recommended new songs, one source block (0.1.19 第 1 项分源；
- * 0.1.20 第 3 项每块 3 行 → 5 行（Fixed(5)、高 220dp → 372dp）。一列
- * 是一整行宽的 SongRow（屏宽减左右 24dp 边距）；来源 icon 无背景
- * （SourceIcon，品牌色 tint）放在歌名文字之后（SongRow titleTrailing
- * 槽），边长 = 歌名行高（titleMedium lineHeight，与歌名等高）；尾部
- * 只留圆形播放钮。 */
+/** New songs share a source heading; individual rows do not repeat its icon. */
 @Composable
 internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Long) -> Unit, onOpenQqArtist: (String) -> Unit = {}) {
     // 0.1.15 第 2 项：QQ 新歌的歌手名按 mid 进 QQ 歌手页（按行所在
@@ -478,14 +488,6 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
         GridCellBounds.ROW_MIN_DP,
         GridCellBounds.ROW_MAX_DP,
     )
-    // 来源 icon 与歌名等高：边长取 titleMedium 的行高（默认排版 24sp →
-    // 24dp）；行高未指定（value 为 NaN）时回落 24。
-    val titleLineHeight = MaterialTheme.typography.titleMedium.lineHeight
-    val titleIconSize = if (titleLineHeight.value.isFinite()) {
-        with(LocalDensity.current) { titleLineHeight.toDp().value.toInt() }
-    } else {
-        24
-    }
     LazyHorizontalGrid(
         // 本轮（0124）第 12 项：单源改 3 行（原 5 行；行高同口径：
         // (372 − 4×8) / 5 = 68/行 → 3 行 = 3×68 + 2×8 = 220dp）。
@@ -506,7 +508,6 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
                     horizontalPadding = 0.dp,
                     isCurrent = song.isCurrentOf(playerState.current),
                     isPlaying = playerState.isPlaying,
-                    titleTrailing = { SourceIcon(song.source, size = titleIconSize) },
                     trailingAction = { SmallRoundPlayButton { vm.play(songs, index, recommendPlayContext) } },
                 ) { vm.play(songs, index, recommendPlayContext) }
             }
@@ -749,7 +750,7 @@ private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifie
  * 内容走生成封面（本轮 0125 第 6 项，见 [RetrospectiveCoverCard]）。
  */
 @Composable
-private fun RetrospectiveCard(monthKey: Int, songs: List<Song>, onClick: () -> Unit) {
+private fun RetrospectiveCard(monthKey: Int, onClick: () -> Unit) {
     RetrospectiveCoverCard(
         monthKey = monthKey,
         wide = false,

@@ -28,8 +28,9 @@ import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID
 import com.tokimusic.app.ui.LOCAL_NETEASE_PLAYLIST_ID
 import com.tokimusic.app.ui.LOCAL_QQ_PLAYLIST_ID
-import com.tokimusic.app.ui.components.COLLAPSING_COVER_FRACTION
 import com.tokimusic.app.ui.components.DetailPlayControls
+import com.tokimusic.app.ui.components.DetailInfoHeader
+import com.tokimusic.app.ui.components.detailTrackItems
 import com.tokimusic.app.ui.components.DetailScaffold
 import com.tokimusic.app.ui.components.DetailSongRow
 import com.tokimusic.app.ui.components.isCurrentOf
@@ -74,11 +75,8 @@ import com.tokimusic.app.ui.components.TokiText
     // 0.1.13 第 25 项：向外层报告收藏态（顶栏右侧显示星星图标按钮）——
     // (是否已收藏, 切换)；无详情时报告 null。
     onFavoriteAction: (Pair<Boolean, () -> Unit>?) -> Unit = {},
-    // 本轮（0130）第 3 条：Pad 4:6 分栏（透传 DetailScaffold）。
+    // Root only enables tablet layout on landscape tablets.
     pad: Boolean = false,
-    // 批次 D Pad 4：顶栏高（Pad 列表板块停靠顶，透传脚手架）；
-    // 详情统一 4:6，三栏权重/主栏动作位已废除。
-    topPadding: Dp = 0.dp,
     // 2026-12-11 第 1 项：向根层上报本页封面取色（顶栏返回/收藏钮与
     // MiniPlayer 的主题色）；批次 A 第 3 项起恒上报（无封面/回退
     // 暖棕也按页面渐变同源色上报，不再有无主题色页）。
@@ -91,11 +89,15 @@ import com.tokimusic.app.ui.components.TokiText
     var reloadKey by remember { mutableStateOf(0) }
     // 第 6 项：加歌 / 删歌成功后 AppViewModel  bump playlistVersion，这里重新拉取。
     val playlistVersion by vm.playlistVersion.collectAsState()
+    val home by vm.home.collectAsState()
+    val memoryMonth = com.tokimusic.app.player.Retrospective.monthKeyOfPlaylist(playlistId)
+    val memoryCounts = memoryMonth?.let { home.retrospectiveCounts[it] }.orEmpty()
+    val memoryTracks = memoryMonth?.let { month -> home.retrospectives.firstOrNull { it.first == month }?.second }
     val profile by vm.profile.collectAsState()
     // 0127 第 9 条：虚拟歌单名在组合作用域先解析（LaunchedEffect 里不能调 stringResource）。
     val dailyLabel = stringResource(R.string.playlist_daily)
     val radarLabel = stringResource(R.string.playlist_radar)
-    LaunchedEffect(playlistId, reloadKey, playlistVersion) {
+    LaunchedEffect(playlistId, reloadKey, playlistVersion, memoryTracks) {
         loadError = false
         // 第三轮第 4 项：虚拟歌单（每日推荐 -1 / 私人雷达 -2）不调用任何
         // 歌单详情接口，直接用主页已加载的歌曲拼出歌单。
@@ -201,8 +203,6 @@ import com.tokimusic.app.ui.components.TokiText
         coverUrl = pl.coverUrl,
         coverName = pl.name,
         palette = pagePalette,
-        pad = pad,
-        padListTopPadding = topPadding,
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
@@ -221,100 +221,90 @@ import com.tokimusic.app.ui.components.TokiText
             }
         },
         titleBlock = {
-            // 第三轮第 6 项：小标题（作者）→ 大标题 → 胶囊播放键 +
-            // 曲目统计；颜色按封面亮度自适应（亮封面深字 / 暗封面白字）。
-            if (pl.creatorName.isNotBlank()) {
-                TokiText(
-                    pl.creatorName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.creatorName),
-                    color = detailTheme.titleDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-            // 2026-12-11 第 3 项：歌单名固定完整显示（换行呈现，
-            // 不再截断、不需要二次点击）；颜色走封面主题色。
-            DetailTitle(pl.name, detailTheme.title)
-            Spacer(Modifier.height(16.dp))
-            // 0.1.14 第 6/7 项的播放控制组（56dp 白 pill + 顺序/随机单
-            // 按钮，单按钮只切模式不开始播放）已抽到共用的
-            // DetailPlayControls（0.1.18 第 18/21 项，歌手页同款）。
-            // 本轮（0128）第 14 条：下载状态先算好给控制行的新下载钮用
-            // （下载功能从统计行下方的 pill 行搬进控制行，旧 pill 行
-            // 已删——全页只此一个下载入口）。口径与旧 pill 行一致：
-            // 仅 NETEASE/QQ 源；图标 未下载 Download / 下载中
-            // Downloading（且禁点）/ 已下载 Check。
-            val dlProgressState by vm.downloadProgress.collectAsState()
-            val dlEntriesState by vm.downloadedPlaylists.collectAsState()
-            @Suppress("UNUSED_EXPRESSION")
-            dlEntriesState // 订阅登记变化以刷新下载钮状态
-            val dlProgress = dlProgressState[vm.downloadProgressKey(pl)]
-            val dlState = vm.playlistDownloadState(pl)
-            val canDownloadPlaylist = (pl.source == com.tokimusic.app.data.model.MusicSource.NETEASE ||
-                pl.source == com.tokimusic.app.data.model.MusicSource.QQ) && tracks.isNotEmpty()
-            if (tracks.isNotEmpty()) {
-                DetailPlayControls(
-                    playMode = playMode,
-                    // 批次 A 第 2 项：顺序/下载钮走主题强档。
-                    modeButtonBg = detailTheme.containerStrong,
-                    modeIconTint = detailTheme.onContainer,
-                    playButtonBg = detailTheme.accent,
-                    playIconTint = detailTheme.accentOn,
-                    buttonState = detailButtonState,
-                    onPlayAll = {
-                        if (detailButtonState == DetailPlayButtonState.Play) {
-                            vm.playPlaylist(playableTracks, pl, shuffle = false)
-                        } else {
-                            vm.player.toggle()
-                        }
-                    },
-                    onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
-                    onDownload = if (canDownloadPlaylist) {
-                        {
-                            // 第 6 项：未在下载且未下完才启动下载；
-                            // 无论哪种状态都打开状态查看。
-                            if (dlProgress == null &&
-                                dlState != com.tokimusic.app.data.local.PlaylistDownloadState.DOWNLOADED
-                            ) {
-                                vm.downloadPlaylist(pl, tracks)
-                            }
-                            showDownloadStatus = true
-                        }
-                    } else {
-                        null
-                    },
-                    downloadIcon = when {
-                        dlProgress != null -> Icons.Rounded.Downloading
-                        dlState == com.tokimusic.app.data.local.PlaylistDownloadState.DOWNLOADED -> Icons.Rounded.Check
-                        else -> Icons.Rounded.Download
-                    },
-                    downloadInProgress = dlProgress != null,
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-            // 曲目统计移到控制行下方做描述行（参考图同款位置）。
-            TokiText(
-                stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = detailTheme.titleDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            val dlProgress = downloadProgressMap[vm.downloadProgressKey(pl)]
+            val dlState = remember(pl, downloadedEntries, localKeys, dlProgress) { vm.playlistDownloadState(pl) }
+            val canDownloadPlaylist = (pl.source == MusicSource.NETEASE || pl.source == MusicSource.QQ) &&
+                tracks.isNotEmpty()
+            DetailInfoHeader(
+                wide = pad,
+                info = {
+                    if (pl.creatorName.isNotBlank()) {
+                        TokiText(
+                            pl.creatorName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.creatorName),
+                            color = detailTheme.titleDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    // 2026-12-11 第 3 项：歌单名固定完整显示（换行呈现，
+                    // 不再截断、不需要二次点击）；颜色走封面主题色。
+                    DetailTitle(pl.name, detailTheme.title)
+                },
+                controls = if (tracks.isNotEmpty()) {
+                    {
+                        DetailPlayControls(
+                            playMode = playMode,
+                            // 批次 A 第 2 项：顺序/下载钮走主题强档。
+                            modeButtonBg = detailTheme.containerStrong,
+                            modeIconTint = detailTheme.onContainer,
+                            playButtonBg = detailTheme.accent,
+                            playIconTint = detailTheme.accentOn,
+                            buttonState = detailButtonState,
+                            onPlayAll = {
+                                if (detailButtonState == DetailPlayButtonState.Play) {
+                                    vm.playPlaylist(playableTracks, pl, shuffle = false)
+                                } else {
+                                    vm.player.toggle()
+                                }
+                            },
+                            onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
+                            onDownload = if (canDownloadPlaylist) {
+                                {
+                                    // 第 6 项：未在下载且未下完才启动下载；
+                                    // 无论哪种状态都打开状态查看。
+                                    if (dlProgress == null &&
+                                        dlState != com.tokimusic.app.data.local.PlaylistDownloadState.DOWNLOADED
+                                    ) {
+                                        vm.downloadPlaylist(pl, tracks)
+                                    }
+                                    showDownloadStatus = true
+                                }
+                            } else {
+                                null
+                            },
+                            downloadIcon = when {
+                                dlProgress != null -> Icons.Rounded.Downloading
+                                dlState == com.tokimusic.app.data.local.PlaylistDownloadState.DOWNLOADED -> Icons.Rounded.Check
+                                else -> Icons.Rounded.Download
+                            },
+                            downloadInProgress = dlProgress != null,
+                        )
+                    }
+                } else null,
+                metadata = {
+                    TokiText(
+                        stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = detailTheme.titleDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (pl.description.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        TokiText(
+                            pl.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.description),
+                            color = detailTheme.titleDim,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
             )
-            if (pl.description.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                TokiText(
-                    pl.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.description),
-                    color = detailTheme.titleDim,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // 本轮（0128）第 14 条：原 0124 第 9 项的整单下载 pill 行已删除——
-            // 下载入口搬进上方控制行、模式钮正后方的同格式图标钮（见 DetailPlayControls）。
         },
         listContent = {
             val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(tracks, id, onOpenArtist, onOpenQqArtist) }
@@ -322,6 +312,7 @@ import com.tokimusic.app.ui.components.TokiText
                 item {
                     TokiText(
                         when {
+                            memoryMonth != null -> stringResource(R.string.home_music_memory_no_details)
                             playlistId == LOCAL_NETEASE_PLAYLIST_ID || playlistId == LOCAL_QQ_PLAYLIST_ID || playlistId == LOCAL_DOWNLOAD_PLAYLIST_ID -> stringResource(R.string.playlist_no_imported)
                             vm.isSourceDisabled(pl.source) -> stringResource(R.string.playlist_no_cached)
                             else -> stringResource(R.string.common_no_songs)
@@ -332,9 +323,11 @@ import com.tokimusic.app.ui.components.TokiText
                     )
                 }
             }
-            itemsIndexed(tracks) { i, song ->
+            detailTrackItems(tracks, wide = pad) { song, i, segmentIndex, segmentSize ->
                 DetailSongRow(
                     song, i, tracks.size,
+                    segmentIndex = segmentIndex,
+                    segmentSize = segmentSize,
                     rowBackground = coverColors.onCoverButtonBg(),
                     onOpenArtist = openArtistForRows,
                     // 2026-12-11 第 2 项：长按行内展开三按钮，不再直弹面板。
@@ -346,6 +339,7 @@ import com.tokimusic.app.ui.components.TokiText
                     isCurrent = song.isCurrentOf(playerState.current),
                     isPlaying = playerState.isPlaying,
                     theme = detailTheme,
+                    trailingText = memoryCounts[song.source to song.id]?.let { stringResource(R.string.library_play_count, it) },
                     onPlayNext = { vm.playNext(song); expandedIndex = null },
                     onToggleLike = { vm.toggleLike(song.id) },
                     onMore = { expandedIndex = null; vm.openSongActions(song, playlistId, isOwnPlaylist) },

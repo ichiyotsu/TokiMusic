@@ -39,6 +39,20 @@ class DetailPagePaletteTest {
         }
     }
 
+    @Test
+    fun coverTintedControlsStayReadableInBothModes() {
+        val seeds = listOf(Color.Black, Color.White, Color.Red, Color.Green, Color.Blue)
+        for (seed in seeds) {
+            for (lightMode in listOf(false, true)) {
+                val sheet = detailCoverThemeFor(CoverColors(seed, seed), lightMode)
+                assertTrue("Control content must contrast with the accent", contrast(sheet.accent, sheet.accentOn) >= 4.5)
+                assertTrue("Sheet content must contrast with its container", contrast(sheet.container, sheet.onContainer) >= 4.5)
+                val uncheckedThumb = glassFallbackColor(sheet.onContainer.copy(alpha = 0.80f), sheet.containerStrong)
+                assertTrue("Unchecked switch remains discernible", contrast(sheet.containerStrong, uncheckedThumb) >= 3.0)
+            }
+        }
+    }
+
     private fun contrast(a: Color, b: Color): Double {
         val first = a.relativeLuminance()
         val second = b.relativeLuminance()

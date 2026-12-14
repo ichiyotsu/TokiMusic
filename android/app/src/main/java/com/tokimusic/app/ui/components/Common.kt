@@ -405,6 +405,7 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     // 全屏，见 HeroMotion）；不传（搜索页等）时行为与之前完全一致。
     heroSharedScope: SharedTransitionScope? = null,
     heroVisibilityScope: AnimatedVisibilityScope? = null,
+    emptyArtwork: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val heroModifier = if (heroSharedScope != null && heroVisibilityScope != null) {
@@ -442,7 +443,12 @@ fun Song.isCurrentOf(current: Song?): Boolean =
         Box(Modifier.size(cardWidth)) {
             // 0.1.14 第 4 项：封面圆角改 20dp——与 28dp 源徽标（14dp
             // 半径）+ 6dp 间距同心等圆角（14 + 6 = 20），视觉统一。
-            AsyncImage(playlist.coverUrl, playlist.name, Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Crop)
+            val coverShape = RoundedCornerShape(20.dp)
+            if (playlist.coverUrl.isBlank() && emptyArtwork != null) {
+                Box(Modifier.matchParentSize().clip(coverShape)) { emptyArtwork() }
+            } else {
+                AsyncImage(playlist.coverUrl, playlist.name, Modifier.matchParentSize().clip(coverShape), contentScale = ContentScale.Crop)
+            }
             // 第六轮第二批第 21 项：双源都启用时，封面左上角叠 28dp 源徽标
             // （0.1.13 第 1 / 2 / 12 项：图标换各源专属矢量，底色换莫奈色）。
             if (showSourceBadge) {

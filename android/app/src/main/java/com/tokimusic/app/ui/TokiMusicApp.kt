@@ -114,6 +114,10 @@ import com.tokimusic.app.ui.components.TokiGlassIconButton
 import com.tokimusic.app.ui.components.TokiLongPressLabel
 import com.tokimusic.app.ui.components.navEntries
 import com.tokimusic.app.ui.home.HomeScreen
+import com.tokimusic.app.ui.home.MIX_PLAYLIST_ROUTE
+import com.tokimusic.app.ui.home.MixPlaylistScreen
+import com.tokimusic.app.ui.home.MixPlaylistSelector
+import com.tokimusic.app.ui.home.MixPlaylistTab
 import com.tokimusic.app.ui.library.LibraryScreen
 import com.tokimusic.app.ui.library.LibrarySection
 import com.tokimusic.app.ui.stats.ListeningStatsScreen
@@ -121,6 +125,7 @@ import com.tokimusic.app.ui.player.MiniPlayer
 import com.tokimusic.app.ui.player.MiniPlayerPro
 import com.tokimusic.app.ui.player.ListenTogetherPanel
 import com.tokimusic.app.ui.player.MoreSheet
+import com.tokimusic.app.ui.player.PlayerQueueStage
 import com.tokimusic.app.ui.player.PlayerScreen
 import com.tokimusic.app.ui.player.PlayerSheet
 import com.tokimusic.app.ui.playlists.PlaylistDetailScreen
@@ -243,6 +248,8 @@ fun TokiMusicApp(
         var submittedSearch by remember { mutableStateOf<com.tokimusic.app.ui.search.SearchHistoryEntry?>(null) }
         var searchResultsOpen by remember { mutableStateOf(false) }
         var mixesOpen by rememberSaveable { mutableStateOf(false) }
+        var mixTab by rememberSaveable { mutableStateOf(MixPlaylistTab.Frequent) }
+        var mixHeaderVisible by remember { mutableStateOf(false) }
         var playlistId by remember { mutableStateOf<Long?>(null) }
         // 歌单详情进入来源（批次 D Pad 4 后不再决定几何，详情
         // 统一 4:6；来源仍记录备查，每个入口显式赋值防串源）。
@@ -251,7 +258,7 @@ fun TokiMusicApp(
         // （Pad 居右面板的遮罩要盖满含状态栏的全屏——播放器页自身被
         // 顶部 28dp 内边距 + 圆角裁切的面板 Box 包着，子层画不出去）。
         var playerShowMore by rememberSaveable { mutableStateOf(false) }
-        var playerShowQueue by rememberSaveable { mutableStateOf(false) }
+        var playerQueueStage by rememberSaveable { mutableStateOf(PlayerQueueStage.Closed) }
         var playerShowListenTogether by rememberSaveable { mutableStateOf(false) }
         val defaultPlaylistTitle = stringResource(R.string.app_playlist)
         var playlistTitle by remember { mutableStateOf(defaultPlaylistTitle) }
@@ -288,7 +295,7 @@ fun TokiMusicApp(
         // 第六轮第 29 项：播放器页开关可保存——进程重建 / 从通知点进后仍回到
         // 播放器页；歌词视图与沉浸态在 PlayerScreen 里同样可保存。
         var showPlayer by rememberSaveable { mutableStateOf(openPlayerInitially) }
-        LaunchedEffect(showPlayer) { if (!showPlayer) playerShowQueue = false }
+        LaunchedEffect(showPlayer) { if (!showPlayer) playerQueueStage = PlayerQueueStage.Closed }
         LaunchedEffect(openPlayerRequests) {
             openPlayerRequests?.collect { if (it) showPlayer = true }
         }
@@ -312,10 +319,14 @@ fun TokiMusicApp(
         // 1.5 秒触发，顶部半屏展开；状态在根层，面板画在根 Box 上）。
         var showMiniPro by remember { mutableStateOf(false) }
         val density = LocalDensity.current
-        // 本轮（0130）：Pad 布局总开关——窗口宽 ≥600dp（isPadLayout），
-        // 一处计算、向下传给各页与底部 chrome。口径取应用窗口宽
-        // （LocalConfiguration，分屏时即窗口宽）。
-        val pad = isPadLayout(LocalConfiguration.current.screenWidthDp.toFloat())
+        // Compute this once for all pages and chrome. A wide portrait tablet or a
+        // phone held sideways should use the existing phone layout.
+        val windowConfig = LocalConfiguration.current
+        val pad = isPadLayout(
+            widthDp = windowConfig.screenWidthDp.toFloat(),
+            heightDp = windowConfig.screenHeightDp.toFloat(),
+            smallestWidthDp = windowConfig.smallestScreenWidthDp.toFloat(),
+        )
         // Phase C 第 2 步：手机播放器 sheet 的唯一时钟（progress
         // ∈[0,1]，0=MiniPlayer、1=全屏）；showPlayer 仍是目标态，
         // PlayerSheet 内部 LaunchedEffect 以 Cirro 双 spring 追赶。
@@ -361,17 +372,18 @@ fun TokiMusicApp(
             artistId != null -> artistHeaderVisible
             qqArtistMid != null -> artistHeaderVisible
             playlistId != null -> detailHeaderVisible
+            mixesOpen -> mixHeaderVisible
             else -> true
         }
         // 标题显隐（Cirro topShade 口径）：透明度 tween200、位移
         // standard 300/0.1。
         val headerAlpha by animateFloatAsState(
-            targetValue = if (albumId == null && qqAlbumMid == null && artistId == null && qqArtistMid == null && playlistId == null || topDetailHeaderVisible) 1f else 0f,
+            targetValue = if (topDetailHeaderVisible) 1f else 0f,
             animationSpec = TokiMotion.scrimTween(),
             label = "detailHeaderAlpha",
         )
         val headerOffsetY by animateFloatAsState(
-            targetValue = if (albumId == null && qqAlbumMid == null && artistId == null && qqArtistMid == null && playlistId == null || topDetailHeaderVisible) 0f else with(density) { -8.dp.toPx() },
+            targetValue = if (topDetailHeaderVisible) 0f else with(density) { -8.dp.toPx() },
             animationSpec = TokiMotion.standard(),
             label = "detailHeaderOffset",
         )
@@ -409,20 +421,24 @@ fun TokiMusicApp(
             artistId != null -> "artist:$artistId"
             qqArtistMid != null -> "qqartist:$qqArtistMid"
             playlistId != null -> "playlist:$playlistId"
+            mixesOpen -> MIX_PLAYLIST_ROUTE
             else -> null
         }
         val detailTheme = detailCoverReport
             ?.takeIf { it.first == currentDetailKey }
             ?.second
             ?.let { detailCoverTheme(it.top, it.bottom, theme.lightMode) }
-        // 2026-12-13 批次 A 第 4 项：详情页列表离顶状态（DetailScaffold
-        // 上报）——顶栏悬浮件（返回/标题/收藏/关注）淡阴影随之
-        // 淡入、回顶淡出；换页复位。MiniPlayer 在详情页恒带同款
-        // 淡阴影（miniShadow 下传 BottomChrome/PlayerSheet）。
+        // Detail chrome always has a soft edge, even before the first scroll.
+        // Light glass needs more separation from the similarly light detail canvas.
         var detailScrolled by remember { mutableStateOf(false) }
         LaunchedEffect(currentDetailKey) { detailScrolled = false }
         val detailShadowAlpha by animateFloatAsState(
-            targetValue = if (currentDetailKey != null && detailScrolled) 1f else 0f,
+            targetValue = when {
+                currentDetailKey == null -> 0f
+                detailScrolled -> 1f
+                theme.lightMode -> 0.88f
+                else -> 0.72f
+            },
             animationSpec = TokiMotion.fade(),
             label = "detailShadowAlpha",
         )
@@ -501,7 +517,7 @@ fun TokiMusicApp(
         )
         val bottomNavVisible = if (pad) !showPlayer && !isSecondLevel else !isSecondLevel
         val onBack: (() -> Unit)? = when {
-            showPlayer && playerShowQueue -> ({ playerShowQueue = false })
+            showPlayer && playerQueueStage.isOpen -> ({ playerQueueStage = playerQueueStage.collapse() })
             showPlayer -> ({ showPlayer = false })
             albumId != null -> ({ albumId = null })
             qqAlbumMid != null -> ({ qqAlbumMid = null })
@@ -553,18 +569,18 @@ fun TokiMusicApp(
         val predictiveState = rememberPredictiveBackState()
         val predictiveScope = rememberCoroutineScope()
         val currentShowPlayer by rememberUpdatedState(showPlayer)
-        val currentQueueOpen by rememberUpdatedState(playerShowQueue)
+        val currentQueueStage by rememberUpdatedState(playerQueueStage)
         PredictiveBackPreview(
             enabled = onBack != null,
-            state = if (showPlayer && playerShowQueue) null else predictiveState,
-            onProgress = if (showPlayer && !pad && !playerShowQueue) {
+            state = if (showPlayer && playerQueueStage.isOpen) null else predictiveState,
+            onProgress = if (showPlayer && !pad && !playerQueueStage.isOpen) {
                 { p: Float, _: Int ->
                     predictiveScope.launch { playerSheetProgress.snapTo(1f - p * 0.4f) }
                 }
             } else {
                 null
             },
-            onCancel = if (showPlayer && !pad && !playerShowQueue) {
+            onCancel = if (showPlayer && !pad && !playerQueueStage.isOpen) {
                 {
                     predictiveScope.launch {
                         playerSheetProgress.animateTo(1f, TokiMotion.playerOpen())
@@ -575,7 +591,7 @@ fun TokiMusicApp(
             },
             onBack = {
                 when {
-                    currentShowPlayer && currentQueueOpen -> playerShowQueue = false
+                    currentShowPlayer && currentQueueStage.isOpen -> playerQueueStage = currentQueueStage.collapse()
                     currentShowPlayer -> showPlayer = false
                     currentOnBack != null -> {
                         swipePop = true
@@ -619,7 +635,7 @@ fun TokiMusicApp(
             levelOpen -> "level"
             librarySection != null -> "section:$librarySection"
             searchResultsOpen -> "search-results"
-            mixesOpen -> "mix-overview"
+            mixesOpen -> MIX_PLAYLIST_ROUTE
             else -> dest
         }
 
@@ -687,6 +703,11 @@ fun TokiMusicApp(
                                     // 第六轮第二批第 10 项：听歌时长页标题栏右侧放一个〈!〉，
                                     // 点开在 icon 下方显示悬浮注释（Netease x h）。
                                     trailing = when {
+                                        currentDetailKey == MIX_PLAYLIST_ROUTE -> {
+                                            {
+                                                MixPlaylistSelector(mixTab, visible = !mixHeaderVisible) { mixTab = it }
+                                            }
+                                        }
                                         // 0.1.13 第 25 项：歌单详情页顶栏右侧收藏星星
                                         // （单个 icon；详情未加载完时不显示）。
                                         // 0.1.14 第 5 项：改成返回 chip 同款磨砂圆钮。
@@ -1077,8 +1098,8 @@ fun TokiMusicApp(
                                                     // 本轮（0132）第 12 条：「更多」页提升到
                                                     // 根层渲染（状态在根层），这里只发请求。
                                                     onShowMore = { playerShowMore = true },
-                                                    queueOpen = playerShowQueue,
-                                                    onQueueOpenChange = { playerShowQueue = it },
+                                                    queueStage = playerQueueStage,
+                                                    onQueueStageChange = { playerQueueStage = it },
                                                 )
                                             }
                                         }
@@ -1175,7 +1196,6 @@ fun TokiMusicApp(
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
                                                             onScrolledChange = { detailScrolled = it },
                                                         pad = false,
-                                                        topPadding = topPadding,
                                                     )
                                                 }
                                             } else {
@@ -1190,9 +1210,7 @@ fun TokiMusicApp(
                                                     onFavoriteAction = { playlistFavAction = it },
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
                                                             onScrolledChange = { detailScrolled = it },
-                                                    // 本轮（0130）第 3 条：Pad 4:6 分栏。
                                                     pad = pad,
-                                                    topPadding = topPadding,
                                                 )
                                             }
                                         }
@@ -1218,7 +1236,11 @@ fun TokiMusicApp(
                                             vm, topPadding, bottomPadding,
                                             hazeState,
                                             onOpenLogin = { showSettings = true },
-                                            onOpenMix = { mixesOpen = true },
+                                            onOpenMix = {
+                                                mixTab = MixPlaylistTab.Frequent
+                                                mixHeaderVisible = false
+                                                mixesOpen = true
+                                            },
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             // 本轮（0144）T3：共享转场作用域（仅手机
                                             // 形态下传给推荐歌单卡；Pad 传 null）。
@@ -1242,9 +1264,18 @@ fun TokiMusicApp(
                                             onOpenQqArtist = { qqArtistMid = it },
                                             pad = pad,
                                         )
-                                        key == "mix-overview" -> Box(Modifier.fillMaxSize().background(tokiPageBackground())) {
-                                            com.tokimusic.app.ui.home.MixOverviewScreen(vm, topPadding, bottomPadding)
-                                        }
+                                        key == MIX_PLAYLIST_ROUTE -> MixPlaylistScreen(
+                                            vm = vm,
+                                            tab = mixTab,
+                                            topPadding = topPadding,
+                                            bottomPadding = bottomPadding,
+                                            pad = pad,
+                                            onHeaderVisible = { mixHeaderVisible = it },
+                                            onCoverColors = { detailCoverReport = MIX_PLAYLIST_ROUTE to it },
+                                            onScrolledChange = { detailScrolled = it },
+                                            onOpenArtist = { artistId = it },
+                                            onOpenQqArtist = { qqArtistMid = it },
+                                        )
                                         key == "search-results" -> submittedSearch?.let { request ->
                                             com.tokimusic.app.ui.search.SearchResultsPage(
                                                 vm, request.query, request.filter, topPadding, bottomPadding,
@@ -1379,8 +1410,8 @@ fun TokiMusicApp(
                     onOpenArtist = { artistId = it; showPlayer = false; artistFromPlayer = true },
                     onOpenQqArtist = { qqArtistMid = it; showPlayer = false; artistFromPlayer = true },
                     onShowMore = { playerShowMore = true },
-                    queueOpen = playerShowQueue,
-                    onQueueOpenChange = { playerShowQueue = it },
+                    queueStage = playerQueueStage,
+                    onQueueStageChange = { playerQueueStage = it },
                     onProTrigger = { showMiniPro = true },
                 )
             }
@@ -1405,7 +1436,6 @@ fun TokiMusicApp(
             }
             playerShowMore -> playerState.current?.let { moreSong ->
                 MoreSheet(
-                    song = moreSong,
                     vm = vm,
                     hazeState = playerModalHaze,
                     coverColors = playerCoverColors,

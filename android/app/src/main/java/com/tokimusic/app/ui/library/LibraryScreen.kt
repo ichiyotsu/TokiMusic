@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,15 +54,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import com.tokimusic.app.data.model.Playlist
 import com.tokimusic.app.data.model.PlaylistGroup
-import com.tokimusic.app.data.model.RecordItem
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -77,12 +73,8 @@ import com.tokimusic.app.data.model.Album
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.Artist
 import com.tokimusic.app.data.model.MusicSource
-import com.tokimusic.app.ui.GridCellBounds
 import com.tokimusic.app.ui.MineUiState
 import com.tokimusic.app.ui.SourceStats
-import com.tokimusic.app.ui.fixedColumnsCellWidthDp
-import com.tokimusic.app.ui.gridCellWidthDp
-import com.tokimusic.app.ui.gridColumnsFor
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID
 import com.tokimusic.app.ui.LOCAL_NETEASE_PLAYLIST_ID
@@ -286,10 +278,10 @@ fun LibraryScreen(
         LibraryStatsSource.BOTH -> loggedIn || qqLoggedIn
         LibraryStatsSource.LOCAL -> true
     }
-    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     // 第三轮第 14 项：列表上下边缘 32dp 淡出（与主页、歌单详情同款）。
     Box(Modifier.fillMaxSize()) {
-    if (pad) {
+    if (pad && section != null) {
+        // Pad 分区过渡保留双栏；一级页不再为听歌排行留空栏。
         // 本轮（0136）第 8 条：Pad 主从布局——左栏（4）恒为一级页
         // 左栏（等级 + 六入口，不随分区动），右区（6）随分区切换：
         // 无分区 = 最近添加 + 听歌排行（0132 第 10 条原右栏内容）；
@@ -307,13 +299,6 @@ fun LibraryScreen(
             }
             Box(Modifier.weight(6f).fillMaxHeight()) {
                 when {
-                    section == null -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, screenWidthDp * 0.6f - 48f, 2, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, {}, {}, showRecent = false)
-                    }
                     section == LibrarySection.Local -> LocalLibraryPage(vm, topPadding, bottomPadding, onOpenPlaylist)
                     else -> LazyColumn(
                         Modifier.fillMaxSize(),
@@ -352,7 +337,6 @@ fun LibraryScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
-            libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, (screenWidthDp - 48).toFloat(), 1, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, {}, {}, showRecent = false)
         }
     }
         Box(
@@ -512,115 +496,6 @@ internal fun LazyListScope.librarySideItems(
             Icons.Rounded.FolderOpen, stringResource(R.string.library_local),
             if (localCount.isEmpty()) stringResource(R.string.library_local_desc) else stringResource(R.string.library_local_imported, localCount.size),
         ) { onOpenSection(LibrarySection.Local) }
-    }
-}
-
-/**
- * 资料库一级页右栏内容（本轮 0132 第 10 条抽出）：「最近添加」歌单
- * 封面格 + 「听歌排行」。封面格走第 4 条全局钳制（GridCellBounds
- * 封面区间 128–200dp：列数按最小格宽算、格宽钳到最大）——旧实现
- * chunked(2) + weight 整幅均分，1280dp Pad 上单格 608dp。排行在
- * Pad 右栏 2 列（条目宽走行格钳制、上限 ROW_MAX），手机 1 列整幅。
- */
-internal fun LazyListScope.libraryRecentAndRankingItems(
-    vm: AppViewModel,
-    myPlaylists: List<Playlist>,
-    record: List<RecordItem>,
-    loggedIn: Boolean,
-    showSourceBadge: Boolean,
-    contentWidthDp: Float,
-    rankingColumns: Int,
-    onOpenPlaylist: (Long) -> Unit,
-    onOpenArtist: (Long) -> Unit,
-    onRecentTitleY: (Float) -> Unit,
-    onRecordTitleY: (Float) -> Unit,
-    // 大改版 Phase A：最近添加迁探索页后媒体库传 false，只留排行。
-    showRecent: Boolean = true,
-) {
-    if (!loggedIn) return
-    if (showRecent) item {
-        Box(
-            Modifier.onGloballyPositioned { onRecentTitleY(it.positionInRoot().y) },
-        ) { SectionTitle(stringResource(R.string.library_recently_added)) }
-    }
-    val coverColumns = gridColumnsFor(contentWidthDp, GridCellBounds.COVER_MIN_DP)
-    val coverCellDp = gridCellWidthDp(contentWidthDp, GridCellBounds.COVER_MIN_DP, GridCellBounds.COVER_MAX_DP)
-    if (showRecent) items(myPlaylists.chunked(coverColumns)) { pair ->
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            pair.forEach { playlist ->
-                val cardInteraction = remember { MutableInteractionSource() }
-                Column(
-                    Modifier.width(coverCellDp.dp)
-                        .clickable(interactionSource = cardInteraction, indication = null) { onOpenPlaylist(playlist.id) }
-                        .pressCard(cardInteraction, dimAlpha = 0f),
-                ) {
-                    Box(Modifier.width(coverCellDp.dp).aspectRatio(1f)) {
-                        AsyncImage(
-                            playlist.coverUrl, playlist.name,
-                            Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                        // 0.1.13 第 23 项：两源都开时封面左上角叠源徽标。
-                        if (showSourceBadge) {
-                            SourceBadge(playlist.source, size = 28, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TokiText(playlist.name, style = MaterialTheme.typography.bodyMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(playlist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-    item {
-        Box(
-            Modifier.onGloballyPositioned { onRecordTitleY(it.positionInRoot().y) },
-        ) { SectionTitle(stringResource(R.string.library_ranking)) }
-    }
-    // 第二轮第 22 项：排行右侧显示播放次数（RecordItem.playCount），
-    // 不再显示歌曲时长。
-    val top = record.take(10)
-    if (rankingColumns <= 1) {
-        itemsIndexed(top) { i, r ->
-            LibraryRankingRow(vm, r, i, top, showSourceBadge, onOpenArtist, horizontalPadding = 24.dp)
-        }
-    } else {
-        val cellDp = fixedColumnsCellWidthDp(contentWidthDp, rankingColumns, GridCellBounds.ROW_MAX_DP)
-        itemsIndexed(top.chunked(rankingColumns)) { rowIndex, pair ->
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                pair.forEachIndexed { j, r ->
-                    Box(Modifier.width(cellDp.dp)) {
-                        LibraryRankingRow(vm, r, rowIndex * rankingColumns + j, top, showSourceBadge, onOpenArtist, horizontalPadding = 0.dp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 听歌排行单行（手机整幅与 Pad 2 列共用；2 列时行内横向边距归 0，
- * 由外层 Row 的 24dp 页边距 + 格宽承担）。 */
-@Composable
-private fun LibraryRankingRow(
-    vm: AppViewModel,
-    r: RecordItem,
-    index: Int,
-    top: List<RecordItem>,
-    showSourceBadge: Boolean,
-    onOpenArtist: (Long) -> Unit,
-    horizontalPadding: Dp,
-) {
-    val blocked = vm.songBlockedLabel(r.song)
-    val playerState by vm.player.state.collectAsState()
-    SongRow(r.song, index, trailingText = AppStrings.getOrFallback(R.string.library_play_count, "%1\$d 次", r.playCount), onOpenArtist = onOpenArtist, onLongPress = { vm.openSongActions(it) }, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, horizontalPadding = horizontalPadding, isCurrent = r.song.isCurrentOf(playerState.current), isPlaying = playerState.isPlaying) {
-        val playable = top.map { it.song }.filter { vm.songBlockedLabel(it) == null }
-        val idx = playable.indexOf(r.song)
-        if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_ranking, "听歌排行"))
     }
 }
 

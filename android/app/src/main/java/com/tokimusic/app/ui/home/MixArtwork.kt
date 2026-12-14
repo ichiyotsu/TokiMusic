@@ -1,198 +1,253 @@
 package com.tokimusic.app.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.tokimusic.app.R
+import com.tokimusic.app.data.model.Playlist
+import com.tokimusic.app.data.model.Song
+import com.tokimusic.app.player.DetailPlayButtonState
+import com.tokimusic.app.player.PlayMode
+import com.tokimusic.app.player.detailPlayButtonState
+import com.tokimusic.app.player.nextModeAfterSingleButtonTap
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.MixKind
 import com.tokimusic.app.ui.MixPlaylist
+import com.tokimusic.app.ui.components.DetailPlayControls
+import com.tokimusic.app.ui.components.DetailScaffold
+import com.tokimusic.app.ui.components.DetailSongRow
+import com.tokimusic.app.ui.components.DetailTitle
+import com.tokimusic.app.ui.components.PlaylistCard
 import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.components.formatTotalDurationMs
+import com.tokimusic.app.ui.components.isCurrentOf
+import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.detailPagePalette
+import com.tokimusic.app.ui.theme.rememberCoverColors
 
-/** Prefer one cover from each group before filling gaps from the remaining real tracks. */
-internal fun mixHeroCovers(mixes: List<MixPlaylist>): List<String> {
-    val first = mixes.mapNotNull { mix ->
-        mix.songs.firstOrNull { it.picUrl.isNotBlank() }?.picUrl
-    }
-    return (first + mixes.flatMap { it.songs }.map { it.picUrl })
-        .filter { it.isNotBlank() }.distinct().take(3)
+internal enum class MixPlaylistTab { Frequent, Liked }
+
+internal const val MIX_PLAYLIST_ROUTE = "mix-playlist"
+
+internal fun mixPlaylistSongs(
+    mixes: List<MixPlaylist>,
+    liked: List<Song>,
+    tab: MixPlaylistTab,
+): List<Song> = when (tab) {
+    MixPlaylistTab.Frequent -> mixes.firstOrNull { it.kind == MixKind.Frequent }?.songs.orEmpty()
+    MixPlaylistTab.Liked -> liked
+}.distinctBy { it.source to it.id }.take(30)
+
+private fun List<Song>.mixCover(): String =
+    firstOrNull { it.picUrl.isNotBlank() }?.picUrl.orEmpty()
+
+internal fun mixPlaylistEntry(mixes: List<MixPlaylist>, liked: List<Song>, title: String): Playlist {
+    val available = MixPlaylistTab.entries.flatMap { mixPlaylistSongs(mixes, liked, it) }
+        .distinctBy { it.source to it.id }
+    return Playlist(id = Long.MIN_VALUE, name = title, coverUrl = available.mixCover(), trackCount = available.size)
 }
 
-/** The home entry is a single illustrated poster, not three individual carousels. */
+/** One ordinary playlist tile even if listening history is still empty. */
 @Composable
-internal fun MixHeroCard(mixes: List<MixPlaylist>, onOpen: () -> Unit) {
-    val dark = LocalDarkTheme.current
-    val colors = MaterialTheme.colorScheme
-    val surface = if (dark) Color(0xFF070808) else colors.surfaceContainerLow
-    val titleColor = if (dark) Color.White else colors.onSurface
-    val blankArt = if (dark) Color(0xFF064C59) else Color(0xFF9FDDE5)
-    val button = if (dark) Color(0xFF747878) else colors.surfaceContainerHighest
-    val arrow = if (dark) Color.White else colors.onSurface
-    val covers = mixHeroCovers(mixes)
+internal fun MixPlaylistCard(mixes: List<MixPlaylist>, liked: List<Song>, onOpen: () -> Unit) {
     val title = stringResource(R.string.home_mix_title)
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        BoxWithConstraints(
-            Modifier.widthIn(max = 520.dp).fillMaxWidth().aspectRatio(1.10f)
-                .clip(RoundedCornerShape(28.dp))
-                .background(surface)
-                .clickable(role = Role.Button, onClick = onOpen),
-        ) {
-            val w = maxWidth
-            val h = maxHeight
-            MixArtworkLayer(
-                covers.getOrNull(0), blankArt, surface, RoundedCornerShape(16),
-                Modifier.offset(x = w * 0.12f, y = h * 0.28f)
-                    .size(width = w * 0.53f, height = h * 0.57f)
-                    .graphicsLayer { rotationZ = -22f },
-            )
-            MixArtworkLayer(
-                covers.getOrNull(1), blankArt, surface, RoundedCornerShape(percent = 45),
-                Modifier.offset(x = w * 0.45f, y = h * 0.22f)
-                    .size(width = w * 0.47f, height = h * 0.44f)
-                    .graphicsLayer { rotationZ = 7f },
-            )
-            MixArtworkLayer(
-                covers.getOrNull(2), blankArt, surface, CircleShape,
-                Modifier.offset(x = w * 0.47f, y = h * 0.46f).size(w * 0.36f),
-            )
-            TokiText(
-                title,
-                modifier = Modifier.align(Alignment.TopStart)
-                    .padding(start = w * 0.06f, end = w * 0.06f, top = h * 0.11f),
-                style = MaterialTheme.typography.headlineMedium,
-                color = titleColor,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Box(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = w * 0.085f, bottom = h * 0.12f)
-                    .width((w * 0.18f).coerceAtLeast(48.dp))
-                    .height((h * 0.17f).coerceAtLeast(46.dp))
-                    .clip(CircleShape)
-                    .background(button)
-                    .border(2.dp, surface, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = arrow)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MixArtworkLayer(
-    cover: String?,
-    placeholder: Color,
-    edge: Color,
-    shape: Shape,
-    modifier: Modifier,
-) {
-    Box(modifier.clip(shape).background(placeholder).border(2.5.dp, edge, shape)) {
-        if (cover != null) {
-            AsyncImage(cover, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-    }
-}
-
-@Composable
-internal fun MixOverviewScreen(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp) {
-    val home by vm.home.collectAsState()
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = 24.dp, end = 24.dp, top = topPadding + 12.dp, bottom = bottomPadding + 16.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(home.mixes, key = { it.kind }) { mix ->
-                val title = stringResource(
-                    when (mix.kind) {
-                        MixKind.Frequent -> R.string.home_mix_frequent
-                        MixKind.Recent -> R.string.home_mix_recent
-                        MixKind.Liked -> R.string.home_mix_liked
-                    },
-                )
-                val playable = mix.songs.isNotEmpty()
-                val label = if (playable) stringResource(R.string.common_song_count, mix.songs.size)
-                    else stringResource(R.string.home_mix_preview)
-                val play: () -> Unit = { vm.play(mix.songs, 0, title) }
-                val cover = mix.songs.firstOrNull { it.picUrl.isNotBlank() }?.picUrl
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                        .background(colors.surfaceContainerLow)
-                        .then(if (playable) Modifier.clickable(role = Role.Button, onClick = play) else Modifier)
-                        .padding(start = 12.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+    val entry = remember(mixes, liked, title) { mixPlaylistEntry(mixes, liked, title) }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+        PlaylistCard(
+            playlist = entry,
+            emptyArtwork = {
+                Box(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(57.dp).clip(RoundedCornerShape(14.dp))
-                            .background(colors.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (cover == null) {
-                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.onPrimaryContainer)
-                        } else {
-                            AsyncImage(cover, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        TokiText(title, style = MaterialTheme.typography.titleMedium)
-                        TokiText(label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                    if (playable) Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.primary)
+                    Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            onClick = onOpen,
+        )
+    }
+}
+
+/** The main detail route shows these buttons only until its floating title takes over. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MixPlaylistSelector(tab: MixPlaylistTab, visible: Boolean, onChange: (MixPlaylistTab) -> Unit) {
+    AnimatedVisibility(visible, enter = fadeIn(TokiMotion.fade()), exit = fadeOut(TokiMotion.fade())) {
+        SingleChoiceSegmentedButtonRow {
+            MixPlaylistTab.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == tab,
+                    onClick = { onChange(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index, MixPlaylistTab.entries.size),
+                    icon = {},
+                ) {
+                    TokiText(
+                        stringResource(
+                            if (option == MixPlaylistTab.Frequent) R.string.home_mix_frequent_filter
+                            else R.string.home_mix_liked_filter,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun MixPlaylistScreen(
+    vm: AppViewModel,
+    tab: MixPlaylistTab,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    pad: Boolean,
+    onHeaderVisible: (Boolean) -> Unit,
+    onCoverColors: (CoverColors) -> Unit,
+    onScrolledChange: (Boolean) -> Unit,
+    onOpenArtist: (Long) -> Unit,
+    onOpenQqArtist: (String) -> Unit,
+) {
+    val home by vm.home.collectAsState()
+    // Do not use the cached Mix preview for likes: an unlike or same-count replacement
+    // should update this already-open playlist and eventually reach the honest empty state.
+    val likedSongs by vm.likedSongs.collectAsState()
+    val likedIds by vm.likedIds.collectAsState()
+    val songs = remember(home.mixes, likedSongs, tab) { mixPlaylistSongs(home.mixes, likedSongs, tab) }
+    val title = stringResource(R.string.home_mix_title)
+    val cover = songs.mixCover()
+    val coverColors = rememberCoverColors(tab.ordinal.toLong(), cover)
+    val palette = detailPagePalette(coverColors, lightMode = !LocalDarkTheme.current)
+    val controls = palette.controls
+    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
+    val qqEnabled by vm.qqEnabled.collectAsState()
+    val localKeys by vm.localKeys.collectAsState()
+    val blocked = remember(songs, neteaseEnabled, qqEnabled, localKeys) { songs.map(vm::songBlockedLabel) }
+    val playable = remember(songs, blocked) { songs.filterIndexed { index, _ -> blocked[index] == null } }
+    val playing by vm.player.state.collectAsState()
+    val playMode by vm.player.playMode.collectAsState()
+    val sourceKey = "mix:${tab.name.lowercase()}"
+    val buttonState = detailPlayButtonState(playing.sourceKey, sourceKey, playing.isPlaying, playing.queue.isEmpty())
+    LaunchedEffect(coverColors) { onCoverColors(coverColors) }
+    var expandedIndex by remember(tab, songs) { mutableStateOf<Int?>(null) }
+
+    // Starting the other tab at its cover prevents a short/empty list adopting a stale
+    // scroll position and immediately hiding the selector.
+    key(tab) {
+        DetailScaffold(
+            coverUrl = cover,
+            coverName = title,
+            palette = palette,
+            pad = pad,
+            padListTopPadding = topPadding,
+            bottomFadeHeight = 32.dp,
+            bottomPadding = bottomPadding,
+            onHeaderVisible = onHeaderVisible,
+            onScrolledChange = onScrolledChange,
+            showFloatingTitleOnPad = true,
+            onListScrolling = { expandedIndex = null },
+            loadError = false,
+            errorContent = {},
+            titleBlock = {
+                DetailTitle(title, controls.title)
+                if (playable.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    DetailPlayControls(
+                        playMode = playMode,
+                        modeButtonBg = controls.containerStrong,
+                        modeIconTint = controls.onContainer,
+                        playButtonBg = controls.accent,
+                        playIconTint = controls.accentOn,
+                        buttonState = buttonState,
+                        onPlayAll = {
+                            if (buttonState == DetailPlayButtonState.Play) {
+                                vm.player.setPlayMode(PlayMode.Sequential)
+                                vm.play(playable, 0, title, sourceKey)
+                            } else {
+                                vm.player.toggle()
+                            }
+                        },
+                        onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                TokiText(
+                    stringResource(R.string.playlist_count_duration, songs.size, formatTotalDurationMs(songs.sumOf { it.durationMs })),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = controls.titleDim,
+                )
+            },
+            listContent = {
+                if (songs.isEmpty()) {
+                    item {
+                        TokiText(
+                            stringResource(R.string.common_no_songs),
+                            Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = controls.titleDim,
+                        )
+                    }
+                }
+                itemsIndexed(songs, key = { _, song -> "${song.source}:${song.id}" }) { i, song ->
+                    DetailSongRow(
+                        song, i, songs.size,
+                        rowBackground = coverColors.onCoverButtonBg(),
+                        onOpenArtist = { resolveArtistTap(listOf(song), it, onOpenArtist, onOpenQqArtist) },
+                        onLongPress = { expandedIndex = if (expandedIndex == i) null else i },
+                        dimmed = blocked[i] != null,
+                        dimmedLabel = blocked[i],
+                        expanded = expandedIndex == i,
+                        liked = song.id in likedIds,
+                        isCurrent = song.isCurrentOf(playing.current),
+                        isPlaying = playing.isPlaying,
+                        theme = controls,
+                        onPlayNext = { vm.playNext(song); expandedIndex = null },
+                        onToggleLike = { vm.toggleLike(song.id) },
+                        onMore = { expandedIndex = null; vm.openSongActions(song) },
+                        onClick = {
+                            val wasExpanded = expandedIndex == i
+                            expandedIndex = null
+                            if (!wasExpanded) {
+                                val index = playable.indexOf(song)
+                                if (index >= 0) vm.play(playable, index, title, sourceKey)
+                            }
+                        },
+                    )
+                }
+            },
+        )
     }
 }

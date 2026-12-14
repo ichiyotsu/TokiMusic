@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tokimusic.app.player.PlayerState
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.theme.DETAIL_CHROME_SHADOW_AMBIENT
+import com.tokimusic.app.ui.theme.DETAIL_CHROME_SHADOW_DP
+import com.tokimusic.app.ui.theme.DETAIL_CHROME_SHADOW_SPOT
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.DetailCoverTheme
 import com.tokimusic.app.ui.theme.TokiMotion
@@ -143,8 +146,8 @@ fun PlayerSheet(
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit,
     onShowMore: () -> Unit,
-    queueOpen: Boolean = false,
-    onQueueOpenChange: (Boolean) -> Unit = {},
+    queueStage: PlayerQueueStage = PlayerQueueStage.Closed,
+    onQueueStageChange: (PlayerQueueStage) -> Unit = {},
     onProTrigger: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -227,8 +230,8 @@ fun PlayerSheet(
                     onOpenArtist = onOpenArtist,
                     onOpenQqArtist = onOpenQqArtist,
                     onShowMore = onShowMore,
-                    queueOpen = queueOpen,
-                    onQueueOpenChange = onQueueOpenChange,
+                    queueStage = queueStage,
+                    onQueueStageChange = onQueueStageChange,
                 )
             }
         }
@@ -281,7 +284,7 @@ fun PlayerSheet(
             )
         }
 
-        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value, coverAnchor, queueOpen) {
+        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value, coverAnchor, queueStage) {
             awaitPointerEventScope {
                 while (true) {
                     val downEvent = awaitPointerEvent(PointerEventPass.Initial)
@@ -317,7 +320,7 @@ fun PlayerSheet(
                                     mode = if (startP >= 0.999f) {
                                         // expanded：只认顶部 40% 起始区的下拉，
                                         // 避免劫持歌词滚动/横滑切视图。
-                                        if (dy > 0f && !queueOpen && coverAnchor == PlayerCoverAnchor.Big && startPos.y < heightPx * 0.4f) 2 else 3
+                                        if (dy > 0f && !queueStage.isOpen && coverAnchor == PlayerCoverAnchor.Big && startPos.y < heightPx * 0.4f) 2 else 3
                                     } else {
                                         1
                                     }
@@ -418,14 +421,19 @@ fun PlayerSheet(
                     scaleY = pressFactor
                     shape = RoundedCornerShape(lerpF(35f, 0f, p).dp)
                     clip = true
-                    // 批次 A 第 4 项：collapsed 在详情页带 3dp 淡
-                    // 阴影（spot/ambient 低 alpha），展开时 elevation
-                    // 与 alpha 一并交接原 12dp 全强度阴影。
-                    shadowElevation = maxOf(if (detailShadow) 3f * dpPx * (1f - p) else 0f, 12f * dpPx * p)
+                    // Match the tablet/detail header halo while collapsed; preserve the
+                    // existing stronger full-screen sheet shadow through the transition.
+                    shadowElevation = maxOf(
+                        if (detailShadow) DETAIL_CHROME_SHADOW_DP * dpPx * (1f - p) else 0f,
+                        12f * dpPx * p,
+                    )
                     if (detailShadow) {
-                        val shadowAlpha = 0.16f + (1f - 0.16f) * p
-                        spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = shadowAlpha)
-                        ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.10f + (1f - 0.10f) * p)
+                        spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(
+                            alpha = lerpF(DETAIL_CHROME_SHADOW_SPOT, 1f, p),
+                        )
+                        ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(
+                            alpha = lerpF(DETAIL_CHROME_SHADOW_AMBIENT, 1f, p),
+                        )
                     }
                 }
                 .then(gestureModifier),
@@ -516,8 +524,8 @@ fun PlayerSheet(
                             onOpenArtist = onOpenArtist,
                             onOpenQqArtist = onOpenQqArtist,
                             onShowMore = onShowMore,
-                            queueOpen = queueOpen,
-                            onQueueOpenChange = onQueueOpenChange,
+                            queueStage = queueStage,
+                            onQueueStageChange = onQueueStageChange,
                             coverOverlayActive = overlayActive,
                             sheetMode = true,
                             onCoverAnchor = { if (it != coverAnchor) coverAnchorName = it.name },

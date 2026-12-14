@@ -158,6 +158,20 @@ class PlayEventLog(context: Context) : SQLiteOpenHelper(
         return out
     }
 
+    /** Read both halves in one transaction so compaction cannot move a play
+     * from one table to the other between the two queries. */
+    fun monthlyMemorySnapshot(): Pair<List<PlayEvent>, List<MonthlySongAgg>> {
+        val db = readableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            return (recentEvents(Int.MAX_VALUE) to monthlySongAggregates()).also {
+                db.setTransactionSuccessful()
+            }
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     /** 全部月度歌曲聚合（回顾 / 统计合并用）。 */
     fun monthlySongAggregates(): List<MonthlySongAgg> {
         val out = ArrayList<MonthlySongAgg>()

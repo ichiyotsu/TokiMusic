@@ -32,6 +32,27 @@ class InlinePlayerQueueLayoutTest {
     }
 
     @Test
+    fun landscapePadKeepsLyricsVisibleInExpandedQueue() {
+        val height = 640f
+        val reserve = padQueuePlaybackReserveDp(height, fontScale = 1f)
+        val reveal = playerQueueViewportDp(height, false, 1f, 0f, reserve)
+        val full = playerQueueViewportDp(height, false, 1f, 1f, reserve)
+        assertTrue(full > reveal)
+        assertEquals(192f, height - full, 0.01f)
+        assertTrue(padQueuePlaybackReserveDp(height, fontScale = 2f) > reserve)
+        assertEquals(0f, padQueuePlaybackReserveDp(0f, fontScale = 2f), 0.01f)
+    }
+
+    @Test
+    fun landscapePadQueuePairsTracksWithoutLosingOddLastTrack() {
+        assertEquals(0, queueRowCount(0, 2))
+        assertEquals(1, queueRowCount(1, 2))
+        assertEquals(1, queueRowCount(2, 2))
+        assertEquals(2, queueRowCount(3, 2))
+        assertEquals(3, queueRowCount(3, 1))
+    }
+
+    @Test
     fun dragHandleOnlyClosesOnAnIntentionalDownwardMovement() {
         assertFalse(isInlineQueueCollapseDrag(-60f, 32f))
         assertFalse(isInlineQueueCollapseDrag(31.9f, 32f))

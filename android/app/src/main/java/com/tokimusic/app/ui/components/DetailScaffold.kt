@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -61,6 +62,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -121,10 +123,21 @@ fun DetailScaffold(
     // 偏移 > 24dp）——根层据此给顶栏悬浮件淡入淡阴影边缘；回到
     // 顶部即报 false，阴影平滑收掉。Pad 右列列表同口径。
     onScrolledChange: (Boolean) -> Unit = {},
+    // Mix exchanges its top selector for the floating title on both form factors.
+    showFloatingTitleOnPad: Boolean = false,
 ) {
     val listState = rememberLazyListState()
-    // Pad 下标题常驻左列、永不滚出，悬浮标题不触发。
-    val showFloatingTitle by remember { derivedStateOf { !pad && listState.isTitleScrolledOut() } }
+    val titleScrollThresholdPx = with(LocalDensity.current) { 24.dp.roundToPx() }
+    val showFloatingTitle by remember(listState, pad, showFloatingTitleOnPad, titleScrollThresholdPx) {
+        derivedStateOf {
+            if (pad) {
+                showFloatingTitleOnPad &&
+                    (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > titleScrollThresholdPx)
+            } else {
+                listState.isTitleScrolledOut()
+            }
+        }
+    }
     // 本轮（0136）第 7 条：悬浮替身的出没判据（纯函数 floatingHeader
     // Visible）——首个可见项下标越过首项下标（Pad 列表首项 = 0；
     // 手机列表首项在封面/标题块之后 = 2）才显示，流内项还在时不
@@ -151,6 +164,10 @@ fun DetailScaffold(
     val pageBackground = palette.background
     val detailHaze = remember { dev.chrisbanes.haze.HazeState() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Use the measured viewport, not a LazyColumn item's unbounded height.
+        // Fallback keeps preview/embedded use finite too.
+        val viewportHeight = if (constraints.hasBoundedHeight) maxHeight else LocalConfiguration.current.screenHeightDp.dp
+        val coverHeight = viewportHeight * COLLAPSING_COVER_FRACTION
         Box(
             Modifier.matchParentSize()
                 .background(pageBackground)
@@ -159,7 +176,6 @@ fun DetailScaffold(
         androidx.compose.runtime.CompositionLocalProvider(
             com.tokimusic.app.ui.theme.LocalDetailHazeState provides detailHaze,
         ) {
-        val coverHeight = maxHeight * COLLAPSING_COVER_FRACTION
         // Artwork and scrolling-edge fades resolve to the same flat canvas.
         if (loadError) {
             // 错误态版式两页本来就不一样（歌单页 titleMedium + spacedBy、
@@ -168,7 +184,7 @@ fun DetailScaffold(
             errorContent()
         } else if (pad) {
             // 批次 D Pad 4 几何（歌单/歌手/专辑统一）：
-            // - 封面区全宽、高 = 屏高 34% 钳制 220–380dp，固定不动，
+            // - 封面区全宽、高 = 可用页面高度的 2/3，固定不动，
             //   下缘淡入纯色页面底色；封面同时注册为
             //   detailHaze 源，列表板块穿越它时采样真模糊。
             // - 封面下 Row：左 4 标题/按钮区（固定、内部可滚防长
@@ -185,14 +201,13 @@ fun DetailScaffold(
             //   无下标跳变），板块位移/透明度全走 graphicsLayer
             //   绘制期读，不逐帧重组列表。
             val density = LocalDensity.current
-            val padCoverHeight = (maxHeight * 0.34f).coerceIn(220.dp, 380.dp)
             val padTheme = palette.controls
-            val coverHeightPx = with(density) { padCoverHeight.toPx() }
+            val coverHeightPx = with(density) { coverHeight.toPx() }.coerceAtLeast(1f)
             val listTopPx = coverHeightPx + with(density) { 16.dp.toPx() }
             val panelMinTopPx = maxOf(
                 with(density) { padListTopPadding.toPx() },
                 with(density) { 16.dp.toPx() },
-            )
+            ).coerceAtMost(coverHeightPx)
             val panelInsetPx = with(density) { 8.dp.toPx() }
             val panelBottomPx = with(density) { 16.dp.toPx() }
             val panelRadiusPx = with(density) { 28.dp.toPx() }
@@ -211,14 +226,14 @@ fun DetailScaffold(
             Box(Modifier.fillMaxSize()) {
                 // 全宽封面（固定层，列表板块从其上穿越）。
                 Box(
-                    Modifier.fillMaxWidth().height(padCoverHeight)
+                    Modifier.fillMaxWidth().height(coverHeight)
                         .hazeSource(detailHaze),
                 ) {
-                    CollapsingCover(coverUrl, coverName, padCoverHeight, pageBackground)
+                    CollapsingCover(coverUrl, coverName, coverHeight, pageBackground)
                 }
                 // 封面下 4:6：左标题按钮区固定，右 6 仅占位
                 // （列表浮层在上方同宽对齐）。
-                Row(Modifier.fillMaxSize().padding(top = padCoverHeight)) {
+                Row(Modifier.fillMaxSize().padding(top = coverHeight)) {
                     Column(
                         Modifier.weight(4f).fillMaxHeight()
                             .verticalScroll(rememberScrollState())
@@ -277,7 +292,7 @@ fun DetailScaffold(
                             )
                         },
                         contentPadding = PaddingValues(
-                            top = padCoverHeight + 16.dp,
+                            top = coverHeight + 16.dp,
                             bottom = bottomPadding,
                         ),
                         content = listContent,
@@ -362,6 +377,81 @@ fun DetailScaffold(
     }
 }
 
+/** Both playlist and artist use one scrolling surface; only the header arrangement changes. */
+@Composable
+internal fun DetailInfoHeader(
+    wide: Boolean,
+    info: @Composable ColumnScope.() -> Unit,
+    controls: (@Composable () -> Unit)?,
+    metadata: @Composable ColumnScope.() -> Unit,
+    phoneMetadataInline: Boolean = false,
+) {
+    if (wide) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                info()
+                Spacer(Modifier.height(8.dp))
+                metadata()
+            }
+            controls?.invoke()
+        }
+    } else {
+        Column(Modifier.fillMaxWidth()) {
+            info()
+            Spacer(Modifier.height(16.dp))
+            if (phoneMetadataInline) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (controls != null) {
+                        controls()
+                        Spacer(Modifier.width(16.dp))
+                    }
+                    Column { metadata() }
+                }
+            } else {
+                if (controls != null) {
+                    controls()
+                    Spacer(Modifier.height(12.dp))
+                }
+                metadata()
+            }
+        }
+    }
+}
+
+internal fun detailTrackRowCount(songCount: Int): Int = songCount / 2 + songCount % 2
+
+/** Keep playback/display indices global, but round the ends of each visual column separately. */
+internal fun detailTrackColumnCount(songCount: Int, column: Int): Int =
+    if (column == 0) detailTrackRowCount(songCount) else songCount / 2
+
+internal fun detailTrackIndexAt(row: Int, column: Int): Int = row * 2 + column
+
+internal fun LazyListScope.detailTrackItems(
+    tracks: List<Song>,
+    wide: Boolean,
+    content: @Composable (song: Song, index: Int, segmentIndex: Int, segmentSize: Int) -> Unit,
+) {
+    if (!wide) {
+        itemsIndexed(tracks) { index, song -> content(song, index, index, tracks.size) }
+    } else {
+        items(detailTrackRowCount(tracks.size)) { row ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                for (column in 0..1) {
+                    val index = detailTrackIndexAt(row, column)
+                    Box(Modifier.weight(1f)) {
+                        val song = tracks.getOrNull(index)
+                        if (song != null) content(song, index, row, detailTrackColumnCount(tracks.size, column))
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** 详情页标题（两页共用）：headlineMedium 加粗、完整显示。
  * 2026-12-11 第 3 项：不再单行省略、不需要二次点击展开——长名字
  * 直接换行完整呈现（歌单名/歌手名同口径）。 */
@@ -404,9 +494,12 @@ fun DetailSongRow(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     theme: DetailCoverTheme? = null,
+    trailingText: String? = null,
     onPlayNext: () -> Unit = {},
     onToggleLike: () -> Unit = {},
     onMore: () -> Unit = {},
+    segmentIndex: Int = index,
+    segmentSize: Int = size,
     onClick: () -> Unit,
 ) {
     // 2026-12-13 第 2 项：列表底改磨砂玻璃——主题色 veil 更透
@@ -416,7 +509,7 @@ fun DetailSongRow(
     Box(
         Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(segmentedCorners(positionOf(index, size), 20.dp, small = 8.dp))
+            .clip(segmentedCorners(positionOf(segmentIndex, segmentSize), 20.dp, small = 8.dp))
             .then(
                 when {
                     theme != null && detailHaze != null ->
@@ -428,7 +521,7 @@ fun DetailSongRow(
     ) {
         Column {
             SongRow(
-                song, index,
+                song, index, trailingText = trailingText,
                 onOpenArtist = onOpenArtist,
                 horizontalPadding = 16.dp,
                 onLongPress = onLongPress,

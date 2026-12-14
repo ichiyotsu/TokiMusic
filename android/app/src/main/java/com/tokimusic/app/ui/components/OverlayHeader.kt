@@ -6,7 +6,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.theme.TokiMotion
@@ -186,7 +185,10 @@ fun OverlayTitleHeader(
                 Box(
                     Modifier
                         .width((68f * slotProgress.value).coerceIn(0f, 76f).dp)
-                        .clipToBounds(),
+                        .graphicsLayer {
+                            // The slot masks the sliding chip, but shouldn't crop its settled halo.
+                            clip = slotProgress.value < 0.99f || chipProgress.value < 0.99f
+                        },
                 ) {
                     Box(
                         Modifier.graphicsLayer {
@@ -207,7 +209,7 @@ fun OverlayTitleHeader(
                     // 批次 A 第 4 项：淡阴影同样在 graphicsLayer 之内
                     // （标题隐藏时阴影一起隐形，不留空影），clip 在其后。
                     .graphicsLayer { alpha = titleAlpha; translationY = titleOffsetY }
-                    .tokiFaintShadow(shadowAlpha, titleShape)
+                    .tokiFaintShadow(shadowAlpha, titleShape, detailChrome = true)
                     .clip(titleShape)
                     .let { if (titleSolidColor != null && chipContainerColor == null) it.background(titleSolidColor, titleShape) else it },
                 contentAlignment = Alignment.CenterStart,
@@ -289,7 +291,7 @@ fun TokiScrollBackChip(
         Box(
             Modifier
                 .size(56.dp)
-                .tokiFaintShadow(shadowAlpha, CircleShape)
+                .tokiFaintShadow(shadowAlpha, CircleShape, detailChrome = true)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = ripple()) { onClick() }
                 .pressScale(interaction),
@@ -335,7 +337,7 @@ fun TokiGlassIconButton(
         Box(
             Modifier
                 .size(56.dp)
-                .tokiFaintShadow(shadowAlpha, CircleShape)
+                .tokiFaintShadow(shadowAlpha, CircleShape, detailChrome = true)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = ripple()) { onClick() }
                 .pressScale(interaction),

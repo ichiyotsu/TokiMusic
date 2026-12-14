@@ -10,6 +10,8 @@
     <string name="home_mix_frequent">常聽 Mix</string>
     <string name="home_mix_recent">最近 Mix</string>
     <string name="home_mix_liked">喜歡 Mix</string>
+    <string name="home_mix_frequent_filter">常聽</string>
+    <string name="home_mix_liked_filter">喜歡</string>
     <string name="home_mix_preview">設計預覽</string>
     <string name="home_music_memory">音樂回憶</string>
     <string name="explore_no_recent">暫無最近添加的歌單</string>
@@ -281,6 +283,7 @@
     <string name="player_lyric_timing_hint">正值讓逐字高亮延後、負值提前；0 為跟隨原時間軸。</string>
     <string name="player_date_pattern">yyyy年M月d日</string>
     <string name="lyrics_share">分享</string>
+    <string name="lyrics_playback_progress">播放進度</string>
     <string name="lyrics_translated">已翻譯</string>
     <string name="lyrics_empty">暫無歌詞</string>
     <string name="lyrics_back_to_current">回到當前行</string>
@@ -547,4 +550,6 @@
     <string name="search_hint_artists">搜尋歌手</string>
     <string name="search_hint_lyrics">搜尋歌詞</string>
     <string name="search_hint_playlists">搜尋歌單</string>
+    <string name="home_music_memory_empty">還沒有播放記錄，開始聽歌後就會在這裡產生每月前 30 首。</string>
+    <string name="home_music_memory_no_details">本月有播放記錄，但歌曲詳細資料已無法取得。</string>
 </resources>

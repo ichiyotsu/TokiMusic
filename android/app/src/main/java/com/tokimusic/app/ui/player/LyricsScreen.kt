@@ -3,7 +3,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,7 +58,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tokimusic.app.data.lyric.LyricLine
@@ -133,37 +131,39 @@ import com.tokimusic.app.ui.components.TokiText
     bottomFadeColor: Color? = null,
     // 第五轮第 6 项：点歌词行跳到该行开头（行级跳转）。
     onSeek: (Long) -> Unit = {},
-    // 第五轮第 17 项：沉浸式——控制区已隐藏，歌词区撑满全屏；
-    // “回到当前行”按钮一并弹到最底（底部边距 4dp → 16dp，做动画）。
-    immersive: Boolean = false,
-    // 本轮（0132）第 5 条：按钮底边距覆盖（非空时替代沉浸/非沉浸的
-    // 4/16dp）。Pad 播放器传 24dp——按钮右距 = 歌词区横向边距 24dp
-    // + end 0dp，底距同为 24dp，两距相等（用户口径）。
-    focusButtonBottom: Dp? = null,
     // 0.1.13 第 3 项（发热）：暂停时逐字轮询降频用。
     isPlaying: Boolean = true,
     // 0.1.15 第 6 项：逐字时序偏移（毫秒）——逐字高亮与播放之间的时间
     // 偏移，正值延后、负值提前，0 = 跟随原时间轴。作用在行进度与当前
     // 行判定共用的位置上（activeLineIndex + lineProgress 同源）。
     timingOffsetMs: Int = 0,
-    // The main lyric sheet places the follow control in its footer; MiniPlayer Pro/immersive
-    // keep the standalone lower-right control.
+    // The main lyric sheet places follow in its footer; MiniPlayer Pro keeps its
+    // standalone lower-right control.
     footer: (@Composable (resumeFollow: (() -> Unit)?) -> Unit)? = null,
+    sideActions: (@Composable (resumeFollow: (() -> Unit)?) -> Unit)? = null,
 ) {
     // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相浅字），
     // 明度档按应用模式分系，不再按封面亮度二值黑/白。
     val lyricTheme = coverColors?.let { detailCoverThemeFor(it, lightMode = !LocalDarkTheme.current) }
     val textColor = textColorOverride ?: lyricTheme?.title ?: Color.White
     val dimColor = dimColorOverride ?: lyricTheme?.titleDim ?: Color.White.copy(alpha = 0.7f)
+    // Reserve a separate lane so neither long lyrics nor their tap targets overlap the
+    // landscape actions. MiniPlayer Pro and the phone keep their exact text width.
+    val lyricContentModifier = if (sideActions != null) Modifier.padding(end = 56.dp) else Modifier
     // 0.1.18 第 6 项：本页动画统一走 MD3E motionScheme（空间类 spatial、
     // 颜色/透明度类 effects）。
     if (lines.isEmpty()) {
         Box(modifier.fillMaxSize()) {
             TokiText(
-                stringResource(R.string.lyrics_empty), modifier = Modifier.align(Alignment.Center),
+                stringResource(R.string.lyrics_empty),
+                modifier = Modifier.align(Alignment.Center).then(lyricContentModifier),
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = dimColor,
             )
-            if (footer != null) Box(Modifier.align(Alignment.BottomCenter)) { footer(null) }
+            if (sideActions != null) {
+                Box(Modifier.align(Alignment.TopEnd)) { sideActions(null) }
+            } else if (footer != null) {
+                Box(Modifier.align(Alignment.BottomCenter)) { footer(null) }
+            }
         }
         return
     }
@@ -268,7 +268,7 @@ import com.tokimusic.app.ui.components.TokiText
         // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().fadingEdges(vertical = true, edge = fadeEdge).onSizeChanged { viewportH = it.height },
+            modifier = Modifier.fillMaxSize().then(lyricContentModifier).fadingEdges(vertical = true, edge = fadeEdge).onSizeChanged { viewportH = it.height },
             contentPadding = PaddingValues(
                 top = if (viewportH > 0) with(density) { anchorPx.toDp() } else 120.dp,
                 bottom = if (viewportH > 0) with(density) { (viewportH * 0.6f).toInt().toDp() } else 240.dp,
@@ -307,31 +307,15 @@ import com.tokimusic.app.ui.components.TokiText
         // 它们与 sheet 渐变底色对不上，形成顶部暗色矩形块。
         // 第五轮第 7 项：手动翻看后暂停跟随，右下角出“回到当前行”按钮；
         // 点它恢复跟随（userBrowsing=false 后上面的 LaunchedEffect 自会滚回去）。
-        // 第五轮第 17 项：沉浸式下按钮弹到最底（16dp，跟歌词区一起撑满全屏）。
-        // 第六轮第 17 项：文字 pill 改 48dp 圆形图标钮——当前行在可视区上方
-        // 用上箭头、下方用下箭头；长按提示“回到当前行”。
-        // 0.1.18 第 4 项：与更多按钮同一条竖线。根因：歌词区容器本身已有
-        // horizontal 24dp 边距（PlayerScreen.kt LyricsView 的 modifier），
-        // 按钮再 end 24dp，右边缘落在屏右 −48dp、中心在屏右 −72dp；而标题
-        // 行更多钮在控制区容器（horizontal 24dp）内，右边缘屏右 −24dp、
-        // 中心屏右 −48dp——两中心 x 差 24dp。修法：end 改 0dp，按钮右边缘
-        // 贴歌词区右边缘（屏右 −24dp），中心屏右 −48dp，与更多钮同竖线；
-        // 沉浸/非沉浸歌词区横向边距相同，x 对齐两者都成立（bottom 边距
-        // 仍按沉浸 16dp / 非沉浸 4dp 各自取）。
-        // 0.1.13 第 15 项：非沉浸底边距 80dp → 4dp——按钮 48dp 高 + 4dp
-        // 底边距 + 控制区 8dp 顶边距 = 到 More 按钮 12dp，与左侧收藏钮
-        // 到 More 的 12dp 间距对齐。
+        // MiniPlayer Pro keeps the follow button in the bottom-right corner.
         val resumeFollow: (() -> Unit)? = if (userBrowsing && active >= 0) {
             { userBrowsing = false }
         } else null
-        if (footer != null) {
+        if (sideActions != null) {
+            Box(Modifier.align(Alignment.TopEnd)) { sideActions(resumeFollow) }
+        } else if (footer != null) {
             Box(Modifier.align(Alignment.BottomCenter)) { footer(resumeFollow) }
         } else if (resumeFollow != null) {
-            val backToCurrentBottom by animateDpAsState(
-                targetValue = focusButtonBottom ?: if (immersive) 16.dp else 4.dp,
-                animationSpec = TokiMotion.standard(),
-                label = "backToCurrentBottom",
-            )
             val arrowUp by remember {
                 derivedStateOf {
                     val vh = viewportH
@@ -351,7 +335,7 @@ import com.tokimusic.app.ui.components.TokiText
             // 是 TopStart），按钮实际落在左上角；现在 align + padding
             // 放在作为歌词区直接子元素的普通 Box 上，TooltipBox 只包按钮本身。
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(end = 0.dp, bottom = backToCurrentBottom),
+                Modifier.align(Alignment.BottomEnd).padding(end = 0.dp, bottom = 4.dp),
             ) {
                 TokiLongPressLabel(stringResource(R.string.lyrics_back_to_current)) {
                     Box(

@@ -24,8 +24,8 @@ import coil.compose.AsyncImage
  * 本身，不再算任何滚动量。
  */
 
-/** 折叠封面占视口的比例（第五轮第 9 项：1/3，取代第三轮的 1/4）。 */
-const val COLLAPSING_COVER_FRACTION = 1f / 3f
+/** Detail cover extends to two-thirds of the measured page viewport. */
+const val COLLAPSING_COVER_FRACTION = 2f / 3f
 
 /** A full-width cover that scrolls with the list and blends into its flat theme color. */
 fun LazyListScope.collapsingCoverItem(coverUrl: String, name: String, height: Dp, fadeTo: Color) {

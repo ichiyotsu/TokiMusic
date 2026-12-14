@@ -63,6 +63,7 @@ data class HomeUiState(val loading: Boolean = true, val error: Boolean = false, 
     val searchLyricResults: List<Song> = emptyList(),
     /** 0.1.20 第 6 项：回顾歌单——(monthKey, 该月 top 歌已解析列表)，月份倒序。 */
     val retrospectives: List<Pair<Int, List<Song>>> = emptyList(),
+    val retrospectiveCounts: Map<Int, Map<Pair<MusicSource, Long>, Int>> = emptyMap(),
     /** 本轮（0134）第 5 条：网易云推荐全池（personalized 池按刷新计数整表旋转，不走 12 张窗口截断）——Pad 主页网格按宽度取数用；手机与详情主栏仍用 playlists 的 12 张窗口。 */
     val playlistsFull: List<Playlist> = emptyList(),
     /** 2026-12-11 大改版 Phase A：主页 Mix 推荐组合（本地生成，见 buildMixes）。 */
@@ -770,34 +771,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var retrospectiveJob: Job? = null
 
-    /**
-     * 第 6 项：回顾歌单刷新——PlayEventLog 按月聚合（过去月份、每月
-     * 不同歌曲 ≥10 才生成），歌曲对象经 SongCacheStore 解析，网易云
-     * 缓存缺失的批量走 songDetail 兜底；仍解析不到的跳过（覆盖限制
-     * 见 NOTES）。
-     *
-     * 生命周期（0127 第 18 条）：新播放事件落库即触发重算（init 里
-     * 的 changeCount 订阅）；过去月份按 monthKey 分桶派生，新事件
-     * 永远落不进已结束月份的桶，瘦身聚合又与原始事件无损等价，
-     * 所以已生成月份的回顾恒定 = 冻结。
-     *
-     * 本轮（0137）：恢复 0.1.28 口径——0134 误删的正是本功能（当时
-     * 把方向做反：删了回顾、留了音乐记忆）；本轮反向，删音乐记忆
-     * （当前月卡），回顾恢复，本函数不再计算当前月。
-     */
+    /** Rank actual local playback records, including this month and months
+     * with fewer than 30 songs. Never fill a month with recommendation data. */
     fun refreshRetrospectives() {
         retrospectiveJob?.cancel()
         retrospectiveJob = viewModelScope.launch {
-            val events = withContext(Dispatchers.IO) { player.playEventLog.recentEvents(20_000) }
-            // 0.1.21 瘦身后：原始事件 + 月度聚合合并出数（先聚合再剪，
-            // 回顾按月数据不丢）；口径见 Retrospective.monthlyTopMerged。
-            val aggregates = withContext(Dispatchers.IO) { player.playEventLog.monthlySongAggregates() }
-            val nowMs = System.currentTimeMillis()
+            val (events, aggregates) = withContext(Dispatchers.IO) {
+                player.playEventLog.monthlyMemorySnapshot()
+            }
             val monthly = com.tokimusic.app.player.Retrospective.monthlyTopMerged(
-                events, aggregates, nowMs,
+                events, aggregates, System.currentTimeMillis(),
+                limit = 30, includeCurrent = true, minimumDistinct = 1,
             )
             if (monthly.isEmpty()) {
-                _home.value = _home.value.copy(retrospectives = emptyList())
+                _home.update { it.copy(retrospectives = emptyList(), retrospectiveCounts = emptyMap()) }
                 return@launch
             }
             val cache = withContext(Dispatchers.IO) { songCache.all() }
@@ -810,7 +797,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // 本地模式零联网：缓存缺失的歌直接跳过，不走 songDetail 兜底。
             // 2026-12-11 第 5 项：兜底分批拉全（原 take(200) 在多月
             // 回顾时后面的月份整月解析不到、被 filter 掉整张卡）。
-            val fetched = if (missingNetease.isNotEmpty() && !isLocalModeNow()) {
+            val fetched = if (missingNetease.isNotEmpty() && _neteaseEnabled.value) {
                 missingNetease.chunked(200).flatMap { batch ->
                     runCatching { api.songDetail(batch) }.getOrDefault(emptyList())
                 }
@@ -829,17 +816,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val source = runCatching { MusicSource.valueOf(count.source) }.getOrNull()
                         ?: return@mapNotNull null
                     byKey[source to count.songId]
-                        ?: fetchedById[count.songId]
+                        ?: fetchedById[count.songId].takeIf { source == MusicSource.NETEASE }
                         ?: if (source == MusicSource.LOCAL) {
                             localById[count.songId]?.let { localLibraryStore.toSong(it) }
                         } else {
                             null
                         }
                 }
-            }.filter { it.second.isNotEmpty() }
-            _home.value = _home.value.copy(
-                retrospectives = resolved,
-            )
+            }
+            val playbackCounts = monthly.associate { (monthKey, counts) ->
+                monthKey to counts.mapNotNull { count ->
+                    val source = MusicSource.entries.firstOrNull { it.name == count.source }
+                        ?: return@mapNotNull null
+                    (source to count.songId) to count.plays
+                }.toMap()
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            _home.update { it.copy(retrospectives = resolved, retrospectiveCounts = playbackCounts) }
         }
     }
 

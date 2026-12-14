@@ -255,30 +255,26 @@ fun TokiScrollChipBackdrop(
     )
 }
 
-/**
- * 极淡阴影边缘（2026-12-13 批次 A 第 4 项，用户原话「一点点哦」）：
- * 详情页 MiniPlayer 与滚动后的顶栏悬浮件（返回/标题/收藏/关注）
- * 用——3dp elevation + 低 alpha spot/ambient 黑，只给玻璃件一圈
- * 可辨的边缘、不做投影感。[alpha] 0→1 平滑驱动（顶栏随离顶状态
- * 淡入、回顶淡出；MiniPlayer 在详情页恒 1）。alpha=0 时不挂
- * shadow 节点，静止在顶部与改前一字不变。须挂在 clip 之前
- * （shadow 按 [shape] 绘制、clip=false 不裁自身）。
- */
-fun Modifier.tokiFaintShadow(alpha: Float, shape: Shape): Modifier {
+internal const val DETAIL_CHROME_SHADOW_DP = 4f
+internal const val DETAIL_CHROME_SHADOW_AMBIENT = 0.14f
+internal const val DETAIL_CHROME_SHADOW_SPOT = 0.22f
+
+/** Apply before the clipping modifier so the soft edge can extend beyond the shape. */
+fun Modifier.tokiFaintShadow(alpha: Float, shape: Shape, detailChrome: Boolean = false): Modifier {
     val a = alpha.coerceIn(0f, 1f)
     if (a <= 0.001f) return this
     return shadow(
-        elevation = (3f * a).dp,
+        elevation = ((if (detailChrome) DETAIL_CHROME_SHADOW_DP else 3f) * a).dp,
         shape = shape,
         clip = false,
-        ambientColor = Color.Black.copy(alpha = 0.10f * a),
-        spotColor = Color.Black.copy(alpha = 0.16f * a),
+        ambientColor = Color.Black.copy(alpha = (if (detailChrome) DETAIL_CHROME_SHADOW_AMBIENT else 0.10f) * a),
+        spotColor = Color.Black.copy(alpha = (if (detailChrome) DETAIL_CHROME_SHADOW_SPOT else 0.16f) * a),
     )
 }
 
 /** [tokiFaintShadow] 的函数式入口（条件拼 modifier 时用）。 */
-fun tokiFaintShadowModifier(alpha: Float, shape: Shape): Modifier =
-    Modifier.tokiFaintShadow(alpha, shape)
+fun tokiFaintShadowModifier(alpha: Float, shape: Shape, detailChrome: Boolean = false): Modifier =
+    Modifier.tokiFaintShadow(alpha, shape, detailChrome)
 
 /**
  * 详情页模板的页内 HazeState（2026-12-11 第 11 项）：详情页渐变

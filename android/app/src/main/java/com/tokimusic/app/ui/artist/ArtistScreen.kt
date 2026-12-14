@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -53,8 +52,9 @@ import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.qqArtistId
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.DetailPlayControls
+import com.tokimusic.app.ui.components.DetailInfoHeader
+import com.tokimusic.app.ui.components.detailTrackItems
 import com.tokimusic.app.ui.components.DetailScaffold
-import com.tokimusic.app.ui.components.artistPillListTopPaddingDp
 import com.tokimusic.app.ui.components.DetailSongRow
 import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.DetailTitle
@@ -253,14 +253,8 @@ fun ArtistScreen(
         coverUrl = a?.picUrl ?: "",
         coverName = a?.name ?: "",
         palette = pagePalette,
-        pad = pad,
-        // 批次 D Pad 4：歌手页同统一 4:6 模板（旧 Pad 5:5 废除）；
-        // pill 行流内是列表首项（与标题顶对齐），滚过后作悬浮替身
-        // 停靠在列表板块顶内侧随板块穿越封面；手机停靠 top =
-        // 顶栏高。板块停靠顶 = 顶栏高（关注钮下方）。
         floatingHeader = artistPillRow,
         floatingHeaderTopPadding = topPadding,
-        padListTopPadding = topPadding,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
@@ -280,91 +274,92 @@ fun ArtistScreen(
             }
         },
         titleBlock = {
-            DetailTitle(a?.name ?: stringResource(R.string.common_loading), detailTheme.title)
-            val counts = a?.let {
-                listOf(
-                    if (it.musicSize > 0) stringResource(R.string.artist_song_count, it.musicSize) else "",
-                    if (it.albumSize > 0) stringResource(R.string.artist_album_count, it.albumSize) else "",
-                    // 0.1.18 第 21 项 a：已关注（仅网易云；QQ 无关注接口）
-                    // 时在统计行末尾加"已关注 X 天"——天数按本地记录的
-                    // 关注时间算（服务端 sublist 没有关注时间字段，见
-                    // SettingsStore.artistFollowTimeMs 的注释）。
-                    if (isFollowed && !isQq) {
-                        val followMs = vm.artistFollowTimeMs(it.id)
-                        // 本轮（0136）第 4 条：补记（seeded）的记录是首次
-                        // 同步时刻、不是真实关注时刻，算出的天数是错的
-                        // ——不显示（网易云无关注时间字段、真实时长无法
-                        // 同步，结论见 NOTES 第 4 条）。只有在 App 内点
-                        // 关注写下的真实记录才显示天数。
-                        if (followMs > 0L && !vm.artistFollowSeeded(it.id)) stringResource(R.string.artist_followed_days, followDays(followMs, System.currentTimeMillis())) else ""
-                    } else "",
-                ).filter { s -> s.isNotBlank() }.joinToString(" · ")
-            } ?: ""
-            if (counts.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = detailTheme.titleDim)
-            }
-            a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
-                Spacer(Modifier.height(8.dp))
-                var expanded by remember { mutableStateOf(false) }
-                var overflow by remember { mutableStateOf(false) }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .let { if (overflow) it.clickable { expanded = !expanded } else it },
-                ) {
-                    TokiText(
-                        desc,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = detailTheme.titleDim,
-                        maxLines = if (expanded) Int.MAX_VALUE else 3,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (it.hasVisualOverflow) overflow = true },
-                    )
-                    if (overflow) {
-                        Spacer(Modifier.height(4.dp))
-                        TokiText(
-                            if (expanded) stringResource(R.string.artist_collapse) else stringResource(R.string.artist_expand),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = detailTheme.titleDim,
+            DetailInfoHeader(
+                wide = pad,
+                phoneMetadataInline = true,
+                info = {
+                    DetailTitle(a?.name ?: stringResource(R.string.common_loading), detailTheme.title)
+                    val counts = a?.let {
+                        listOf(
+                            if (it.musicSize > 0) stringResource(R.string.artist_song_count, it.musicSize) else "",
+                            if (it.albumSize > 0) stringResource(R.string.artist_album_count, it.albumSize) else "",
+                            // 0.1.18 第 21 项 a：已关注（仅网易云；QQ 无关注接口）
+                            // 时在统计行末尾加"已关注 X 天"——天数按本地记录的
+                            // 关注时间算（服务端 sublist 没有关注时间字段，见
+                            // SettingsStore.artistFollowTimeMs 的注释）。
+                            if (isFollowed && !isQq) {
+                                val followMs = vm.artistFollowTimeMs(it.id)
+                                // 本轮（0136）第 4 条：补记（seeded）的记录是首次
+                                // 同步时刻、不是真实关注时刻，算出的天数是错的
+                                // ——不显示（网易云无关注时间字段、真实时长无法
+                                // 同步，结论见 NOTES 第 4 条）。只有在 App 内点
+                                // 关注写下的真实记录才显示天数。
+                                if (followMs > 0L && !vm.artistFollowSeeded(it.id)) stringResource(R.string.artist_followed_days, followDays(followMs, System.currentTimeMillis())) else ""
+                            } else "",
+                        ).filter { s -> s.isNotBlank() }.joinToString(" · ")
+                    } ?: ""
+                    if (counts.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = detailTheme.titleDim)
+                    }
+                    a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
+                        Spacer(Modifier.height(8.dp))
+                        var expanded by remember { mutableStateOf(false) }
+                        var overflow by remember { mutableStateOf(false) }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .let { if (overflow) it.clickable { expanded = !expanded } else it },
+                        ) {
+                            TokiText(
+                                desc,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = detailTheme.titleDim,
+                                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { if (it.hasVisualOverflow) overflow = true },
+                            )
+                            if (overflow) {
+                                Spacer(Modifier.height(4.dp))
+                                TokiText(
+                                    if (expanded) stringResource(R.string.artist_collapse) else stringResource(R.string.artist_expand),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = detailTheme.titleDim,
+                                )
+                            }
+                        }
+                    }
+                },
+                controls = if (allSongs.isNotEmpty()) {
+                    {
+                        DetailPlayControls(
+                            playMode = playMode,
+                            // 批次 A 第 2 项：顺序钮走主题强档（歌手页无下载钮）。
+                            modeButtonBg = detailTheme.containerStrong,
+                            modeIconTint = detailTheme.onContainer,
+                            playButtonBg = detailTheme.accent,
+                            playIconTint = detailTheme.accentOn,
+                            buttonState = detailButtonState,
+                            onPlayAll = {
+                                if (detailButtonState == DetailPlayButtonState.Play) {
+                                    vm.play(allSongs, if (playMode == PlayMode.Shuffle) shuffleStartIndex(allSongs.size) else 0, a?.name, sourceKey = artistPageKey)
+                                } else {
+                                    vm.player.toggle()
+                                }
+                            },
+                            onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
                         )
                     }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (allSongs.isNotEmpty()) {
-                    // 0.1.18 第 21 项 b：播放控制组与歌单页共用
-                    // DetailPlayControls（白色大 pill + 顺序/随机单按钮）；
-                    // 点 pill 按当前模式播全部歌曲（随机模式从随机下标
-                    // 起播，与 playPlaylist 的 shuffle 起播同规则），
-                    // 单按钮只切顺序/随机。之前是封面取色的单 pill。
-                    DetailPlayControls(
-                        playMode = playMode,
-                        // 批次 A 第 2 项：顺序钮走主题强档（歌手页无下载钮）。
-                        modeButtonBg = detailTheme.containerStrong,
-                        modeIconTint = detailTheme.onContainer,
-                        playButtonBg = detailTheme.accent,
-                        playIconTint = detailTheme.accentOn,
-                        buttonState = detailButtonState,
-                        onPlayAll = {
-                            if (detailButtonState == DetailPlayButtonState.Play) {
-                                vm.play(allSongs, if (playMode == PlayMode.Shuffle) shuffleStartIndex(allSongs.size) else 0, a?.name, sourceKey = artistPageKey)
-                            } else {
-                                vm.player.toggle()
-                            }
-                        },
-                        onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
+                } else null,
+                metadata = {
+                    TokiText(
+                        stringResource(R.string.playlist_count_duration, allSongs.size, formatTotalDurationMs(totalMs)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = detailTheme.titleDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(16.dp))
-                }
-                TokiText(
-                    stringResource(R.string.playlist_count_duration, allSongs.size, formatTotalDurationMs(totalMs)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = detailTheme.titleDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                },
+            )
         },
         listContent = {
             item {
@@ -376,9 +371,11 @@ fun ArtistScreen(
                 // QQ 模式：行内歌手名点按按 Long id 标注，查本页
                 // 歌曲的歌手 mid 后进 QQ 歌手页（0.1.15 第 2 项）。
                 val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(allSongs, id, onOpenArtist, onOpenQqArtist) }
-                itemsIndexed(allSongs) { i, song ->
+                detailTrackItems(allSongs, wide = pad) { song, i, segmentIndex, segmentSize ->
                     DetailSongRow(
                         song, i, allSongs.size,
+                        segmentIndex = segmentIndex,
+                        segmentSize = segmentSize,
                         rowBackground = coverColors.onCoverButtonBg(),
                         onOpenArtist = openArtistForRows,
                         // 2026-12-11 第 2 项：长按行内展开三按钮。

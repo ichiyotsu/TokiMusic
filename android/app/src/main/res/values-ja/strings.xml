@@ -10,6 +10,8 @@
     <string name="home_mix_frequent">よく聴く Mix</string>
     <string name="home_mix_recent">最近の Mix</string>
     <string name="home_mix_liked">お気に入り Mix</string>
+    <string name="home_mix_frequent_filter">よく聴く</string>
+    <string name="home_mix_liked_filter">お気に入り</string>
     <string name="home_mix_preview">デザインプレビュー</string>
     <string name="home_music_memory">音楽の思い出</string>
     <string name="explore_no_recent">最近追加したプレイリストはありません</string>
@@ -314,6 +316,7 @@
     <string name="player_lyric_timing_hint">正の値で文字ハイライトが遅れ、負の値で早まります。0で元のタイムラインに従います。</string>
     <string name="player_date_pattern">yyyy年M月d日</string>
     <string name="lyrics_share">共有</string>
+    <string name="lyrics_playback_progress">再生位置</string>
     <string name="lyrics_translated">翻訳済み</string>
     <string name="lyrics_empty">歌詞はありません</string>
     <string name="lyrics_back_to_current">現在の行へ戻る</string>
@@ -598,4 +601,6 @@
     <string name="search_hint_artists">アーティストを検索</string>
     <string name="search_hint_lyrics">歌詞を検索</string>
     <string name="search_hint_playlists">プレイリストを検索</string>
+    <string name="home_music_memory_empty">まだ再生履歴がありません。音楽を聴くと月ごとの上位30曲が表示されます。</string>
+    <string name="home_music_memory_no_details">この月の再生履歴はありますが、楽曲の詳細を表示できません。</string>
 </resources>
