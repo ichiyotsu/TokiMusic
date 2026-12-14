@@ -1145,21 +1145,6 @@ fun PlayerScreen(
                             panelText, panelTextDim, panelBg, footer, null,
                         )
                     }
-                    PlayerPlaybackProgress(
-                        song = song,
-                        durationMs = song.durationMs.takeIf { it > 0L } ?: state.durationMs,
-                        positionMs = pos,
-                        accent = playerTheme.accent,
-                        primaryText = panelText,
-                        secondaryText = panelTextDim,
-                        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp),
-                        accessibilityLabel = stringResource(R.string.lyrics_playback_progress),
-                        levelStyle = true,
-                        onSeek = { target ->
-                            pos = target
-                            vm.player.seekTo(target)
-                        },
-                    )
                 }
             }
         }

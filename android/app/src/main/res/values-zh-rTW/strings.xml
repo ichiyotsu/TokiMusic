@@ -82,6 +82,8 @@
     <string name="settings_check_update">檢查更新</string>
     <string name="settings_current_version">當前版本 %1$s</string>
     <string name="settings_about">關於 TokiMusic</string>
+    <string name="settings_playback_page">播放</string>
+    <string name="settings_about_page">關於</string>
     <string name="settings_about_version">版本 %1$s · TokiUI %2$s</string>
     <string name="settings_no_crash_log">暫無崩潰日誌</string>
     <string name="settings_export_crash_log">匯出崩潰日誌</string>
@@ -283,7 +285,6 @@
     <string name="player_lyric_timing_hint">正值讓逐字高亮延後、負值提前；0 為跟隨原時間軸。</string>
     <string name="player_date_pattern">yyyy年M月d日</string>
     <string name="lyrics_share">分享</string>
-    <string name="lyrics_playback_progress">播放進度</string>
     <string name="lyrics_translated">已翻譯</string>
     <string name="lyrics_empty">暫無歌詞</string>
     <string name="lyrics_back_to_current">回到當前行</string>

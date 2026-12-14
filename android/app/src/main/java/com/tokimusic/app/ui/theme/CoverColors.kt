@@ -207,6 +207,8 @@ fun settingsSheetGlassVeil(coverColors: CoverColors?, lightMode: Boolean): Color
 }
 
 val CoverColorsFallback: CoverColors = CoverColors(TokiWarmTop, TokiWarmBottom)
+private val darkMonochrome = CoverColors(Color(0xFF353535), Color(0xFF242424))
+private val lightMonochrome = CoverColors(Color(0xFFF0F0F0), Color(0xFFDDDDDD))
 
 /**
  * 详情页封面主题色板（2026-12-11 用户要求，纯函数，可单测）：歌单 /
@@ -316,7 +318,7 @@ internal fun lchToColor(tone: Float, chroma: Float, hueDeg: Float): Color {
 /**
  * 详情页主题色（纯函数，2026-12-13 批次 A 第 3 项）：恒有主题色，
  * 不再有「无主题色」页面。旧口径 detailCoverThemeOrNull 在无封面 /
- * 取色回退暖棕（灰白黑封面、取色未到或失败）时返回 null，整页
+ * 取色回退暖棕（无封面）时返回 null，整页
  * 按钮/行/顶栏/MiniPlayer 全部退回中性色——用户反馈「部分页面
  * 没有主题色」正是这一档。页面渐变背景在这些情况下本就是回退
  * 暖棕（或灰度种子），按同一份 coverColors 生成色板与背景同源：
@@ -324,8 +326,15 @@ internal fun lchToColor(tone: Float, chroma: Float, hueDeg: Float): Color {
  * 取色到达后渐变与色板同帧切换。明度档严格按模式（浅色淡系 /
  * 深色暗系，见 [detailCoverTheme]），不按封面亮度串档。
  */
-fun detailCoverThemeFor(coverColors: CoverColors, lightMode: Boolean): DetailCoverTheme =
-    detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
+fun detailCoverThemeFor(coverColors: CoverColors, lightMode: Boolean): DetailCoverTheme {
+    val theme = detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
+    // Chromatic artwork gradients stay dark even in light mode; only the
+    // light neutral gradient needs a different foreground on the player.
+    return if (coverColors == lightMonochrome) theme.copy(
+        title = theme.onContainer,
+        titleDim = theme.onContainer.copy(alpha = 0.78f),
+    ) else theme
+}
 
 /** Flat, cover-tinted detail canvas and the controls/foreground paired with it. */
 data class DetailPagePalette(val background: Color, val controls: DetailCoverTheme)
@@ -370,7 +379,7 @@ fun sheetButtonTheme(coverColors: CoverColors?): DetailCoverTheme =
 /**
  * 从封面像素算渐变（纯函数，可单测，不依赖 Android Bitmap）。
  *
- * 做法：取不透明像素的平均色；灰度/白/黑封面（饱和度过低或过暗）回退暖棕；
+ * 做法：取不透明像素的平均色；灰度/白/黑封面（饱和度过低或过暗）选用中性灰；
  * 其余先饱和外推 1.35 倍、最亮通道缩放到 0.58 左右（保证白字对比度），下端再压暗 48%（2026-12-12 第 7 项加强）。
  * 返回 packed ARGB（top, bottom）。
  */
@@ -386,8 +395,10 @@ fun coverGradientFromPixels(pixels: IntArray): Pair<Int, Int> {
     val g = gSum.toDouble() / n / 255.0
     val b = bSum.toDouble() / n / 255.0
     val max = maxOf(r, g, b); val min = minOf(r, g, b)
-    // Near-grey / near-white / near-black: no usable hue — warm fallback.
-    if (max - min < 0.05 || max < 0.03) return fallbackPair()
+    // Near-grey / near-white / near-black: use the neutral palette, not missing art.
+    if (max - min < 0.05 || max < 0.03) {
+        return darkMonochrome.top.toArgbInt() to darkMonochrome.bottom.toArgbInt()
+    }
     // 2026-12-12 第 7 项：播放器主题色加强——平均色先做饱和
     // 提升（各通道绕均值外推 1.35 倍，钳制 0..1），最亮通道
     // 目标从 0.45 提到 0.58，下端压暗系数 0.45→0.52：背景
@@ -426,34 +437,45 @@ fun coverColorsFromPixels(pixels: IntArray): CoverColors {
 
 /**
  * 取一张封面的渐变色：Coil 取 48px 小图 → 像素平均 → [coverColorsFromPixels]。
- * 任何失败（无图、无网、解码失败）都回退暖棕，不抛异常。
+ * 无封面时回退暖棕；有封面但暂不可读取时先用中性灰。
  */
 suspend fun extractCoverColors(picUrl: String, context: Context, imageLoader: ImageLoader): CoverColors =
     withContext(Dispatchers.IO) {
+        if (picUrl.isBlank()) return@withContext CoverColorsFallback
         runCatching {
             val request = ImageRequest.Builder(context).data(picUrl).size(48)
                 .allowHardware(false).build()
             val result = imageLoader.execute(request)
-            if (result !is SuccessResult) return@runCatching CoverColorsFallback
+            if (result !is SuccessResult) return@runCatching darkMonochrome
             val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap
                 ?: result.drawable.toBitmap()
             val w = bitmap.width; val h = bitmap.height
-            if (w <= 0 || h <= 0) return@runCatching CoverColorsFallback
+            if (w <= 0 || h <= 0) return@runCatching darkMonochrome
             val pixels = IntArray(w * h)
             bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            coverColorsFromPixels(pixels)
-        }.getOrDefault(CoverColorsFallback)
+            val colors = coverColorsFromPixels(pixels)
+            if (colors == CoverColorsFallback) darkMonochrome else colors
+        }.getOrElse { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            darkMonochrome
+        }
     }
 
-/** 记住当前歌曲的封面渐变：换歌时先回退暖棕，取色完成后再切过去。 */
+internal fun coverColorsForDisplay(colors: CoverColors, lightMode: Boolean): CoverColors =
+    if (lightMode && colors == darkMonochrome) lightMonochrome else colors
+
+/** Decode once per artwork; a mode switch only remaps neutral covers. */
 @Composable
 fun rememberCoverColors(songId: Long, picUrl: String): CoverColors {
-    var colors by remember(songId) { mutableStateOf(CoverColorsFallback) }
+    val lightMode = !LocalDarkTheme.current
+    var colors by remember(songId, picUrl) {
+        mutableStateOf(if (picUrl.isBlank()) CoverColorsFallback else darkMonochrome)
+    }
     val context = LocalContext.current
     val imageLoader = LocalImageLoader.current
     LaunchedEffect(songId, picUrl) {
         if (picUrl.isBlank()) { colors = CoverColorsFallback; return@LaunchedEffect }
         colors = extractCoverColors(picUrl, context, imageLoader)
     }
-    return colors
+    return coverColorsForDisplay(colors, lightMode)
 }

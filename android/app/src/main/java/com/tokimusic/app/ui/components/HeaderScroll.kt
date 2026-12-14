@@ -28,9 +28,12 @@ internal const val COLLAPSING_COVER_FRACTION = 1f / 2f
 internal const val DETAIL_CONTENT_START_FRACTION = 1f / 3f
 
 @Composable
-fun CollapsingCover(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
+fun CollapsingCover(coverUrl: String, name: String, height: Dp, fadeTo: Color,
+    artwork: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
+) {
     Box(Modifier.fillMaxWidth().height(height).clipToBounds().background(fadeTo)) {
-        AsyncImage(coverUrl, name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        if (artwork != null) artwork()
+        else AsyncImage(coverUrl, name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         // Sample a smoothstep-style transition only at the bottom of the artwork.
         // End before the layout edge so the last rows are exactly the same color
         // as the next list item, including while the artwork is scrolling.

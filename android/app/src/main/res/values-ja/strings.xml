@@ -90,6 +90,8 @@
     <string name="settings_check_update">アップデートを確認</string>
     <string name="settings_current_version">現在のバージョン %1$s</string>
     <string name="settings_about">TokiMusicについて</string>
+    <string name="settings_playback_page">再生</string>
+    <string name="settings_about_page">このアプリについて</string>
     <string name="settings_about_version">バージョン %1$s · TokiUI %2$s</string>
     <string name="settings_no_crash_log">クラッシュログはありません</string>
     <string name="settings_export_crash_log">クラッシュログをエクスポート</string>
@@ -316,7 +318,6 @@
     <string name="player_lyric_timing_hint">正の値で文字ハイライトが遅れ、負の値で早まります。0で元のタイムラインに従います。</string>
     <string name="player_date_pattern">yyyy年M月d日</string>
     <string name="lyrics_share">共有</string>
-    <string name="lyrics_playback_progress">再生位置</string>
     <string name="lyrics_translated">翻訳済み</string>
     <string name="lyrics_empty">歌詞はありません</string>
     <string name="lyrics_back_to_current">現在の行へ戻る</string>

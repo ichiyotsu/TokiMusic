@@ -27,19 +27,33 @@ class CoverColorsTest {
     }
 
     @Test
-    fun whiteCoverFallsBackToWarmBrown() {
-        val pixels = IntArray(64) { argb(0xFF, 0xFF, 0xFF, 0xFF) }
-        val (top, bottom) = coverGradientFromPixels(pixels)
-        assertEquals(argb(0xFF, 0x5A, 0x2A, 0x12), top)
-        assertEquals(argb(0xFF, 0x2E, 0x1A, 0x0C), bottom)
+    fun blackWhiteGreyAndGrayscaleArtworkFollowDisplayMode() {
+        val samples = listOf(
+            intArrayOf(0xFF000000.toInt()),
+            intArrayOf(0xFFFFFFFF.toInt()),
+            intArrayOf(0xFF808080.toInt()),
+            intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt()),
+        )
+        for (pixels in samples) {
+            val artwork = coverColorsFromPixels(pixels)
+            val dark = coverColorsForDisplay(artwork, lightMode = false)
+            val light = coverColorsForDisplay(artwork, lightMode = true)
+            assertEquals(Color(0xFF353535), dark.top)
+            assertEquals(Color(0xFF242424), dark.bottom)
+            assertEquals(Color(0xFFF0F0F0), light.top)
+            assertEquals(Color(0xFFDDDDDD), light.bottom)
+            assertTrue(detailCoverThemeFor(light, lightMode = true).title.relativeLuminance() < 0.05)
+            assertTrue(detailCoverThemeFor(dark, lightMode = false).title.relativeLuminance() > 0.3)
+        }
     }
 
     @Test
-    fun blackAndGreyCoversFallBack() {
-        val black = IntArray(64) { argb(0xFF, 0x05, 0x05, 0x05) }
-        assertEquals(argb(0xFF, 0x5A, 0x2A, 0x12), coverGradientFromPixels(black).first)
-        val grey = IntArray(64) { argb(0xFF, 0x80, 0x80, 0x80) }
-        assertEquals(argb(0xFF, 0x5A, 0x2A, 0x12), coverGradientFromPixels(grey).first)
+    fun modeMappingDoesNotChangeChromaticOrMissingArtwork() {
+        val vivid = coverColorsFromPixels(intArrayOf(0xFFFF0000.toInt()))
+        val missing = coverColorsFromPixels(IntArray(0))
+        assertEquals(vivid, coverColorsForDisplay(vivid, lightMode = true))
+        assertEquals(CoverColorsFallback, missing)
+        assertEquals(missing, coverColorsForDisplay(missing, lightMode = true))
     }
 
     @Test

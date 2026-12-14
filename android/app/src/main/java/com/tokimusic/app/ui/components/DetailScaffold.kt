@@ -125,6 +125,7 @@ fun DetailScaffold(
     onScrolledChange: (Boolean) -> Unit = {},
     // Mix exchanges its top selector for the floating title on both form factors.
     showFloatingTitleOnPad: Boolean = false,
+    coverArtwork: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val titleScrollThresholdPx = with(LocalDensity.current) { 24.dp.roundToPx() }
@@ -230,7 +231,7 @@ fun DetailScaffold(
                     Modifier.fillMaxWidth().height(coverHeight)
                         .hazeSource(detailHaze),
                 ) {
-                    CollapsingCover(coverUrl, coverName, coverHeight, pageBackground)
+                    CollapsingCover(coverUrl, coverName, coverHeight, pageBackground, coverArtwork)
                 }
                 // 封面下 4:6：左标题按钮区固定，右 6 仅占位
                 // （列表浮层在上方同宽对齐）。
@@ -356,7 +357,7 @@ fun DetailScaffold(
                         // Layer cover and title in the same scrolling item so the artwork
                         // can extend past the title’s start without a separate scroll offset.
                         Box(Modifier.fillMaxWidth()) {
-                            CollapsingCover(coverUrl, coverName, coverHeight, pageBackground)
+                            CollapsingCover(coverUrl, coverName, coverHeight, pageBackground, coverArtwork)
                             Column(
                                 Modifier.fillMaxWidth()
                                     .padding(start = 24.dp, end = 24.dp, top = contentStart, bottom = 16.dp),

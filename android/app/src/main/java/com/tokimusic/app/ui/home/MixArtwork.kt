@@ -8,12 +8,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Card
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.tokimusic.app.player.Retrospective
+import com.tokimusic.app.ui.theme.InterFamily
+import com.tokimusic.app.ui.components.DetailInfoHeader
+import com.tokimusic.app.ui.components.detailTrackItems
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,20 +72,68 @@ internal fun MemoryCoverCount(count: Int, modifier: Modifier = Modifier) {
     )
 }
 
+internal fun monthCoverTitle(monthKey: Int): AnnotatedString = buildAnnotatedString {
+    val title = Retrospective.coverTitle(monthKey)
+    val split = title.indexOf('\'')
+    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+        append(if (split > 0) title.substring(0, split) else title)
+    }
+    if (split > 0) withStyle(SpanStyle(fontWeight = FontWeight.Normal)) { append(title.substring(split)) }
+}
+
+private val mixCoverTitle = buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("MIX") } }
+
 @Composable
-internal fun MixPlaylistCard(count: Int, onOpen: () -> Unit) {
-    val title = stringResource(R.string.home_mix_title)
-    val palette = rememberMixCoverColors()
+internal fun MemoryFeatureArtwork(
+    title: AnnotatedString,
+    colors: List<Color>,
+    modifier: Modifier = Modifier,
+    songCount: Int? = null,
+    detail: Boolean = false,
+) {
+    Box(modifier.background(Brush.linearGradient(
+        colors, start = Offset.Zero, end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+    ))) {
+        TokiText(
+            title,
+            Modifier.align(Alignment.TopStart).then(
+                if (detail) Modifier.statusBarsPadding().padding(start = 72.dp, top = 16.dp, end = 16.dp)
+                else Modifier.padding(16.dp),
+            ),
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontFamily = InterFamily,
+                shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 2f), 8f),
+            ),
+            color = Color.White.copy(alpha = 0.75f), maxLines = 1,
+        )
+        if (songCount != null) MemoryCoverCount(songCount, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+    }
+}
+
+@Composable
+internal fun MemoryFeatureCard(
+    title: AnnotatedString, colors: List<Color>, count: Int, onOpen: () -> Unit,
+    description: String? = null,
+) {
     Card(
         onClick = onOpen,
-        modifier = Modifier.size(140.dp).semantics { contentDescription = title },
+        modifier = Modifier.size(140.dp).then(
+            if (description != null) Modifier.semantics { contentDescription = description } else Modifier,
+        ),
         shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Box(Modifier.fillMaxSize().background(palette.toBrush())) {
-            TokiText("MIX", Modifier.align(Alignment.Center), style = MaterialTheme.typography.displaySmall, color = Color.White)
-            MemoryCoverCount(count, Modifier.align(Alignment.BottomEnd).padding(12.dp))
-        }
+        MemoryFeatureArtwork(title, colors, Modifier.fillMaxSize(), songCount = count)
     }
+}
+
+@Composable
+internal fun MixPlaylistCard(count: Int, onOpen: () -> Unit) {
+    val palette = rememberMixCoverColors()
+    MemoryFeatureCard(
+        mixCoverTitle, listOf(palette.top, palette.bottom), count, onOpen,
+        description = stringResource(R.string.home_mix_title),
+    )
 }
 
 @Composable
@@ -98,7 +159,6 @@ internal fun MixPlaylistScreen(
     val songs = mix.songs
     val title = stringResource(R.string.home_mix_title)
     val coverColors = rememberMixCoverColors()
-    val coverUrl = "android.resource://${LocalContext.current.packageName}/${R.drawable.toki_mix_cover}"
     val palette = detailPagePalette(coverColors, lightMode = !LocalDarkTheme.current)
     val controls = palette.controls
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
@@ -114,7 +174,13 @@ internal fun MixPlaylistScreen(
     var expandedIndex by remember(songs) { mutableStateOf<Int?>(null) }
 
         DetailScaffold(
-            coverUrl = coverUrl,
+            coverUrl = "",
+            coverArtwork = {
+                MemoryFeatureArtwork(
+                    mixCoverTitle, listOf(coverColors.top, coverColors.bottom),
+                    Modifier.matchParentSize(), detail = true,
+                )
+            },
             coverName = title,
             palette = palette,
             pad = pad,
@@ -128,41 +194,46 @@ internal fun MixPlaylistScreen(
             loadError = false,
             errorContent = {},
             titleBlock = {
-                DetailTitle(title, controls.title)
-                if (songs.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    val basis = when (mix.basis) {
-                        FavoriteMixBasis.Genre -> stringResource(R.string.home_mix_genre_basis, mix.genre.orEmpty())
-                        FavoriteMixBasis.Artist -> stringResource(R.string.home_mix_artist_basis)
-                        FavoriteMixBasis.Track -> stringResource(R.string.home_mix_track_basis)
-                    }
-                    TokiText(basis, style = MaterialTheme.typography.bodyMedium, color = controls.titleDim)
-                }
-                if (playable.isNotEmpty()) {
-                    Spacer(Modifier.height(16.dp))
-                    DetailPlayControls(
-                        playMode = playMode,
-                        modeButtonBg = controls.containerStrong,
-                        modeIconTint = controls.onContainer,
-                        playButtonBg = controls.accent,
-                        playIconTint = controls.accentOn,
-                        buttonState = buttonState,
-                        onPlayAll = {
-                            if (buttonState == DetailPlayButtonState.Play) {
-                                vm.player.setPlayMode(PlayMode.Sequential)
-                                vm.play(playable, 0, title, sourceKey)
-                            } else {
-                                vm.player.toggle()
+                DetailInfoHeader(
+                    wide = pad,
+                    info = { DetailTitle(title, controls.title) },
+                    controls = if (playable.isNotEmpty()) {
+                        {
+                            DetailPlayControls(
+                                playMode = playMode,
+                                modeButtonBg = controls.containerStrong,
+                                modeIconTint = controls.onContainer,
+                                playButtonBg = controls.accent,
+                                playIconTint = controls.accentOn,
+                                buttonState = buttonState,
+                                onPlayAll = {
+                                    if (buttonState == DetailPlayButtonState.Play) {
+                                        vm.player.setPlayMode(PlayMode.Sequential)
+                                        vm.play(playable, 0, title, sourceKey)
+                                    } else {
+                                        vm.player.toggle()
+                                    }
+                                },
+                                onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
+                            )
+                        }
+                    } else null,
+                    metadata = {
+                        TokiText(
+                            stringResource(R.string.playlist_count_duration, songs.size, formatTotalDurationMs(songs.sumOf { it.durationMs })),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = controls.titleDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (songs.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            val basis = when (mix.basis) {
+                                FavoriteMixBasis.Genre -> stringResource(R.string.home_mix_genre_basis, mix.genre.orEmpty())
+                                FavoriteMixBasis.Artist -> stringResource(R.string.home_mix_artist_basis)
+                                FavoriteMixBasis.Track -> stringResource(R.string.home_mix_track_basis)
                             }
-                        },
-                        onToggleMode = { vm.player.setPlayMode(nextModeAfterSingleButtonTap(playMode)) },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                }
-                TokiText(
-                    stringResource(R.string.playlist_count_duration, songs.size, formatTotalDurationMs(songs.sumOf { it.durationMs })),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = controls.titleDim,
+                            TokiText(basis, style = MaterialTheme.typography.bodyMedium, color = controls.titleDim)
+                        }
+                    },
                 )
             },
             listContent = {
@@ -176,9 +247,11 @@ internal fun MixPlaylistScreen(
                         )
                     }
                 }
-                itemsIndexed(songs, key = { _, song -> "${song.source}:${song.id}" }) { i, song ->
+                detailTrackItems(songs, wide = pad) { song, i, segmentIndex, segmentSize ->
                     DetailSongRow(
                         song, i, songs.size,
+                        segmentIndex = segmentIndex,
+                        segmentSize = segmentSize,
                         rowBackground = coverColors.onCoverButtonBg(),
                         onOpenArtist = { resolveArtistTap(listOf(song), it, onOpenArtist, onOpenQqArtist) },
                         onLongPress = { expandedIndex = if (expandedIndex == i) null else i },

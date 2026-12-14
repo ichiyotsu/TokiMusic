@@ -24,13 +24,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,10 +62,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.components.TokiGlassDropdown
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -112,6 +112,7 @@ internal fun SearchOverlay(
             mutableStateOf(initialSearch?.filter ?: history.firstOrNull()?.filter ?: SearchFilter.Songs)
         }
         var optionsOpen by remember { mutableStateOf(false) }
+        val menuHaze = rememberHazeState()
         var shown by remember { mutableStateOf(reduceMotion) }
         val entrance by animateFloatAsState(
             if (shown) 1f else 0f,
@@ -154,6 +155,7 @@ internal fun SearchOverlay(
                             translationY = (1f - entrance) * 12.dp.toPx()
                         }
                         .clip(shape)
+                        .hazeSource(menuHaze)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                         .pointerInput(Unit) { detectTapGestures(onTap = {}) }
@@ -182,23 +184,15 @@ internal fun SearchOverlay(
                                     modifier = Modifier.graphicsLayer { rotationZ = filterRotation },
                                 )
                             }
-                            DropdownMenu(
+                            TokiGlassDropdown(
                                 expanded = optionsOpen,
-                                onDismissRequest = { optionsOpen = false },
-                                shape = RoundedCornerShape(24.dp),
-                            ) {
-                                listOf(SearchFilter.Artists, SearchFilter.Songs, SearchFilter.Lyrics, SearchFilter.Playlists)
-                                    .forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { TokiText(stringResource(option.labelRes)) },
-                                            onClick = { filter = option; optionsOpen = false },
-                                            leadingIcon = { Icon(option.icon(), contentDescription = null) },
-                                            trailingIcon = if (option == filter) {
-                                                { Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.search_option_selected)) }
-                                            } else null,
-                                        )
-                                    }
-                            }
+                                onDismiss = { optionsOpen = false },
+                                options = listOf(SearchFilter.Artists, SearchFilter.Songs, SearchFilter.Lyrics, SearchFilter.Playlists),
+                                selected = filter,
+                                optionLabel = { stringResource(it.labelRes) },
+                                onSelect = { filter = it },
+                                hazeState = menuHaze,
+                            )
                         }
                     }
                     OutlinedTextField(

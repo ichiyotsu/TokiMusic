@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,7 +62,9 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sms
@@ -71,8 +72,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -176,12 +175,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.tokimusic.app.ui.components.TokiGlassDropdown
 import com.tokimusic.app.ui.components.TokiText
 
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
 // 见一级页入口行与二级页标题行的 BetaBadge）。
-private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Audio(R.string.settings_audio), Lyrics(R.string.settings_lyrics), Achievements(R.string.settings_achievements), Account(R.string.settings_account) }
+private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), Achievements(R.string.settings_achievements), Account(R.string.settings_account), About(R.string.settings_about_page) }
 
 
 /**
@@ -274,11 +274,7 @@ fun SettingsOverlay(
     bottomPadding: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
-    // 本轮（0136）第 11 条：成就页的来源详情状态（手机 = 二级页开
-    // 关、Pad = 右区分栏的选中项），按来源 label 记；离开成就页
-    // 时清掉。声明在 BackHandler 之前（它要引用）。
-    var achievementSource by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(sub) { if (sub != SettingsSub.Achievements) achievementSource = null }
+    var achievementDetailEntry by remember { mutableStateOf<JoinedDayEntry?>(null) }
     // 0.1.16 第 2 条：一级页各板块首次淡入上浮只播一次——播过的组
     // 记在这里（sheet 作用域）；二级页切换会重建 LazyColumn，回来
     // 时已播过的组直接显示（切换本身已有 AnimatedContent 过渡）。
@@ -290,7 +286,7 @@ fun SettingsOverlay(
     // 不受影响（新旧内容各拿各的状态）。
     val listStates = remember { mutableMapOf<SettingsSub?, LazyListState>() }
     val backToParent = {
-        if (sub == SettingsSub.Achievements && achievementSource != null) achievementSource = null
+        if (sub == SettingsSub.Achievements && achievementDetailEntry != null) achievementDetailEntry = null
         else sub = null
     }
     val profile by vm.profile.collectAsState()
@@ -307,6 +303,14 @@ fun SettingsOverlay(
     val customUserId by vm.customUserId.collectAsState()
     var showLogin by remember { mutableStateOf(false) }
     var showQqLogin by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<LatestRelease?>(null) }
+    var checkingForUpdate by remember { mutableStateOf(false) }
+    LaunchedEffect(sub) {
+        if (sub != SettingsSub.Achievements) achievementDetailEntry = null
+        if (sub != SettingsSub.About) availableUpdate = null
+    }
+    val updateScope = rememberCoroutineScope()
+    val updateContext = LocalContext.current
     // 大排查 S3：音质偏好是 SharedPreferences 直值（不是 Compose
     // 状态），音频页用这份本地 state 驱动单选——直接读偏好点选后不
     // 触发重组，圆点看起来没动。放这里（SettingsOverlay 的组合作用域），
@@ -420,9 +424,36 @@ fun SettingsOverlay(
                         SettingsSub.General -> generalSection(vm)
                         SettingsSub.Storage -> storageSection(vm)
                         SettingsSub.Personalize -> personalizeSection(vm, theme, onTheme)
-                        SettingsSub.Audio -> audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
-                        SettingsSub.Lyrics -> lyricsSection(vm)
-                        SettingsSub.Achievements -> achievementsSection(vm, profile, detailLabel = achievementSource) { achievementSource = it }
+                        SettingsSub.Playback -> {
+                            audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
+                            item {
+                                TokiText(
+                                    stringResource(R.string.settings_lyrics),
+                                    Modifier.padding(horizontal = 4.dp),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                            }
+                            lyricsSection(vm)
+                        }
+                        SettingsSub.About -> aboutSection(vm) {
+                            if (!checkingForUpdate) {
+                                checkingForUpdate = true
+                                updateScope.launch {
+                                    try {
+                                        when (val result = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)) {
+                                            is UpdateCheckResult.UpdateAvailable -> if (sub == SettingsSub.About) {
+                                                availableUpdate = result.release
+                                            }
+                                            UpdateCheckResult.UpToDate -> Toast.makeText(updateContext, updateContext.getString(R.string.settings_update_latest), Toast.LENGTH_SHORT).show()
+                                            UpdateCheckResult.Failed -> Toast.makeText(updateContext, updateContext.getString(R.string.settings_update_check_failed), Toast.LENGTH_SHORT).show()
+                                        }
+                                    } finally {
+                                        checkingForUpdate = false
+                                    }
+                                }
+                            }
+                        }
+                        SettingsSub.Achievements -> achievementsSection(vm) { achievementDetailEntry = it }
                         SettingsSub.Account -> accountSection(vm)
                     }
                 }
@@ -462,6 +493,14 @@ fun SettingsOverlay(
                 // 0.1.16 第 2 条：登录弹窗移出 LazyColumn——之前是零高度的
                 // list item，spacedBy(12.dp) 下会在列表底多出空隙；
                 // AlertDialog 是独立窗口，放哪里渲染都一样。
+                if (sub == SettingsSub.Achievements) {
+                    achievementDetailEntry?.let { entry ->
+                        AchievementDetailDialog(entry) { achievementDetailEntry = null }
+                    }
+                }
+                if (sub == SettingsSub.About) {
+                    availableUpdate?.let { UpdatePrompt(it, currentVersion = vm.versionName) { availableUpdate = null } }
+                }
                 if (showLogin) LoginDialog(vm) { showLogin = false }
                 if (showQqLogin) QqSmsLoginDialog(vm, onDismiss = { showQqLogin = false })
                 // 第六轮第 19 项：开关 / 退出登录的二次确认弹窗（AlertDialog，
@@ -745,7 +784,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
     // 第六轮第 19 项：网易云 / QQ 各一 logo 行——左侧源专属图标
     // （0.1.13 第 1 / 2 项的 mingcute 矢量，品牌色 tint），中间源名 +
     // 账号（未登录显示“未登录”），右侧开关 + 退出按钮；开关与退出都
-    // 要二次确认（弹窗）；未登录时开关置灰不可点，只显示登录按钮。
+    // 要二次确认（弹窗）；未登录时仅显示登录图标。
     // 0.1.13 第 18 项：显示名改名（网易云音乐 → NeteaseMusic、
     // QQ音乐 → QQMusic）。0.1.15 第 18 项：NeteaseMusic 行下方只显示 UID，
     // 不再显示昵称（ID 只在头像卡的 UID 下方单独一行是旧说法，现以此处为准）。
@@ -764,12 +803,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 // 仍 15% 淡色、图标用新色全色，设计语言不变，只换色相）。
                 iconTint = NeteaseBadgeBackground,
                 accountText = profile?.let { "UID ${it.uid}" },
-                loggedIn = profile != null,
+                // Offline startup deliberately skips account lookups. A saved QR
+                // credential still lets the user re-enable the source without logging in twice.
+                loggedIn = profile != null || (!neteaseEnabled && !qqEnabled && vm.store.cookie.isNotBlank()),
                 enabled = neteaseEnabled,
                 onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.NETEASE, it)) },
                 onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.NETEASE)) },
-                // 网易云页内登录入口已去掉，只保留头像登录。
-                onLogin = null,
+                onLogin = { onShowLogin(true) },
                 // 0.1.15 第 21 项：两源行同组（首项）。
                 position = SegmentPosition.First,
             )
@@ -855,15 +895,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
             // 0.1.21 追加：存储入口（通用下方）——占用总览/缓存清理/三桶占用。
             SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Storage)
             SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Personalize)
-            SubRow(stringResource(R.string.settings_audio), onClick = { onOpenSub(SettingsSub.Audio) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Audio)
-            SubRow(stringResource(R.string.settings_lyrics), onClick = { onOpenSub(SettingsSub.Lyrics) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Lyrics)
+            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Playback)
             // 0.1.13 第 12 项：成就页入口（加入天数搬进成就页）。
             SubRow(stringResource(R.string.settings_achievements), onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Achievements)
             // 本轮（0124）第 18 项：「Toki 账号」二级页（Google 绑定 +
             // Drive 同步）——替换 0.1.21 的「管理你的 Toki 账号」占位
             // 入口（原为只弹提示的假入口）。
             // 本轮（0127）第 6 条：改名「账号」，行内标题后带 beta 徽章。
-            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Last, badge = "beta", selected = selectedSub == SettingsSub.Account)
+            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta", selected = selectedSub == SettingsSub.Account)
+            SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last, selected = selectedSub == SettingsSub.About)
         }
     }
 }
@@ -1038,75 +1078,12 @@ fun achievementDetail(entry: JoinedDayEntry, labels: AchievementLabels = Achieve
     )
 }
 
-/**
- * 成就页（本轮 0136 第 11 条整体改造，替代 0.1.13 第 12 项的两列
- * 勋章卡 + 0124 第 7 项的详情弹窗）：结构 = 来源列表 + 来源详情，
- * Pad 与手机同构、只是呈现方式不同——
- * - Pad：本 section 在「我的」主从布局的右区（6）内再分 4:6：
- *   左（4）来源文本列表（TokiMusic / NeteaseMusic 两行，源名 +
- *   加入日期数字），右（6）选中来源的详情区（AchievementDetail
- *   Pane，底色区延展到区底）。选中缺省 = 第一项（主从惯例恒有
- *   选中），点列表行切换。
- * - 手机：一级 = 来源文本列表（整页），点一行进二级详情页
- *   （AchievementDetailPane 同款整页呈现），返回回列表（返回
- *   优先关详情，见 SettingsOverlay 的 BackHandler 与标题栏钮）。
- * 成就数据与口径不变（joinedDaysEntries / achievementDetail）；
- * 旧详情弹窗的内容（标题/说明/状态）搬进详情区，进度即左下大
- * 数字本身、不再单列一行。未登录任何源时列表侧显示空态。
- * QQMusic 不显示（见 joinedDaysEntries）。
- */
+/** Achievement sources stay in the list; details open in their own modal window. */
 private fun androidx.compose.foundation.lazy.LazyListScope.achievementsSection(
     vm: AppViewModel,
-    profile: com.tokimusic.app.data.model.UserProfile?,
-    // 本轮（0136）第 11 条：Pad 分栏与详情导航（状态在
-    // SettingsOverlay 作用域，见 achievementSource）。
-    pad: Boolean = false,
-    detailLabel: String? = null,
-    onOpenDetail: (String) -> Unit = {},
+    onOpenDetail: (JoinedDayEntry) -> Unit,
 ) {
-    val entries = joinedDaysEntries(
-        vm.store.firstLoginMs,
-        System.currentTimeMillis(),
-    )
-    if (pad) {
-        item {
-            if (entries.isEmpty()) {
-                TokiText(
-                    stringResource(R.string.settings_join_days_login_hint),
-                    Modifier.padding(horizontal = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            } else {
-                val selected = entries.firstOrNull { it.label == detailLabel } ?: entries.first()
-                Row(Modifier.fillMaxWidth().fillParentMaxHeight()) {
-                    Column(Modifier.weight(4f).fillMaxHeight().padding(end = 16.dp)) {
-                        TokiText(stringResource(R.string.settings_join_days), Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(12.dp))
-                        for (entry in entries) {
-                            AchievementSourceRow(entry, selected = entry.label == selected.label) { onOpenDetail(entry.label) }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        TokiText(
-                            stringResource(R.string.settings_more_achievements),
-                            Modifier.padding(horizontal = 4.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    AchievementDetailPane(selected, Modifier.weight(6f).fillMaxHeight())
-                }
-            }
-        }
-        return
-    }
-    val detail = entries.firstOrNull { it.label == detailLabel }
-    if (detail != null) {
-        item {
-            AchievementDetailPane(detail, Modifier.fillMaxWidth().fillParentMaxHeight())
-        }
-        return
-    }
+    val entries = joinedDaysEntries(vm.store.firstLoginMs, System.currentTimeMillis())
     item {
         // 0.1.16 第 2 条：标题不再自带上下边距——组间 12dp 由 spacedBy 给。
         TokiText(stringResource(R.string.settings_join_days), Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium)
@@ -1122,7 +1099,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.achievementsSection(
         }
     } else {
         items(entries) { entry ->
-            AchievementSourceRow(entry, selected = false) { onOpenDetail(entry.label) }
+            AchievementSourceRow(entry, selected = false) { onOpenDetail(entry) }
         }
     }
     item {
@@ -1162,17 +1139,8 @@ private fun AchievementSourceRow(entry: JoinedDayEntry, selected: Boolean, onCli
     }
 }
 
-/**
- * 成就来源详情区（本轮 0136 第 11 条，Pad「6」区与手机二级页
- * 共用）：surfaceContainerHigh 底色区，上两角 28dp 圆角、下边
- * 不封口（区高由调用方给满，底色直延到区域底边）；内容全局居
- * 左——左上是来源 logo（72dp），其下是成就内容（标题/说明/状
- * 态，文案与旧详情弹窗同源 achievementDetail），左下是「源名 /
- * 已加入天数 / 超大天数数字 + 天」块（weight 弹簧把该块压到
- * 底部）。天数未知时数字位显示「—」。
- */
 @Composable
-private fun AchievementDetailPane(entry: JoinedDayEntry, modifier: Modifier = Modifier) {
+private fun AchievementDetailDialog(entry: JoinedDayEntry, onDismiss: () -> Unit) {
     val detail = achievementDetail(
         entry,
         AchievementLabels(
@@ -1184,43 +1152,23 @@ private fun AchievementDetailPane(entry: JoinedDayEntry, modifier: Modifier = Mo
             achievedDaysUnknown = stringResource(R.string.settings_achieved_days_unknown),
         ),
     )
-    Box(
-        modifier
-            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    TokiDialog(
+        icon = Icons.Rounded.EmojiEvents,
+        title = detail.title,
+        subtitle = detail.description.takeIf { it.isNotBlank() },
+        onDismiss = onDismiss,
+        dismissText = null,
+        confirmText = stringResource(android.R.string.ok),
+        onConfirm = onDismiss,
     ) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        ) {
-            Icon(
-                painterResource(entry.iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(72.dp),
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TokiText(stringResource(R.string.settings_achievement_status, detail.statusText))
+            TokiText(entry.label, style = MaterialTheme.typography.titleMedium)
+            TokiText(
+                entry.days?.let { stringResource(R.string.settings_joined_days, it) }
+                    ?: stringResource(R.string.settings_joined_days_unknown),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(20.dp))
-            TokiText(detail.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (detail.description.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                TokiText(detail.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(12.dp))
-            TokiText(stringResource(R.string.settings_achievement_status, detail.statusText), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(24.dp))
-            TokiText(entry.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TokiText(stringResource(R.string.achievement_joined_label), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.Bottom) {
-                TokiText(
-                    entry.days?.toString() ?: "—",
-                    style = androidx.compose.ui.text.TextStyle(fontSize = 80.sp, fontWeight = FontWeight.Bold),
-                )
-                Spacer(Modifier.width(8.dp))
-                TokiText(
-                    stringResource(R.string.achievement_day_unit),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(bottom = 14.dp),
-                )
-            }
         }
     }
 }
@@ -1316,9 +1264,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
     }
     // 本轮（0127）第 8 条：原健康状态行（已连通/连不上）随直连自测
     // 一并删除，health 流已不存在。
-    // 0.1.17 第 7 项：启动时检查更新的说明移到栏外（音频页范式），
-    // 卡片只留开关行；检查更新 / 关于 / 导出崩溃日志三行是状态类
-    // 副标题（当前版本 / 已有 N 份记录），留在行内。
+    // The launch preference stays in General; manual actions live under About.
     item {
         // 第五轮第 15 项：启动时检查更新（默认开）；关掉后只在设置里手动检查。
         var checkOnLaunch by remember { mutableStateOf(vm.store.checkUpdateOnLaunch) }
@@ -1340,39 +1286,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    // 0.1.16 第 2 条：检查更新 / 关于 / 导出崩溃日志三张卡是一组，组内 4dp 细缝。
+}
+
+private fun LazyListScope.aboutSection(vm: AppViewModel, onCheckUpdate: () -> Unit) {
     item {
+        val context = LocalContext.current
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // 第三轮第 15 项：手动检查更新（自动检查每次冷启动一次，见 TokiMusicApp）。
-            val context = LocalContext.current
-            val scope = rememberCoroutineScope()
-            var checking by remember { mutableStateOf(false) }
-            var update by remember { mutableStateOf<LatestRelease?>(null) }
-            // 0.1.15 第 21 项：更新组首项。
-            // 0.1.17 第 7 项：整卡可点——点击反馈（涟漪）由卡片本身给，
-            // 撑满整个栏位，不再只盖行内区域。
-            SettingsSubCard(
-                SegmentPosition.First,
-                onClick = {
-                    if (checking) return@SettingsSubCard
-                    checking = true
-                    scope.launch {
-                        when (val r = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)) {
-                            is UpdateCheckResult.UpdateAvailable -> update = r.release
-                            UpdateCheckResult.UpToDate -> Toast.makeText(context, context.getString(R.string.settings_update_latest), Toast.LENGTH_SHORT).show()
-                            UpdateCheckResult.Failed -> Toast.makeText(context, context.getString(R.string.settings_update_check_failed), Toast.LENGTH_SHORT).show()
-                        }
-                        checking = false
-                    }
-                },
-            ) {
+            SettingsSubCard(SegmentPosition.First, onClick = onCheckUpdate) {
                 SettingsRow(
                     stringResource(R.string.settings_check_update),
                     stringResource(R.string.settings_current_version, vm.versionName),
                     horizontalPadding = 0.dp,
                 )
             }
-            if (update != null) UpdatePrompt(update!!, currentVersion = vm.versionName) { update = null }
             // About: version read from BuildConfig via ViewModel, never hardcoded.
             // 0.1.15 第 21 项：更新组中间项。
             SettingsSubCard(SegmentPosition.Middle) {
@@ -1460,18 +1386,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                DropdownMenu(expanded = languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) {
-                    AppLocale.OPTIONS.forEach { (tag, label) ->
-                        DropdownMenuItem(
-                            text = { TokiText(label) },
-                            onClick = {
-                                languageMenuOpen = false
-                                language = tag
-                                AppLocale.set(context, tag)
-                            },
-                        )
-                    }
-                }
+                TokiGlassDropdown(
+                    expanded = languageMenuOpen,
+                    onDismiss = { languageMenuOpen = false },
+                    options = AppLocale.OPTIONS,
+                    selected = AppLocale.OPTIONS.firstOrNull { it.first == language } ?: AppLocale.OPTIONS.first(),
+                    optionLabel = { it.second },
+                    onSelect = { (tag, _) ->
+                        language = tag
+                        AppLocale.set(context, tag)
+                    },
+                )
             }
         }
     }
@@ -1589,8 +1514,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.width(12.dp))
-                    TextButton(onClick = { vm.clearCache() }) { TokiText(stringResource(R.string.settings_clear_cache)) }
                 }
             }
             for (bucket in LocalBucket.entries) {
@@ -1607,6 +1530,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
                         )
                     }
                 }
+            }
+        }
+    }
+    item {
+        SettingsSubCard(onClick = vm::clearCache) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
+                TokiText(stringResource(R.string.settings_clear_cache), style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
@@ -1929,7 +1864,7 @@ private fun SourceRow(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onLogout: () -> Unit,
-    // null = 无页内登录入口（网易云只保留头像登录）。
+    // A null action is only needed for sources that do not need credentials.
     onLogin: (() -> Unit)?,
     // 0.1.15 第 21 项：源行同组分段圆角（NeteaseMusic 首项、QQMusic 中项、YouTubeMusic 末项）。
     position: SegmentPosition = SegmentPosition.Single,
@@ -1937,14 +1872,12 @@ private fun SourceRow(
     // 登录/退出，开关恒可用，账号行文案由调用方给（如「无需登录」）。
     requiresLogin: Boolean = true,
 ) {
-    // 本轮（0128）第 17 条：整行可点切换（卡片层 onClick，按压指示
-    // 覆盖整卡；与 Switch 同门控——需登录且未登录时不响应；行内
-    // 退出/登录按钮各自消费点按，不受影响）。
-    // 批次 B 第 8 项：源行卡同走面板主题玻璃底。
+    val canToggle = loggedIn || !requiresLogin
     val sheetGlass = LocalTokiSheetGlass.current
     val cardShape = segmentedCorners(position, 28.dp)
     Card(
-        onClick = { if (!requiresLogin || loggedIn) onToggle(!enabled) },
+        onClick = { if (canToggle) onToggle(!enabled) else onLogin?.invoke() },
+        enabled = canToggle || onLogin != null,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
             .then(
                 if (sheetGlass != null) {
@@ -1973,7 +1906,7 @@ private fun SourceRow(
             Column(Modifier.weight(1f)) {
                 TokiText(name, style = MaterialTheme.typography.titleMedium)
                 TokiText(
-                    accountText ?: stringResource(R.string.settings_not_logged_in),
+                    accountText ?: stringResource(if (loggedIn) R.string.settings_logged_in else R.string.settings_not_logged_in),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -1986,9 +1919,12 @@ private fun SourceRow(
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = stringResource(R.string.settings_logout), tint = TokiLogoutRed)
                 }
             }
-            TokiSwitch(checked = enabled, onCheckedChange = onToggle, enabled = !requiresLogin || loggedIn)
-            if (!loggedIn && requiresLogin && onLogin != null) {
-                TextButton(onClick = onLogin) { TokiText(stringResource(R.string.settings_login)) }
+            if (canToggle) {
+                TokiSwitch(checked = enabled, onCheckedChange = onToggle)
+            } else if (onLogin != null) {
+                IconButton(onClick = onLogin) {
+                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = stringResource(R.string.settings_login))
+                }
             }
         }
     }

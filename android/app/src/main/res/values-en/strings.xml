@@ -90,6 +90,8 @@
     <string name="settings_check_update">Check for updates</string>
     <string name="settings_current_version">Current version %1$s</string>
     <string name="settings_about">About TokiMusic</string>
+    <string name="settings_playback_page">Playback</string>
+    <string name="settings_about_page">About</string>
     <string name="settings_about_version">Version %1$s · TokiUI %2$s</string>
     <string name="settings_no_crash_log">No crash logs</string>
     <string name="settings_export_crash_log">Export crash logs</string>
@@ -316,7 +318,6 @@
     <string name="player_lyric_timing_hint">Positive values delay the word-by-word highlight, negative values advance it; 0 follows the original timeline.</string>
     <string name="player_date_pattern">MMM d, yyyy</string>
     <string name="lyrics_share">Share</string>
-    <string name="lyrics_playback_progress">Playback progress</string>
     <string name="lyrics_translated">Translated</string>
     <string name="lyrics_empty">No lyrics</string>
     <string name="lyrics_back_to_current">Back to current line</string>

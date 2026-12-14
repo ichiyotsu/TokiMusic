@@ -175,7 +175,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             MusicSource.LOCAL -> return
         }
         // The toggled source's sections must appear / vanish immediately.
-        refreshHome()
+        if (enabled && source == MusicSource.NETEASE && _profile.value == null && store.cookie.isNotBlank()) {
+            refreshSession() // Also reloads Home after resolving the saved account.
+        } else {
+            if (enabled && source == MusicSource.QQ && _qqProfile.value == null) refreshQqSession()
+            refreshHome()
+        }
     }
     // 算法推荐开关（0.1.18 引入、默认关；0.1.21 热修一度撤除，本轮按
     // 用户口径恢复）：关 = 推荐歌单 / 推荐新歌按所选音乐源的默认内容
@@ -1339,8 +1344,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 0.1.21 本地模式零联网底线：两源全关时启动不做任何会话校验
         // （网易云 refreshLogin/loginStatus、QQ GetLoginUserInfo 都不
         // 发），只置登录态显示（QQ 看凭证存在性）并走 loadHome 的本地
-        // 分支。用户在本地模式里主动登录某源时，登录成功路径会打开
-        // 该源开关并各自刷新会话，不受此门控影响。
+        // 分支。登录和启用来源是两个独立动作；主动启用后再校验已保存的会话。
         if (isLocalModeNow()) {
             _qqLoggedIn.value = store.qqMusicId.isNotBlank()
             viewModelScope.launch { loadHome() }
@@ -2421,11 +2425,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelQrLogin() {
         qrJob?.cancel(); qrState.value = null; qrImage.value = ""; _qrError.value = null
     }
-    /** QQ 任一登录方式成功后的收尾：启用 QQ 源、拉取资料，并刷新
-     * 主页——大排查 S7：之前只改开关不刷主页，QQ 歌单/新歌区一直是空
-     * 的（本地模式下还一直停留在本地音乐区），直到手动下拉刷新。 */
+    /** Authentication does not change the source setting; the user chooses it in Mine. */
     private fun onQqLoginSuccess() {
-        store.qqEnabled = true; _qqEnabled.value = true
         _qqLoggedIn.value = true
         refreshQqSession()
         refreshHome()

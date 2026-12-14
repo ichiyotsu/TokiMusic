@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,19 +26,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.data.model.Song
-import com.tokimusic.app.ui.components.LevelStyleProgressBadge
-import com.tokimusic.app.ui.components.LevelStyleProgressTrack
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.rememberPlayerThumbLiftScale
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
-/** Seek behavior is shared by the main player and the phone lyrics, with distinct visuals. */
+/** Main-player seek bar with a guard against stale playback ticks after a seek. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlayerPlaybackProgress(
@@ -50,8 +43,6 @@ internal fun PlayerPlaybackProgress(
     primaryText: Color,
     secondaryText: Color,
     modifier: Modifier = Modifier,
-    accessibilityLabel: String? = null,
-    levelStyle: Boolean = false,
     onSeek: (Long) -> Unit,
 ) {
     val duration = durationMs.coerceAtLeast(1L)
@@ -70,37 +61,11 @@ internal fun PlayerPlaybackProgress(
             if (!sliderState.isDragging) sliderState.value = positionMs.coerceIn(0L, duration).toFloat()
         }
     }
-    val sliderLabel = if (accessibilityLabel == null) Modifier else
-        Modifier.semantics { contentDescription = accessibilityLabel }
     val commitSeek: () -> Unit = {
         if (enabled) {
             seekGuardUntil = SystemClock.elapsedRealtime() + 700L
             onSeek(sliderState.value.toLong().coerceIn(0L, duration))
         }
-    }
-    if (levelStyle) {
-        Slider(
-            state = sliderState,
-            enabled = enabled,
-            onValueChange = { sliderState.value = it },
-            onValueChangeFinished = commitSeek,
-            modifier = modifier.fillMaxWidth().then(sliderLabel),
-            interactionSource = interaction,
-            thumb = { Spacer(Modifier.size(0.dp)) },
-            track = {
-                LevelStyleProgressTrack(
-                    fraction = { if (enabled) sliderState.value / duration else 0f },
-                    fillColor = accent,
-                ) {
-                    val percent = playbackProgressPercent(sliderState.value, durationMs)
-                    LevelStyleProgressBadge(
-                        "$percent%",
-                        Modifier.align(Alignment.Center).clearAndSetSemantics { },
-                    )
-                }
-            },
-        )
-        return
     }
     Column(modifier.fillMaxWidth()) {
         Slider(
@@ -108,7 +73,7 @@ internal fun PlayerPlaybackProgress(
             enabled = enabled,
             onValueChange = { sliderState.value = it },
             onValueChangeFinished = commitSeek,
-            modifier = Modifier.fillMaxWidth().then(sliderLabel),
+            modifier = Modifier.fillMaxWidth(),
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
@@ -140,7 +105,3 @@ internal fun PlayerPlaybackProgress(
         }
     }
 }
-
-internal fun playbackProgressPercent(positionMs: Float, durationMs: Long): Int =
-    if (durationMs <= 0L || !positionMs.isFinite()) 0
-    else ((positionMs / durationMs).coerceIn(0f, 1f) * 100f).roundToInt()

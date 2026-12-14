@@ -747,57 +747,7 @@ private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifie
 private fun RetrospectiveCard(monthKey: Int, songCount: Int, onClick: () -> Unit) {
     val darkTheme = com.tokimusic.app.ui.theme.LocalDarkTheme.current
     val colors = com.tokimusic.app.player.Retrospective.coverColors(monthKey, darkTheme)
-    Card(
-        onClick = onClick,
-        modifier = Modifier.size(140.dp),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.linearGradient(
-                        colors,
-                        start = androidx.compose.ui.geometry.Offset.Zero,
-                        end = androidx.compose.ui.geometry.Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-                    ),
-                ),
-            )
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
-                // 混排字重：撇号前 Bold、撇号起 Regular（0128 第 11 条）。
-                val rawTitle = com.tokimusic.app.player.Retrospective.coverTitle(monthKey)
-                val split = rawTitle.indexOf('\'')
-                val titleText = androidx.compose.ui.text.buildAnnotatedString {
-                    if (split > 0) {
-                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
-                        append(rawTitle.substring(0, split))
-                        pop()
-                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal))
-                        append(rawTitle.substring(split))
-                        pop()
-                    } else {
-                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
-                        append(rawTitle)
-                        pop()
-                    }
-                }
-                TokiText(
-                    titleText,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = com.tokimusic.app.ui.theme.InterFamily,
-                        shadow = androidx.compose.ui.graphics.Shadow(
-                            color = Color.Black.copy(alpha = 0.3f),
-                            offset = androidx.compose.ui.geometry.Offset(0f, 2f),
-                            blurRadius = 8f,
-                        ),
-                    ),
-                    color = Color.White.copy(alpha = 0.75f),
-                    maxLines = 1,
-                )
-            }
-            MemoryCoverCount(songCount, Modifier.align(Alignment.BottomEnd).padding(12.dp))
-        }
-    }
+    MemoryFeatureCard(monthCoverTitle(monthKey), colors, songCount, onClick)
 }
 
 /**

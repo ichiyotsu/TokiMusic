@@ -53,8 +53,8 @@ android {
         minSdk = 36
         targetSdk = 36
         // Test display number is independent of the platform upgrade counter.
-        versionCode = 261212
-        versionName = "261011"
+        versionCode = 261213
+        versionName = "261012"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
