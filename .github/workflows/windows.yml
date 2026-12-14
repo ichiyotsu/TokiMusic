@@ -13,6 +13,9 @@ on:
       - "shared/player/**"
       - ".github/workflows/windows.yml"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -21,6 +24,8 @@ jobs:
         working-directory: windows
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,3 +59,24 @@ jobs:
             windows/build/compose/binaries/main-release/exe/*.exe
             windows/build/compose/binaries/main-release/msi/*.msi
           if-no-files-found: error
+
+      - name: Set verified v0.2.0 source tag
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/akiho/package-v0.2.0'
+        shell: pwsh
+        working-directory: .
+        env:
+          RELEASE_SOURCE: c4db0b92d202884212360745a2127a1da3bebe88
+        run: |
+          $parent = git rev-parse "HEAD^1"
+          if ($LASTEXITCODE -ne 0 -or $parent -ne $env:RELEASE_SOURCE) { throw "Wrong source parent" }
+          git diff --quiet $env:RELEASE_SOURCE HEAD -- android windows shared
+          if ($LASTEXITCODE -ne 0) { throw "Packaged sources differ from release source" }
+          $ref = "refs/tags/v0.2.0"
+          $existing = git ls-remote --refs origin $ref
+          if ($LASTEXITCODE -ne 0) { throw "Cannot read release tag" }
+          if ($existing) {
+            if (($existing -split "\s+")[0] -ne $env:RELEASE_SOURCE) { throw "Existing tag points at another source" }
+          } else {
+            git push origin "${env:RELEASE_SOURCE}:${ref}"
+            if ($LASTEXITCODE -ne 0) { throw "Cannot create source tag" }
+          }
