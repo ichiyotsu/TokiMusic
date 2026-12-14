@@ -64,8 +64,7 @@ import com.tokimusic.app.player.detailPlayButtonState
 import com.tokimusic.app.ui.components.TokiDialog
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.detailCoverThemeFor
-import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.TokiText
 
@@ -197,7 +196,8 @@ fun ArtistScreen(
     val coverColors = rememberCoverColors(if (isQq) qqArtistId(qqMid!!) else artistId, a?.picUrl ?: "")
     // 2026-12-11 第 1/2 项：封面主题色板 + 长按行内展开状态。
     val lightMode = !LocalDarkTheme.current
-    val detailTheme = detailCoverThemeFor(coverColors, lightMode)
+    val pagePalette = detailPagePalette(coverColors, lightMode)
+    val detailTheme = pagePalette.controls
     LaunchedEffect(coverColors) {
         onCoverColors(coverColors)
     }
@@ -248,12 +248,11 @@ fun ArtistScreen(
     // 折叠封面 + 标题块 + 底部淡出 + 悬浮标题联动）；歌曲行改
     // DetailSongRow——小圆角 4dp → 8dp、行上下内边距 2dp → 4dp（间距
     // 翻倍）；行底色 onCoverButtonBg()、大圆角 20dp、页边 16dp 不变。
-    // 渐变末端与底部淡出走页面底色 tokiPageColor()（0.1.21 第 7 项：深色黑/浅色白）。
+    // 纯色主题页底与滚动底边使用同一色值。
     DetailScaffold(
         coverUrl = a?.picUrl ?: "",
         coverName = a?.name ?: "",
-        coverColors = coverColors,
-        gradientBottom = tokiPageColor(),
+        palette = pagePalette,
         pad = pad,
         // 批次 D Pad 4：歌手页同统一 4:6 模板（旧 Pad 5:5 废除）；
         // pill 行流内是列表首项（与标题顶对齐），滚过后作悬浮替身
@@ -263,7 +262,6 @@ fun ArtistScreen(
         floatingHeaderTopPadding = topPadding,
         padListTopPadding = topPadding,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
-        bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,

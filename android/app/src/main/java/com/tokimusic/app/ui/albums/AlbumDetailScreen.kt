@@ -57,8 +57,7 @@ import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.detailCoverThemeFor
-import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.TokiPlayKey
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
 import com.tokimusic.app.ui.theme.rememberCoverColors
@@ -131,7 +130,8 @@ fun AlbumDetailScreen(
     }
     val coverColors = rememberCoverColors(if (isQq) qqAlbumId(qqMid!!) else albumId, album.coverUrl)
     val lightMode = !LocalDarkTheme.current
-    val detailTheme = detailCoverThemeFor(coverColors, lightMode)
+    val pagePalette = detailPagePalette(coverColors, lightMode)
+    val detailTheme = pagePalette.controls
     LaunchedEffect(coverColors) {
         onCoverColors(coverColors)
     }
@@ -147,11 +147,9 @@ fun AlbumDetailScreen(
     com.tokimusic.app.ui.components.DetailScaffold(
         coverUrl = album.coverUrl,
         coverName = album.name,
-        coverColors = coverColors,
-        gradientBottom = tokiPageColor(),
+        palette = pagePalette,
         pad = pad,
         padListTopPadding = topPadding,
-        bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,

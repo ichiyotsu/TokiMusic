@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -26,14 +27,7 @@ import coil.compose.AsyncImage
 /** 折叠封面占视口的比例（第五轮第 9 项：1/3，取代第三轮的 1/4）。 */
 const val COLLAPSING_COVER_FRACTION = 1f / 3f
 
-/**
- * 封面作为 LazyColumn 第 0 项：满宽、固定高度（视口的 1/3）、图片裁剪
- * 铺满。本轮第 10 条：下缘向页面背景渐隐融合——淡出集中在封面下部
- * 约 45%（上部保持图片原样），终点色 [fadeTo] 必须是整页渐变在封面
- * 底边高度处的真实颜色（detailGradientColorAt），与底边下方页面色
- * 严丝合缝、不留硬分割线。此前是全程线性淡出且终点色传错（歌单
- * colorAt(1/3) / 歌手 top），底边处一步台阶、线很明显。
- */
+/** A full-width cover that scrolls with the list and blends into its flat theme color. */
 fun LazyListScope.collapsingCoverItem(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
     item {
         CollapsingCover(coverUrl, name, height, fadeTo)
@@ -47,16 +41,22 @@ fun LazyListScope.collapsingCoverItem(coverUrl: String, name: String, height: Dp
  */
 @Composable
 fun CollapsingCover(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
-    Box(Modifier.fillMaxWidth().height(height)) {
+    Box(Modifier.fillMaxWidth().height(height).clipToBounds().background(fadeTo)) {
         AsyncImage(coverUrl, name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        // Sample a smoothstep-style transition only at the bottom of the artwork.
+        // End before the layout edge so the last rows are exactly the same color
+        // as the next list item, including while the artwork is scrolling.
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to Color.Transparent,
-                        0.55f to Color.Transparent,
-                        1f to fadeTo,
-                    ),
+                    0f to fadeTo.copy(alpha = 0f),
+                    0.48f to fadeTo.copy(alpha = 0f),
+                    0.57f to fadeTo.copy(alpha = 0.10f),
+                    0.66f to fadeTo.copy(alpha = 0.35f),
+                    0.75f to fadeTo.copy(alpha = 0.65f),
+                    0.84f to fadeTo.copy(alpha = 0.90f),
+                    0.93f to fadeTo,
+                    1f to fadeTo,
                 ),
             ),
         )

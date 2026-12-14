@@ -327,6 +327,23 @@ internal fun lchToColor(tone: Float, chroma: Float, hueDeg: Float): Color {
 fun detailCoverThemeFor(coverColors: CoverColors, lightMode: Boolean): DetailCoverTheme =
     detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
 
+/** Flat, cover-tinted detail canvas and the controls/foreground paired with it. */
+data class DetailPagePalette(val background: Color, val controls: DetailCoverTheme)
+
+fun detailPagePalette(coverColors: CoverColors, lightMode: Boolean): DetailPagePalette {
+    val seed = lerp(coverColors.top, coverColors.bottom, 0.5f)
+    val (hue, chroma) = seedHueChroma(seed)
+    val background = lchToColor(if (lightMode) 94f else 17f, minOf(chroma, 28f), hue)
+    val controls = detailCoverThemeFor(coverColors, lightMode)
+    return DetailPagePalette(
+        background = background,
+        controls = controls.copy(
+            title = controls.onContainer,
+            titleDim = controls.onContainer.copy(alpha = 0.78f),
+        ),
+    )
+}
+
 /**
  * 两档面板按钮主题（2026-12-13 批次 B 第 7/8 项，纯函数）：面板
  * 恒黑底，按钮恒取封面色深色系（lightMode=false 的色板），与

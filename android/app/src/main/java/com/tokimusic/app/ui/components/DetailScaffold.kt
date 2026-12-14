@@ -80,42 +80,21 @@ import com.tokimusic.app.ui.pressRebound
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.DetailCoverTheme
+import com.tokimusic.app.ui.theme.DetailPagePalette
 import dev.chrisbanes.haze.hazeSource
 
-/**
- * 0.1.18 第 18 项：歌单详情页与歌手页共用的列表/详情脚手架——两页之前
- * 各写一套几乎一样的外壳（渐变背景 + 折叠封面 + 标题块 + 错误态 +
- * 底部淡出 + 悬浮标题联动），现在只剩这一套；两页只填不同内容
- * （头图 / 标题块 / 列表槽）与各自的数据加载、导航、关注上报。
- *
- * 列表设计以歌手页为底，统一值（改前 → 改后见 NOTES 第 18 项）：
- * - 歌曲行小圆角 8dp（segmentedCorners 的 small 参数；之前两页都是 4dp）；
- * - 行上下内边距 4dp（相邻行间距 8dp）——歌手页之前 2dp（间距 4dp），
- *   本轮翻倍；歌单页之前已是 4dp，不动；
- * - 行大圆角 20dp、页边 16dp 不变；
- * - 行底色统一 coverColors.onCoverButtonBg()——歌单页之前是
- *   surfaceContainer，歌手页之前就是 onCoverButtonBg()。
- *
- * 不统一的（按页传参）：渐变末端色与底部淡出色（歌单页用封面底色、
- * 歌手页用纯黑）、标题取色（歌单页按 titleFraction、歌手页直接
- * onCoverText()）、错误态文字色（歌手页白色、歌单页主题默认）。
- * 本轮第 10 条起封面下缘淡出色不再按页传参：由脚手架按整页渐变在
- * 封面底边处的真实颜色统一计算（detailGradientColorAt），消除封面
- * 与下方内容之间的硬分割线。
- */
+/** Shared phone/tablet detail layout: a flat themed canvas, artwork header and scrolling list. */
 @Composable
 fun DetailScaffold(
     coverUrl: String,
     coverName: String,
-    coverColors: CoverColors,
-    gradientBottom: Color,
-    bottomFadeTo: Color,
+    palette: DetailPagePalette,
     bottomFadeHeight: Dp,
     bottomPadding: Dp,
     onHeaderVisible: (Boolean) -> Unit,
     loadError: Boolean,
     errorContent: @Composable () -> Unit,
-    titleBlock: @Composable ColumnScope.(titleFraction: Float) -> Unit,
+    titleBlock: @Composable ColumnScope.() -> Unit,
     listContent: LazyListScope.() -> Unit,
     // 批次 D Pad 4：Pad 详情统一 4:6 一套（废除 1:4:5 / 2:3:5 /
     // 歌手 5:5）——顶部全宽封面区固定，封面下左 4 标题按钮区
@@ -168,28 +147,20 @@ fun DetailScaffold(
         }
     }
     LaunchedEffect(scrolledFromTop) { onScrolledChange(scrolledFromTop) }
-    // 详情模板页内玻璃（第 11 项）：渐变背景单独成层注册 hazeSource，
-    // 内容（列表/标题块）在其兄弟浮层，播放行等玻璃钮采样背景真
-    // 模糊；根层 chrome 仍采样根 hazeSource，不受影响。
+    // Register the flat canvas as a haze source; tablet controls can also sample the artwork.
+    val pageBackground = palette.background
     val detailHaze = remember { dev.chrisbanes.haze.HazeState() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Box(
             Modifier.matchParentSize()
-                .background(Brush.verticalGradient(listOf(coverColors.top, coverColors.bottom, gradientBottom)))
+                .background(pageBackground)
                 .hazeSource(detailHaze),
         )
         androidx.compose.runtime.CompositionLocalProvider(
             com.tokimusic.app.ui.theme.LocalDetailHazeState provides detailHaze,
         ) {
         val coverHeight = maxHeight * COLLAPSING_COVER_FRACTION
-        // 本轮第 10 条：封面下缘淡出终点 = 整页渐变在封面底边高度
-        //（COLLAPSING_COVER_FRACTION）处的真实颜色，两页统一。
-        val coverFadeTo = com.tokimusic.app.ui.theme.detailGradientColorAt(
-            coverColors.top, coverColors.bottom, gradientBottom, COLLAPSING_COVER_FRACTION,
-        )
-        // 第六轮第 3/5 项：标题块中心约在封面底边下方 82dp 处，标题取色按
-        // 该高度的渐变色算（歌单页用；歌手页不用 titleFraction）。
-        val titleFraction = (coverHeight + 82.dp) / maxHeight
+        // Artwork and scrolling-edge fades resolve to the same flat canvas.
         if (loadError) {
             // 错误态版式两页本来就不一样（歌单页 titleMedium + spacedBy、
             // 歌手页 titleLarge 加粗 + 居中 + 全宽按钮）——不在本轮统一
@@ -198,7 +169,7 @@ fun DetailScaffold(
         } else if (pad) {
             // 批次 D Pad 4 几何（歌单/歌手/专辑统一）：
             // - 封面区全宽、高 = 屏高 34% 钳制 220–380dp，固定不动，
-            //   下缘淡出到整页渐变同高处真实色；封面同时注册为
+            //   下缘淡入纯色页面底色；封面同时注册为
             //   detailHaze 源，列表板块穿越它时采样真模糊。
             // - 封面下 Row：左 4 标题/按钮区（固定、内部可滚防长
             //   介绍溢出），右 6 为列表占位；列表本体是右对齐的
@@ -207,7 +178,7 @@ fun DetailScaffold(
             // - 列表板块：左右各 8dp 边距、底 16dp、圆角 28dp 的
             //   主题色玻璃（detailCoverTheme container veil 0.50 +
             //   32dp 真模糊 + 淡描边/淡阴影）。静止时透明（列表直
-            //   接压渐变）；开始上滑后淡入，板块顶随滚动量从封面
+            //   接压页面底色）；开始上滑后淡入，板块顶随滚动量从封面
             //   下缘上移到顶栏下方（padListTopPadding），盖过封面
             //   右部；LazyColumn 本体以同形 Shape 裁剪，行不溢出
             //   板块。滚动量由 layoutInfo 首项 offset 反推（连续，
@@ -215,14 +186,7 @@ fun DetailScaffold(
             //   绘制期读，不逐帧重组列表。
             val density = LocalDensity.current
             val padCoverHeight = (maxHeight * 0.34f).coerceIn(220.dp, 380.dp)
-            val padCoverFraction = padCoverHeight / maxHeight
-            val padCoverFadeTo = com.tokimusic.app.ui.theme.detailGradientColorAt(
-                coverColors.top, coverColors.bottom, gradientBottom, padCoverFraction,
-            )
-            val padTitleFraction = (padCoverHeight + 82.dp) / maxHeight
-            val padTheme = com.tokimusic.app.ui.theme.detailCoverThemeFor(
-                coverColors, lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
-            )
+            val padTheme = palette.controls
             val coverHeightPx = with(density) { padCoverHeight.toPx() }
             val listTopPx = coverHeightPx + with(density) { 16.dp.toPx() }
             val panelMinTopPx = maxOf(
@@ -250,7 +214,7 @@ fun DetailScaffold(
                     Modifier.fillMaxWidth().height(padCoverHeight)
                         .hazeSource(detailHaze),
                 ) {
-                    CollapsingCover(coverUrl, coverName, padCoverHeight, padCoverFadeTo)
+                    CollapsingCover(coverUrl, coverName, padCoverHeight, pageBackground)
                 }
                 // 封面下 4:6：左标题按钮区固定，右 6 仅占位
                 // （列表浮层在上方同宽对齐）。
@@ -260,7 +224,7 @@ fun DetailScaffold(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 24.dp, vertical = 16.dp),
                     ) {
-                        titleBlock(padTitleFraction)
+                        titleBlock()
                     }
                     Spacer(Modifier.weight(6f))
                 }
@@ -344,7 +308,7 @@ fun DetailScaffold(
                                 alpha = 1f - ((progress - 0.02f) / 0.16f).coerceIn(0f, 1f)
                             }
                             .background(
-                                Brush.verticalGradient(listOf(Color.Transparent, bottomFadeTo)),
+                                Brush.verticalGradient(listOf(Color.Transparent, pageBackground)),
                             ),
                     )
                     // 悬浮替身（歌手 pill 行）：停靠在板块顶内侧，
@@ -372,17 +336,17 @@ fun DetailScaffold(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomPadding),
                 ) {
-                    collapsingCoverItem(coverUrl, coverName, coverHeight, coverFadeTo)
+                    collapsingCoverItem(coverUrl, coverName, coverHeight, pageBackground)
                     item {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                            titleBlock(titleFraction)
+                            titleBlock()
                         }
                     }
                     listContent()
                 }
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomFadeHeight)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, bottomFadeTo))),
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, pageBackground))),
                 )
                 // 本轮（0136）第 7 条：手机悬浮替身钉在整页顶部、
                 // 悬浮标题栏下方（top 由调用方按顶栏高传），与 Pad

@@ -78,7 +78,6 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import com.tokimusic.app.ui.components.TokiText
 
 /**
@@ -191,7 +190,7 @@ import com.tokimusic.app.ui.components.TokiText
     // 第六轮第 16 项：歌词锚点 28% → 1/5（0.20f）；contentPadding 顶部跟随锚点（下不变）。
     // 本轮（0128）第 7 条：锚点加下限（64dp 淡化带 + 半行高 28dp）——
     // 短视口里 20% 太小，首行/当前行静止位置会落进顶部淡化带。
-    val anchorMinPx = with(density) { 92.dp.toPx() }.toInt()
+    val anchorMinPx = with(density) { 64.dp.toPx() }.toInt()
     val anchorPx = lyricAnchorPx(viewportH, anchorMinPx)
     // 第六轮第 16 项：首行弹簧入场——首次播放 / 切歌时，首行从锚点下约
     // 120dp、透明起步，弹簧落到锚点（阻尼 0.75、刚度 400，约 400ms）；
@@ -210,34 +209,10 @@ import com.tokimusic.app.ui.components.TokiText
         springAlpha.animateTo(1f, TokiMotion.lyricChannel())
         springRunning = false
     }
-    // 第六轮第 26 项：按屏上位置淡化——上下 64dp 渐隐带内的行模糊/
-    // 变淡（平滑 0→8px / →18% alpha）。用 layoutInfo + derivedStateOf
-    // 算每行的（模糊，alpha），量化后才变，减少滚动时的重组。
-    // 0.1.21：中间净区不再强制清晰——非当前行另按与当前行的距离
-    // 分级模糊（lyricDistanceBlurPx，在 LyricLineRow 里与这里的位置
-    // 模糊取大），这才是用户要的 Apple Music 式距离模糊。
-    val fadeBandPx = with(density) { 64.dp.toPx() }
-    // 0.1.15 第 1 项：下半段淡出与上半段同强度——结构上上下带本就对称，
-    // 但面板背景越往下越暗，白字在下半段对比度更高、看起来淡得弱；
-    // 下带加宽到 96dp（行淡化 + 渐变层 + 磨砂层同宽），让下半段看起来
-    // 与上半段一样淡。顶带保持 64dp。
-    val bottomFadeBandPx = with(density) { 96.dp.toPx() }
-    val rowFade by remember {
-        derivedStateOf {
-            val vh = viewportH
-            if (vh <= 0) return@derivedStateOf emptyMap<Int, Pair<Float, Float>>()
-            val map = mutableMapOf<Int, Pair<Float, Float>>()
-            for (item in listState.layoutInfo.visibleItemsInfo) {
-                val center = (item.offset + item.size / 2).toFloat()
-                val topF = ((fadeBandPx - center) / fadeBandPx).coerceIn(0f, 1f)
-                val bottomF = ((center - (vh - bottomFadeBandPx)) / bottomFadeBandPx).coerceIn(0f, 1f)
-                val f = maxOf(topF, bottomF)
-                val blur = ((f * 8f).roundToInt().coerceIn(0, 8) / 2 * 2).toFloat()
-                val alpha = ((1f - f * 0.82f) * 10).roundToInt() / 10f
-                map[item.index] = blur to alpha.coerceIn(0.18f, 1f)
-            }
-            map
-        }
+    // A single symmetric alpha mask handles visible fading. Per-row distance
+    // blur remains optional and no longer compounds edge alpha.
+    val fadeEdge = with(density) {
+        lyricFadeEdgePx(viewportH, 36.dp.toPx()).toDp()
     }
     // 第五轮第 7 项（A）：用户手动拖动后暂停自动跟随，直到点“回到当前行”。
     // 只认手指拖动（collectIsDraggedAsState），程序滚动（animateScrollToItem）
@@ -253,14 +228,16 @@ import com.tokimusic.app.ui.components.TokiText
             // 位置与原规则一致（当前行顶端落在 20% 锚点）。当前行不在
             // 视口内（切歌/大幅跳行）仍走 animateScrollToItem 直接定位。
             // 只在跟随态执行：userBrowsing 时本 effect 整体不跑（上）。
-            val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+            val layout = listState.layoutInfo
+            val targetOffset = lyricItemOffsetAtAnchor(anchorPx, layout.viewportStartOffset)
+            val visible = layout.visibleItemsInfo.firstOrNull { it.index == active }
             if (visible != null) {
-                val delta = (visible.offset - anchorPx).toFloat()
+                val delta = (visible.offset - targetOffset).toFloat()
                 if (delta != 0f) {
                     listState.animateScrollBy(delta, TokiMotion.cirroSpring(450, 0f))
                 }
             } else {
-                listState.animateScrollToItem(active, scrollOffset = -anchorPx)
+                listState.animateScrollToItem(active, scrollOffset = -targetOffset)
             }
         }
     }
@@ -268,7 +245,7 @@ import com.tokimusic.app.ui.components.TokiText
         // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().fadingEdges(vertical = true, edge = 72.dp).onSizeChanged { viewportH = it.height },
+            modifier = Modifier.fillMaxSize().fadingEdges(vertical = true, edge = fadeEdge).onSizeChanged { viewportH = it.height },
             contentPadding = PaddingValues(
                 top = if (viewportH > 0) with(density) { anchorPx.toDp() } else 120.dp,
                 bottom = if (viewportH > 0) with(density) { (viewportH * 0.6f).toInt().toDp() } else 240.dp,
@@ -279,10 +256,6 @@ import com.tokimusic.app.ui.components.TokiText
                 // 本轮修复：距离以焦点行为准（active<0 时焦点是第 0 行，
                 // 见 lyricFocusIndex），首行不再被算成距离 1 糊掉。
                 val distance = lyricLineDistance(i, active, lines.size)
-                // 本轮：用户手动翻看（userBrowsing）期间距离模糊关掉——
-                // 滑动就是为了看词；位置淡化带的模糊分量在列表实际滚动
-                // 中（含惯性）也暂停，只保留 alpha 淡化，停稳恢复。
-                val rawFade = rowFade[i] ?: (0f to 1f)
                 LyricLineRow(
                     line, isActive, distance, effPosState, showTranslation, showRomaji, textColor, dimColor,
                     // 0.1.21：原词行逐行按语言选字体——含假名的行整行走内置 Noto Sans JP Bold。
@@ -293,14 +266,6 @@ import com.tokimusic.app.ui.components.TokiText
                     entranceWindow = entranceWindow,
                     // 以当前行为中心向外辐射，每行间隔 0.05s（Cirro stagger，最多 6 行）。
                     entranceDelayMs = minOf(distance, 6) * TokiMotion.LYRIC_STAGGER_MS,
-                    // 第六轮第 26 项：位置淡化（行中心在渐隐带内才淡）；
-                    // 滚动中模糊分量归 0（见上）。
-                    // 本轮（0128）第 7 条：歌词模糊关时位置淡化的模糊
-                    // 分量也归 0——旧实现只关距离模糊，顶部带内的位置
-                    // 模糊残留，用户关了开关顶部仍糊。本轮口径覆盖
-                    // 0.1.23「关只关距离模糊」的设计：关 = 歌词区无
-                    // 任何模糊（alpha 淡化保留，不是模糊）。
-                    fade = if (listState.isScrollInProgress || !distanceBlurEnabled) 0f to rawFade.second else rawFade,
                     // 手动翻看期间距离模糊整体关（恢复跟随后才回来）；
                     // 本轮（0124）第 17 项：歌词模糊开关关时同样整体关
                     // （只关模糊，alpha 淡化等其余效果不受影响）。
@@ -411,13 +376,21 @@ internal fun lyricLineDistance(index: Int, activeIndex: Int, lineCount: Int): In
 /**
  * 歌词锚点（本轮 0128 第 7 条，纯函数，单测覆盖）：常规取视口高
  * 的 20%，但不得低于 [minAnchorPx]——短视口（如 MiniPlayer Pro
- * 面板）里 20% 会把当前行/首行顶进顶部 64dp 淡化带，行一进带就
+ * 面板）里 20% 会把当前行/首行顶进顶部淡化带，行一进带就
  * 吃位置模糊与玻璃带，看起来像「第一句在模糊区里」。下限由调用
- * 方按「带宽 64dp + 半行高约 28dp」给（92dp 换算的像素值），
+ * 方按「带宽 36dp + 半行高约 28dp」给（64dp 换算的像素值），
  * 保证静止时当前行中心在带外。
  */
 internal fun lyricAnchorPx(viewportHeightPx: Int, minAnchorPx: Int): Int =
     maxOf((viewportHeightPx * 0.20f).toInt(), minAnchorPx)
+
+/** Lazy list item offsets are relative to the content origin, not the visible edge. */
+internal fun lyricItemOffsetAtAnchor(anchorPx: Int, viewportStartOffsetPx: Int): Int =
+    anchorPx + viewportStartOffsetPx
+
+/** Same narrow fade at either edge; on short panes keep most of the text clear. */
+internal fun lyricFadeEdgePx(viewportHeightPx: Int, maxEdgePx: Float): Float =
+    if (viewportHeightPx > 0) minOf(maxEdgePx, viewportHeightPx * 0.09f) else maxEdgePx
 
 /** 单行歌词：只有当前行订阅位置状态（50ms tick 只重组这一行）。 */
 @Composable
@@ -439,7 +412,6 @@ private fun LyricLineRow(
     entranceWindow: Boolean = false,
     entranceDelayMs: Long = 0L,
     // 第六轮第 26 项：按屏上位置的（模糊 px，alpha），中间净区 (0f, 1f)。
-    fade: Pair<Float, Float> = 0f to 1f,
     // 第六轮第 16 项：弹簧入场期间，当前行进度保持 0。
     freezeProgress: Boolean = false,
     // 本轮：用户手动翻看歌词时为 true——距离模糊目标恒 0（滑动是为了
@@ -457,7 +429,7 @@ private fun LyricLineRow(
     // 贴向文本一侧；右侧空白不接点击，透传给父级手势（单击回封面、双击沉浸）。
     var textWidthPx by remember { mutableIntStateOf(0) }
     var rowHeightPx by remember { mutableIntStateOf(0) }
-    // 第六轮第 26 项：位置淡化（fade）；0.1.21 起再叠加距离模糊——
+    // Distance blur is independent from the viewport's symmetric alpha mask.
     // 两者取大：边缘带内的行走位置模糊，中间区域的行按与当前行的
     // 距离模糊。距离模糊随焦点移动用 300ms tween 平滑过渡（不跳
     // 变），且只在组合层算（视口附近的行才进组合）；施加时用
@@ -467,8 +439,7 @@ private fun LyricLineRow(
         animationSpec = TokiMotion.lyricChannel(),
         label = "lyricDistanceBlur",
     )
-    val blurPx = maxOf(fade.first, distanceBlur)
-    val rowAlpha = fade.second
+    val blurPx = distanceBlur
     // 0.1.13 第 6 项：当前行进出时的缩放过渡——当前行 1f、非当前行
     // 约 0.8f，走 spatial spec（0.1.18 第 6 项：之前手写 tween(300)），锚点左中。
     // 0.1.14 第 11 条：缩放只做视觉，行高（排版）两态必须一致——之前
@@ -500,7 +471,7 @@ private fun LyricLineRow(
         Modifier.fillMaxWidth()
             .onSizeChanged { rowHeightPx = it.height }
             .graphicsLayer {
-                alpha = enterAlpha.value * (springAlpha?.value ?: 1f) * rowAlpha * focusAlpha
+                alpha = enterAlpha.value * (springAlpha?.value ?: 1f) * focusAlpha
                 translationY = enterOffsetY.value + (springOffset?.value ?: 0f)
                 scaleX = rowScale
                 scaleY = rowScale

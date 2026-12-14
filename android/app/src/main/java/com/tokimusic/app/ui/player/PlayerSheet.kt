@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.padding
@@ -147,6 +148,8 @@ fun PlayerSheet(
     val scope = rememberCoroutineScope()
     val reduceMotion by rememberUpdatedState(LocalReduceMotion.current)
     val density = LocalDensity.current
+    val statusInsetPx = WindowInsets.statusBars.getTop(density)
+    val statusInset = with(density) { statusInsetPx.toDp() }
     val pullOffset = remember { Animatable(0f) }
     val pendingVelocity = remember { PendingVelocity() }
     val scrubSuppressUntilMs = remember { longArrayOf(0L) }
@@ -274,7 +277,7 @@ fun PlayerSheet(
             )
         }
 
-        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value) {
+        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value, coverAnchor) {
             awaitPointerEventScope {
                 while (true) {
                     val downEvent = awaitPointerEvent(PointerEventPass.Initial)
@@ -310,7 +313,7 @@ fun PlayerSheet(
                                     mode = if (startP >= 0.999f) {
                                         // expanded：只认顶部 40% 起始区的下拉，
                                         // 避免劫持歌词滚动/横滑切视图。
-                                        if (dy > 0f && startPos.y < heightPx * 0.4f) 2 else 3
+                                        if (dy > 0f && coverAnchor == PlayerCoverAnchor.Big && startPos.y < heightPx * 0.4f) 2 else 3
                                     } else {
                                         1
                                     }
@@ -500,7 +503,7 @@ fun PlayerSheet(
                             },
                         ),
                 ) {
-                    Box(Modifier.fillMaxSize().padding(top = 28.dp)) {
+                    Box(Modifier.fillMaxSize().padding(top = statusInset)) {
                         PlayerScreen(
                             vm,
                             onBack = { onExpandedChange(false) },
@@ -543,8 +546,8 @@ fun PlayerSheet(
                     } else {
                         widthPx - 48f * dpPx
                     }
-                    val coverAreaHeight = heightPx - 28f * dpPx - 8f * dpPx - clusterPx - navInsetPx
-                    val top = 28f * dpPx + 8f * dpPx + (coverAreaHeight - size) / 2f
+                    val coverAreaHeight = heightPx - statusInsetPx - 8f * dpPx - clusterPx - navInsetPx
+                    val top = statusInsetPx + 8f * dpPx + (coverAreaHeight - size) / 2f
                     val left = (widthPx - size) / 2f
                     targetRect = Rect(left, top, left + size, top + size)
                     targetCornerDp = 20f
@@ -556,7 +559,7 @@ fun PlayerSheet(
                     // 顶部行 vertical padding 8 = 44dp。
                     val size = 56f * dpPx
                     val left = 24f * dpPx
-                    val top = 44f * dpPx
+                    val top = statusInsetPx + with(density) { playerPanelGap.toPx() }
                     targetRect = Rect(left, top, left + size, top + size)
                     targetCornerDp = 12f
                     logicalSizePx = size
@@ -624,7 +627,7 @@ fun PlayerSheet(
                     song.picUrl,
                     song.name,
                     Modifier.matchParentSize(),
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (coverAnchor == PlayerCoverAnchor.Big) ContentScale.Fit else ContentScale.Crop,
                 )
             }
             // 按压高光（随 progress 淡出）。

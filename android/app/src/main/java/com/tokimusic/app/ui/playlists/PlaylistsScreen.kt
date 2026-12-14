@@ -37,8 +37,7 @@ import com.tokimusic.app.ui.components.DetailTitle
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.detailCoverThemeFor
-import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.TokiText
 
@@ -155,9 +154,10 @@ import com.tokimusic.app.ui.components.TokiText
     LaunchedEffect(pl.name) { onTitle(pl.name) }
     val coverColors = rememberCoverColors(playlistId, pl.coverUrl)
     // 2026-12-11 第 1 项：封面主题色板；批次 A 第 3 项起恒有
-    // （detailCoverThemeFor），同时上报根层供顶栏与 MiniPlayer 使用。
+    // （detailPagePalette），同时上报根层供顶栏与 MiniPlayer 使用。
     val lightMode = !LocalDarkTheme.current
-    val detailTheme = detailCoverThemeFor(coverColors, lightMode)
+    val pagePalette = detailPagePalette(coverColors, lightMode)
+    val detailTheme = pagePalette.controls
     LaunchedEffect(coverColors) {
         onCoverColors(coverColors)
     }
@@ -200,17 +200,9 @@ import com.tokimusic.app.ui.components.TokiText
     DetailScaffold(
         coverUrl = pl.coverUrl,
         coverName = pl.name,
-        coverColors = coverColors,
-        // 批次 A 第 3 项：渐变末端与歌手/专辑页统一走页面底色
-        // （深色黑/浅色白）——旧口径恒用封面下端深色，浅色模式下
-        // 歌单页整页仍是深色系，与「浅色模式浅色系」串档。
-        gradientBottom = tokiPageColor(),
+        palette = pagePalette,
         pad = pad,
         padListTopPadding = topPadding,
-        // 封面下缘淡出色本轮第 10 条起由脚手架统一计算（整页渐变在
-        // 封面底边处的真实色）——第六轮第 3 项传的 colorAt(1/3) 与
-        // 三段渐变的实际底边色对不上，底边仍有台阶（截图反馈）。
-        bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
@@ -228,7 +220,7 @@ import com.tokimusic.app.ui.components.TokiText
                 FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
             }
         },
-        titleBlock = { titleFraction ->
+        titleBlock = {
             // 第三轮第 6 项：小标题（作者）→ 大标题 → 胶囊播放键 +
             // 曲目统计；颜色按封面亮度自适应（亮封面深字 / 暗封面白字）。
             if (pl.creatorName.isNotBlank()) {

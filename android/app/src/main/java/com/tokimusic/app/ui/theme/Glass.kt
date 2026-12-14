@@ -80,17 +80,12 @@ object TokiGlassParams {
     const val noise: Float = 0.02f
     const val darkTintAlpha: Float = 0.30f
 
-    /**
-     * 两档面板（播放页「更多」/「我的」，2026-12-13 批次 B 第 7/8 项）
-     * 专用档：模糊降到全局一半 16dp、底色改黑色且更实（黑 veil
-     * 0.80，旧口径主题 veil 0.45），滑动全程参数恒定不跳变。
-     * 面板恒黑底，故内容恒走深色系（见 [TokiDarkSheetTheme]），
-     * 浅色模式也不出现浅底浅字。按钮底同 16dp 模糊 + 封面主题
-     * 色 veil 0.55（深色系容器，压黑底可读）。
-     */
-    val sheetBlurRadius: Dp = 16.dp
-    const val sheetBlackVeilAlpha: Float = 0.80f
-    const val sheetButtonVeilAlpha: Float = 0.55f
+    // The window and cards are separate frosted layers. Keep the window tint
+    // translucent so the blurred artwork remains visible behind the controls.
+    val sheetBlurRadius: Dp = 24.dp
+    val sheetButtonBlurRadius: Dp = 16.dp
+    const val sheetBlackVeilAlpha: Float = 0.52f
+    const val sheetButtonVeilAlpha: Float = 0.57f
 
     // 兼容旧命名：强档即全局档，数值与上面完全一致。
     val strongBlurRadius: Dp = blurRadius
@@ -307,21 +302,16 @@ fun tokiChromeGlassModifier(
     veilAlpha: Float = TokiGlassParams.veilAlpha,
 ): Modifier = Modifier.tokiChromeGlass(state, veilColor, veilAlpha)
 
-/** 两档面板玻璃样式（批次 B 第 7 项）：16dp 模糊 + 黑 tint + 黑 veil。 */
+/** Window layer: blur the root content first, then add a readable translucent tint. */
 internal fun tokiSheetBlurStyle(): HazeBlurStyle = HazeBlurStyle {
     blurEnabled(true)
     blurRadius(TokiGlassParams.sheetBlurRadius)
     noiseFactor(TokiGlassParams.noise)
     backgroundColor(Color.Transparent)
-    colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.55f))))
-    fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.92f)))
+    colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.24f))))
+    fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.66f)))
 }
 
-/**
- * 两档面板本体背景（「更多」/「我的」共用）：采样根 hazeSource 的
- * 16dp 真模糊 + 黑色底（veil 0.80）。参数全程恒定，拖拽/撑满
- * 期间不随 offset 变化。调用方须在 hazeSource 子树之外。
- */
 @Composable
 fun Modifier.tokiSheetGlass(state: HazeState): Modifier =
     hazeBlur(
@@ -330,26 +320,21 @@ fun Modifier.tokiSheetGlass(state: HazeState): Modifier =
         performanceMode = HazePerformanceMode.Quality,
     ).background(Color.Black.copy(alpha = TokiGlassParams.sheetBlackVeilAlpha))
 
-/** [tokiSheetGlass] 的函数式入口。 */
 @Composable
 fun tokiSheetGlassModifier(state: HazeState): Modifier = Modifier.tokiSheetGlass(state)
 
-/**
- * 面板内按钮/卡片的主题玻璃（批次 B 第 7 项）：同 16dp 模糊采样
- * 根源，veil 换封面主题色（深色系容器）0.55；黑 tint 0.45 压住
- * 浅色页背板，保证白字在深浅模式下都可读（不浅底浅字）。
- */
+/** Card layer: frost the already drawn window, then tint with the current cover palette. */
 @Composable
 fun Modifier.tokiSheetButtonGlass(state: HazeState, veilColor: Color): Modifier =
     hazeBlur(
-        input = HazeInput.Sources(state),
+        input = HazeInput.Backdrop(state),
         style = HazeBlurStyle {
             blurEnabled(true)
-            blurRadius(TokiGlassParams.sheetBlurRadius)
+            blurRadius(TokiGlassParams.sheetButtonBlurRadius)
             noiseFactor(TokiGlassParams.noise)
             backgroundColor(Color.Transparent)
-            colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.45f))))
-            fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.85f)))
+            colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.22f))))
+            fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.56f)))
         },
         performanceMode = HazePerformanceMode.Quality,
     ).background(veilColor.copy(alpha = TokiGlassParams.sheetButtonVeilAlpha))

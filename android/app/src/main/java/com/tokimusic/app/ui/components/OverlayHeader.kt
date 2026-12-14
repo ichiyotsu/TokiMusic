@@ -114,6 +114,8 @@ fun OverlayTitleHeader(
     // 滚动离顶后根层淡入、回顶淡出）；返回/标题 chip 同步，
     // 收藏/关注钮由调用方给 TokiGlassIconButton 传同一值。
     shadowAlpha: Float = 0f,
+    // Nested headers are already inside a status-bar-safe sheet.
+    includeStatusBarInset: Boolean = true,
 ) {
     val density = LocalDensity.current
     val content = chipContentColor ?: MaterialTheme.colorScheme.onSurface
@@ -162,7 +164,7 @@ fun OverlayTitleHeader(
             .then(if (captureForBackdrop) Modifier.hazeSource(hazeState) else Modifier)
             .fillMaxWidth()
             .onSizeChanged { onHeightMeasured(with(density) { it.height.toDp() }) }
-            .statusBarsPadding()
+            .then(if (includeStatusBarInset) Modifier.statusBarsPadding() else Modifier)
             .heightIn(min = 64.dp)
             .padding(horizontal = tokiSpace("xl")),
         horizontalArrangement = Arrangement.SpaceBetween,
