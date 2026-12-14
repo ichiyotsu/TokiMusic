@@ -401,7 +401,9 @@ fun visualLineProgresses(sungChars: Float, segments: List<VisualLineSegment>): L
         ((sungChars - seg.startChar) / len).coerceIn(0f, 1f)
     }
 
-/** 单行歌词（Android LyricLprivate fun LyricLineRow(
+/** Single lyric row, with stable line metrics on wide windows. */
+@Composable
+private fun LyricLineRow(
     line: LyricLine,
     isActive: Boolean,
     distance: Int,

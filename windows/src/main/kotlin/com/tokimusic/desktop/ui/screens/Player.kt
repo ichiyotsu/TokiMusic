@@ -1355,7 +1355,7 @@ private fun SongTitleBlock(
                 Icon(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null, tint = dimColor,
-                    modifier = Modifier.padding(start = 4.dp).size(20.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
