@@ -5,6 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +30,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -61,6 +64,7 @@ private enum class SongActionsStep { Actions, Add, About }
  * 额外加删除（把这首歌从该歌单移除）。“我喜欢的音乐”不算可删歌单——
  * 取消喜欢走 /like，不走删歌接口。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SongActionsSheet(
     context: SongActionsContext,
@@ -70,13 +74,15 @@ fun SongActionsSheet(
     onToggleLike: () -> Unit,
     onAddToPlaylist: (Playlist) -> Unit,
     onRemoveFromPlaylist: () -> Unit,
-    // 本轮（0132）第 12 条 (2)：Pad 上经 TokiSheetContainer 停靠居右。
-    docked: Boolean = false,
     hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     val song = context.song
     var step by remember(song.id) { mutableStateOf(SongActionsStep.Actions) }
-    TokiSheetContainer(onDismiss = onDismiss, docked = docked, hazeState = hazeState) {
+    TokiSheetContainer(
+        onDismiss = onDismiss,
+        hazeState = hazeState,
+        onBackToParent = if (step == SongActionsStep.Actions) null else { { step = SongActionsStep.Actions } },
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(song.picUrl, song.name, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
             Spacer(Modifier.width(12.dp))
@@ -96,22 +102,31 @@ fun SongActionsSheet(
         Spacer(Modifier.height(12.dp))
         when (step) {
             SongActionsStep.Actions -> {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    SongActionButton(
-                        label = if (liked) stringResource(R.string.sheet_favorited) else stringResource(R.string.sheet_favorite),
-                        icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        tint = if (liked) MaterialTheme.colorScheme.primary else TokiPlayKeyIcon,
-                        onClick = onToggleLike,
-                    )
-                    SongActionButton(label = stringResource(R.string.sheet_about), icon = Icons.Rounded.Info, tint = TokiPlayKeyIcon, onClick = { step = SongActionsStep.About })
-                    SongActionButton(label = stringResource(R.string.sheet_add), icon = Icons.Rounded.PlaylistAdd, tint = TokiPlayKeyIcon, onClick = { step = SongActionsStep.Add })
-                    if (context.isOwnPlaylist) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        maxItemsInEachRow = songActionColumns(maxWidth.value),
+                    ) {
                         SongActionButton(
-                            label = stringResource(R.string.sheet_delete),
-                            icon = Icons.Rounded.Delete,
-                            tint = MaterialTheme.colorScheme.error,
-                            onClick = onRemoveFromPlaylist,
+                            label = if (liked) stringResource(R.string.sheet_favorited) else stringResource(R.string.sheet_favorite),
+                            icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            tint = if (liked) MaterialTheme.colorScheme.primary else TokiPlayKeyIcon,
+                            onClick = onToggleLike,
+                            modifier = Modifier.weight(1f),
                         )
+                        SongActionButton(label = stringResource(R.string.sheet_about), icon = Icons.Rounded.Info, tint = TokiPlayKeyIcon, onClick = { step = SongActionsStep.About }, modifier = Modifier.weight(1f))
+                        SongActionButton(label = stringResource(R.string.sheet_add), icon = Icons.Rounded.PlaylistAdd, tint = TokiPlayKeyIcon, onClick = { step = SongActionsStep.Add }, modifier = Modifier.weight(1f))
+                        if (context.isOwnPlaylist) {
+                            SongActionButton(
+                                label = stringResource(R.string.sheet_delete),
+                                icon = Icons.Rounded.Delete,
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = onRemoveFromPlaylist,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }
@@ -157,9 +172,12 @@ fun SongActionsSheet(
 
 /** 歌单页播放键同款大 icon：56dp 圆 + 28dp 图标，下方是文字。 */
 @Composable
-private fun SongActionButton(label: String, icon: ImageVector, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+private fun SongActionButton(
+    label: String, icon: ImageVector, tint: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit, modifier: Modifier = Modifier,
+) {
     val interaction = remember { MutableInteractionSource() }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(56.dp).clip(CircleShape).background(TokiPlayKey)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -169,7 +187,7 @@ private fun SongActionButton(label: String, icon: ImageVector, tint: androidx.co
             Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(8.dp))
-        TokiText(label, style = MaterialTheme.typography.bodySmall)
+        TokiText(label, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -2,9 +2,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins { alias(libs.plugins.android.application); alias(libs.plugins.kotlin.compose) }
 // AGP 9 has built-in Kotlin support: the org.jetbrains.kotlin.android plugin must NOT be applied.
-// Release signing is driven by environment (TOKIMUSIC_KEYSTORE / TOKIMUSIC_STORE_PASSWORD /
-// TOKIMUSIC_KEY_ALIAS / TOKIMUSIC_KEY_PASSWORD), same pattern as TokiDiscover. Without the
-// env vars the release build falls back to the debug key so it always compiles.
+// The stable build uses the dedicated production key. Without it, Gradle emits
+// an unsigned artifact for offline signing, never one signed with the debug key.
 val releaseKeystore: String? = System.getenv("TOKIMUSIC_KEYSTORE")
 
 // TokiUI is the design source of truth. The parser + token JSON are snapshotted
@@ -48,13 +47,13 @@ android {
     namespace = "com.tokimusic.app"
     compileSdk = 37 // Compose 1.12 / core-ktx 1.19 dependencies require compiling against API 37+
     defaultConfig {
-        applicationId = "com.tokimusic.test" // Test 分支：与正式版并存安装
+        applicationId = "com.tokimusic.android" // Stable from 0.2.0 onward; legacy and Test remain separate.
         // TokiUI Android target is Android 16+ (minSdk 36), same as TokiStudio.
         minSdk = 36
         targetSdk = 36
-        // Test display number is independent of the platform upgrade counter.
-        versionCode = 261213
-        versionName = "261012"
+        // 0.1.29 used 31; the previous beta source used 32.
+        versionCode = 33
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
@@ -74,7 +73,7 @@ android {
             }
         }
     }
-    buildTypes { release { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug") } }
+    buildTypes { release { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); signingConfig = signingConfigs.findByName("release") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
     sourceSets.named("main") {

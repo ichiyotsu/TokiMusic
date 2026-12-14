@@ -450,20 +450,6 @@
     <string name="update_later">Remind me later</string>
     <string name="update_allow_install">Allow installing unknown apps, then try again</string>
     <string name="update_downloaded_bytes">Downloaded %1$s</string>
-    <string name="optimize_title">Optimize app</string>
-    <string name="optimize_prompt">You have updated to a new version. Optimize now? This clears the previous version\'s installer and playback/image caches (downloaded songs, playlists and lyrics are unaffected).</string>
-    <string name="optimize_cache_size">Cache usage</string>
-    <string name="optimize_old_package">Old installer</string>
-    <string name="optimize_play_cache">Playback and other caches</string>
-    <string name="optimize_estimated">Estimated savings</string>
-    <string name="optimize_running">Optimizing…</string>
-    <string name="optimize_now">Optimize now</string>
-    <string name="optimize_skip">Not now</string>
-    <string name="optimize_done">Optimization complete</string>
-    <string name="optimize_cleaned">Cleaned</string>
-    <string name="optimize_cache_before">Cache before</string>
-    <string name="optimize_cache_after">Cache after</string>
-    <string name="optimize_ok">Got it</string>
 
     <!-- ViewModel / data-layer messages (via AppStrings) -->
     <string name="msg_google_unbound">Google account unbound</string>
@@ -607,4 +593,7 @@
     <string name="home_mix_genre_basis">Most-played genre: %1$s</string>
     <string name="home_mix_artist_basis">Not enough genre data. Based on your most-played artists of all time.</string>
     <string name="home_mix_track_basis">Based on your lifetime play counts.</string>
+    <string name="home_legacy_migration_title">Installed alongside the old version</string>
+    <string name="home_legacy_migration_body">Local data is not transferred automatically. Keep the old app until you have saved what you need. Sign back into NetEase or QQ to see your cloud playlists.</string>
+    <string name="home_legacy_migration_open">Open the old app</string>
 </resources>

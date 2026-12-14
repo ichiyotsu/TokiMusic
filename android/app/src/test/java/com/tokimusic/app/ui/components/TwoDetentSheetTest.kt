@@ -43,4 +43,14 @@ class TwoDetentSheetTest {
     @Test fun otherSheetsStillOpenAtThePartialDetent() {
         assertEquals(PartialSheetOffset, sheetOpeningOffset(initiallyExpanded = false), 0.0001f)
     }
+    @Test fun fullyOpenedSheetCanGrowWithItsNextPage() {
+        val shortPageBound = sheetMinOffset(contentHeightPx = 330f, safeHeightPx = 900f)
+        val resting = sheetRestingOffset(detent = shortPageBound, bound = shortPageBound)
+        val longPageBound = sheetMinOffset(contentHeightPx = 770f, safeHeightPx = 900f)
+        val nextHeight = 900f * (1f - resting.coerceAtLeast(longPageBound))
+        assertEquals(770f, nextHeight, 0.001f)
+        assertEquals(PartialSheetOffset, sheetRestingOffset(PartialSheetOffset, 0f), 0.0001f)
+        assertEquals(1f, sheetRestingOffset(1f, shortPageBound), 0.0001f)
+    }
+
 }

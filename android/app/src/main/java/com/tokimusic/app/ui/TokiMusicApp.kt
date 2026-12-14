@@ -61,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -100,6 +101,7 @@ import com.tokimusic.app.data.model.PlaylistGroup
 import com.tokimusic.app.data.model.groupPlaylists
 import com.tokimusic.app.ui.albums.AlbumDetailScreen
 import com.tokimusic.app.ui.artist.ArtistScreen
+import com.tokimusic.app.ui.components.LocalPopupBackdrop
 import com.tokimusic.app.ui.components.Avatar
 import com.tokimusic.app.ui.components.PredictiveBackPreview
 import com.tokimusic.app.ui.components.predictiveBackCornerDp
@@ -147,11 +149,7 @@ import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.tokiPageBackground
 import com.tokimusic.app.ui.theme.tokiSpace
 import com.tokimusic.app.BuildConfig
-import com.tokimusic.app.update.AppOptimizer
 import com.tokimusic.app.update.LatestRelease
-import com.tokimusic.app.update.OptimizeResult
-import com.tokimusic.app.update.OptimizeSheet
-import com.tokimusic.app.update.OptimizeSnapshot
 import com.tokimusic.app.update.UpdateCheckResult
 import com.tokimusic.app.update.UpdateChecker
 import com.tokimusic.app.update.UpdatePrompt
@@ -198,27 +196,12 @@ fun TokiMusicApp(
             else -> Unit
         }
     }
-    // 第五轮第 15 项：更新完首次启动（versionCode 变大）时，先算优化前数值
-    // 再弹二次确认问是否优化；确认后清理并展示优化后数值，拒绝则本次跳过
-    // （记下当前 versionCode，下次升版再问）。首次记录（0）时只记数不弹。
-    var optimizeSnapshot by remember { mutableStateOf<OptimizeSnapshot?>(null) }
-    var optimizeResult by remember { mutableStateOf<OptimizeResult?>(null) }
-    var optimizeCleaning by remember { mutableStateOf(false) }
-    val optimizeScope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        val lastCode = vm.store.lastLaunchedVersionCode
-        val currentCode = BuildConfig.VERSION_CODE
-        if (AppOptimizer.isUpgrade(lastCode, currentCode)) {
-            optimizeSnapshot = AppOptimizer.measure(context, BuildConfig.VERSION_NAME)
-        } else if (lastCode == 0) {
-            vm.store.lastLaunchedVersionCode = currentCode
+    // Snapshot the previous launch for onboarding before recording this version.
+    val previousLaunchVersion = remember(vm) { vm.store.lastLaunchedVersionCode }
+    LaunchedEffect(vm) {
+        if (previousLaunchVersion < BuildConfig.VERSION_CODE) {
+            vm.store.lastLaunchedVersionCode = BuildConfig.VERSION_CODE
         }
-    }
-    // 拒绝/上滑关闭都算“本次跳过”：记下当前 versionCode，下次升版再问。
-    val dismissOptimize: () -> Unit = {
-        vm.store.lastLaunchedVersionCode = BuildConfig.VERSION_CODE
-        optimizeSnapshot = null
-        optimizeResult = null
     }
     var theme by remember {
         mutableStateOf(
@@ -372,18 +355,20 @@ fun TokiMusicApp(
             mixesOpen -> mixHeaderVisible
             else -> true
         }
-        // 标题显隐（Cirro topShade 口径）：透明度 tween200、位移
-        // standard 300/0.1。
-        val headerAlpha by animateFloatAsState(
+        // A single clock keeps the floating title's lift and fade together through
+        // interrupted scrolls. Reduce Motion removes the lift and snaps visibility.
+        val headerProgress by animateFloatAsState(
             targetValue = if (topDetailHeaderVisible) 1f else 0f,
-            animationSpec = TokiMotion.scrimTween(),
-            label = "detailHeaderAlpha",
+            animationSpec = if (theme.reduceMotion) snap() else TokiMotion.fade(),
+            label = "detailHeaderVisibility",
         )
-        val headerOffsetY by animateFloatAsState(
-            targetValue = if (topDetailHeaderVisible) 0f else with(density) { -8.dp.toPx() },
-            animationSpec = TokiMotion.standard(),
-            label = "detailHeaderOffset",
-        )
+        val headerAlpha = if (theme.reduceMotion) {
+            if (topDetailHeaderVisible) 1f else 0f
+        } else {
+            headerProgress.coerceIn(0f, 1f)
+        }
+        val headerOffsetY = if (theme.reduceMotion) 0f else
+            with(density) { -8.dp.toPx() } * (1f - headerAlpha)
         val profile by vm.profile.collectAsState()
         // 0.1.13 第 18 项：自定义头像（头像入口也显示自定义头像）。
         val customAvatarPath by vm.customAvatarPath.collectAsState()
@@ -391,6 +376,7 @@ fun TokiMusicApp(
         val neteaseEnabled by vm.neteaseEnabled.collectAsState()
         val qqEnabled by vm.qqEnabled.collectAsState()
         val hazeState = rememberHazeState()
+        CompositionLocalProvider(LocalPopupBackdrop provides hazeState) {
         // More/Listen Together sample the phone player visible over the main chrome source.
         val phonePlayerModalHaze = rememberHazeState()
         val capturePhonePlayer = !pad && showPlayer && (playerShowMore || playerShowListenTogether)
@@ -706,6 +692,7 @@ fun TokiMusicApp(
                                     // 第六轮第二批第 10 项：听歌时长页标题栏右侧放一个〈!〉，
                                     // 点开在 icon 下方显示悬浮注释（Netease x h）。
                                     trailing = when {
+                                        pageKey == MIX_PLAYLIST_ROUTE -> null
                                         // 0.1.13 第 25 项：歌单详情页顶栏右侧收藏星星
                                         // （单个 icon；详情未加载完时不显示）。
                                         // 0.1.14 第 5 项：改成返回 chip 同款磨砂圆钮。
@@ -1423,10 +1410,10 @@ fun TokiMusicApp(
         // 透明度 tween200，退场 tween150 FastOutLinearIn。
         AnimatedVisibility(
             visible = showMiniPro,
-            enter = slideInVertically(TokiMotion.surfaceEnter()) { -it } +
-                fadeIn(TokiMotion.scrimTween()),
-            exit = slideOutVertically(TokiMotion.exitTween()) { -it } +
-                fadeOut(TokiMotion.exitTween()),
+            enter = if (theme.reduceMotion) EnterTransition.None else
+                slideInVertically(TokiMotion.surfaceEnter()) { if (pad) it else -it } + fadeIn(TokiMotion.scrimTween()),
+            exit = if (theme.reduceMotion) ExitTransition.None else
+                slideOutVertically(TokiMotion.exitTween()) { if (pad) it else -it } + fadeOut(TokiMotion.exitTween()),
             label = "miniPlayerPro",
         ) {
             MiniPlayerPro(vm, coverColors = playerCoverColors, onClose = { showMiniPro = false }, pad = pad, hazeState = hazeState)
@@ -1498,8 +1485,6 @@ fun TokiMusicApp(
                 onToggleLike = { vm.toggleLike(ctx.song.id) },
                 onAddToPlaylist = { pl -> vm.addSongToPlaylist(ctx.song, pl); vm.closeSongActions() },
                 onRemoveFromPlaylist = { ctx.playlistId?.let { vm.removeSongFromPlaylist(ctx.song, it) }; vm.closeSongActions() },
-                // 本轮（0132）第 12 条：Pad 上停靠居右（同「更多」页形态）。
-                docked = pad,
                 hazeState = hazeState,
             )
         }
@@ -1512,7 +1497,7 @@ fun TokiMusicApp(
                     hasExistingData = vm.store.firstLoginMs > 0L ||
                         vm.store.cookie.isNotBlank() || vm.store.qqMusicId.isNotBlank(),
                     shownVersion = vm.store.onboardingShownVersion,
-                    lastLaunchedVersion = vm.store.lastLaunchedVersionCode,
+                    lastLaunchedVersion = previousLaunchVersion,
                     currentVersion = BuildConfig.VERSION_CODE,
                 ),
             )
@@ -1551,28 +1536,7 @@ fun TokiMusicApp(
             )
         }
         if (pendingUpdate != null) UpdatePrompt(pendingUpdate!!, currentVersion = vm.versionName, hazeState = hazeState) { pendingUpdate = null }
-        // 第五轮第 15 项：更新完首次启动的优化二次确认（清理在 IO 协程里跑，
-        // 按钮在清理期间禁用；清理完才记 versionCode，中途被杀下次再问）。
-        if (optimizeSnapshot != null) {
-            OptimizeSheet(
-                snapshot = optimizeSnapshot!!,
-                result = optimizeResult,
-                cleaning = optimizeCleaning,
-                onConfirm = {
-                    if (optimizeCleaning) return@OptimizeSheet
-                    optimizeCleaning = true
-                    optimizeScope.launch {
-                        val result = AppOptimizer.clean(context, BuildConfig.VERSION_NAME)
-                        optimizeResult = result
-                        optimizeCleaning = false
-                        vm.store.lastLaunchedVersionCode = BuildConfig.VERSION_CODE
-                    }
-                },
-                onDecline = dismissOptimize,
-                onDismiss = dismissOptimize,
-                hazeState = hazeState,
-            )
-        }
+        } // LocalPopupBackdrop
     }
 }
 

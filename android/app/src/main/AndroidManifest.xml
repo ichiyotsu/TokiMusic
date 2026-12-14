@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 第三轮第 15 项：应用内更新——下载 APK 后调起系统安装器。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <queries>
+        <package android:name="com.tokimusic.app" />
+    </queries>
     <!-- 2026-12-13 第 13 项：预测性返回——开启系统边缘手势进度回调
          （API 34+；minSdk 36 恒生效，低版本系统忽略此属性）。 -->
     <application android:name=".TokiMusicApplication" android:label="@string/app_name"

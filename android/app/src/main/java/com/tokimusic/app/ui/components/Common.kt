@@ -17,6 +17,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -816,129 +818,28 @@ fun TokiCardRow(
     }
 }
 
-/**
- * 底部弹窗容器（TokiNote SheetContainer 配方，见 ProfileSheet.kt /
- * NoteSheets.kt）：ModalBottomSheet，容器色 surfaceContainerLow，顶部圆角
- * 32dp，横向内边距 24dp（第六轮第 19 项：由 20dp 改为 24dp，与页边距统一；
- * 里面用 4dp 的行同步改为 0dp，合计仍为 24dp），底部 28dp。设置 /
- * 搜索 / 队列三个弹窗共用。
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+/** Secondary action sheets share the same measured floating glass surface as Mine and More. */
 @Composable
 fun TokiSheetContainer(
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    // 0.1.17 第 18 项：底色可传——搜索页用 90% 不透明度的底色做
-    // 模糊透明效果；其他弹窗不传，仍是不透明 surfaceContainerLow。
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    // 本轮（0132）第 12 条 (2)：Pad 停靠形态——与播放器「更多」页
-    // 的 MoreSheetDocked 同款：应用内全屏层（遮罩盖满含状态栏）+
-    // 右下停靠面板（宽 420dp、四角 28dp），不用 ModalBottomSheet
-    // （宽屏居中限宽、靠不到右缘）。目前唯一调用方 SongActionsSheet。
-    docked: Boolean = false,
-    // 2026-12-11 第 2 项：全局统一玻璃——传 hazeState 时面板走
-    // 底栏同款配方（32dp 模糊 + veil 45%）真采样底层页；动画
-    // 期间回退实色防跨窗采样卡顿（MoreSheet 先例）。null = 实色。
     hazeState: dev.chrisbanes.haze.HazeState? = null,
+    onBackToParent: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val solidBg = containerColor
-    val reduceMotion = LocalReduceMotion.current
-    if (docked) {
-        var visible by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { visible = true }
-        val scope = rememberCoroutineScope()
-        var closing by remember { mutableStateOf(false) }
-        val dismissAnimated: () -> Unit = {
-            if (!closing) {
-                closing = true
-                visible = false
-                if (reduceMotion) onDismiss()
-                else scope.launch {
-                    delay(160)
-                    onDismiss()
-                }
-            }
-        }
-        // 2026-12-13 第 13 项预测性返回（Pad 停靠形态）：缩放/
-        // 位移/圆角预览，确认关闭、取消回弹。手机形态走
-        // ModalBottomSheet，预测返回由 M3 + 系统驱动。
-        val predictiveState = rememberPredictiveBackState()
-        PredictiveBackPreview(state = predictiveState) { dismissAnimated() }
-        Box(Modifier.fillMaxSize().then(Modifier.predictiveBackTransform(predictiveState))) {
-            // 进弹簧、出 tween（Cirro）：scrim alpha 0.4 + tween200 进、
-            // 退场 exitTween150；面板大表面 400/0.15 进、150 tween 出。
-            AnimatedVisibility(
-                visible = !closing && (visible || reduceMotion),
-                enter = if (reduceMotion) EnterTransition.None else fadeIn(TokiMotion.scrimTween()),
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(TokiMotion.exitTween()),
-            ) {
-                Box(
-                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = TokiMotion.SCRIM_ALPHA))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { dismissAnimated() },
-                )
-            }
-            AnimatedVisibility(
-                visible = !closing && (visible || reduceMotion),
-                enter = if (reduceMotion) EnterTransition.None else
-                    slideInVertically(TokiMotion.surfaceEnter()) { it } + fadeIn(TokiMotion.scrimTween()),
-                exit = if (reduceMotion) ExitTransition.None else
-                    slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()),
-                modifier = Modifier.align(Alignment.BottomEnd),
-            ) {
-                Box(
-                    Modifier.padding(end = 24.dp, bottom = 24.dp).navigationBarsPadding()
-                        .width(420.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .then(
-                            if (hazeState != null && visible && !closing) {
-                                com.tokimusic.app.ui.theme.tokiChromeGlassModifier(hazeState)
-                            } else {
-                                Modifier.background(solidBg)
-                            },
-                        ),
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 24.dp).padding(bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        content = content,
-                    )
-                }
-            }
-        }
-        return
-    }
-    // Let the native Material sheet own compact-window motion. Composing the
-    // full content from the first frame keeps its measured anchor stable.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // 2026-12-13 第 8 项：玻璃首帧挂载——原等 sheet 落位才换
-    // 真模糊，模糊晚约 1 秒出现（同 MoreSheet 根源）。
-    val blurLive = hazeState != null
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = if (hazeState != null) Color.Transparent else containerColor,
-        scrimColor = Color.Black.copy(alpha = TokiMotion.SCRIM_ALPHA),
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        modifier = modifier,
+    TokiFloatingGlassSheet(
+        onDismiss = onDismiss,
+        hazeState = hazeState,
+        onBackToParent = onBackToParent,
+        initiallyExpanded = true,
     ) {
-        Box(
+        Column(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                .then(
-                    when {
-                        blurLive -> com.tokimusic.app.ui.theme.tokiChromeGlassModifier(hazeState!!)
-                        hazeState != null -> Modifier.background(solidBg)
-                        else -> Modifier
-                    },
-                ),
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                content = content,
-            )
-        }
+                .verticalScroll(rememberScrollState())
+                .reportFloatingSheetContentHeight()
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
     }
 }
 

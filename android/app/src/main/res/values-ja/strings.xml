@@ -450,20 +450,6 @@
     <string name="update_later">後で通知</string>
     <string name="update_allow_install">不明なアプリのインストールを許可してから再試行してください</string>
     <string name="update_downloaded_bytes">ダウンロード済み %1$s</string>
-    <string name="optimize_title">アプリを最適化</string>
-    <string name="optimize_prompt">新しいバージョンに更新されました。今すぐ最適化しますか？前バージョンのインストーラーと再生・画像などのキャッシュを消去します（ダウンロード済みの曲、プレイリスト、歌詞には影響しません）</string>
-    <string name="optimize_cache_size">キャッシュ使用量</string>
-    <string name="optimize_old_package">うち旧インストーラー</string>
-    <string name="optimize_play_cache">うち再生などのキャッシュ</string>
-    <string name="optimize_estimated">消去見込み</string>
-    <string name="optimize_running">最適化中…</string>
-    <string name="optimize_now">今すぐ最適化</string>
-    <string name="optimize_skip">今はしない</string>
-    <string name="optimize_done">最適化が完了しました</string>
-    <string name="optimize_cleaned">消去済み</string>
-    <string name="optimize_cache_before">最適化前のキャッシュ</string>
-    <string name="optimize_cache_after">最適化後のキャッシュ</string>
-    <string name="optimize_ok">OK</string>
 
     <!-- ViewModel / データ層メッセージ（AppStrings経由） -->
     <string name="msg_google_unbound">Googleアカウントの連携を解除しました</string>
@@ -607,4 +593,7 @@
     <string name="home_mix_genre_basis">最も聴いたジャンル：%1$s</string>
     <string name="home_mix_artist_basis">ジャンル情報が不足しているため、よく聴いたアーティストをもとに選曲します。</string>
     <string name="home_mix_track_basis">これまでの再生回数をもとに選曲します。</string>
+    <string name="home_legacy_migration_title">旧バージョンと別にインストールされました</string>
+    <string name="home_legacy_migration_body">端末内のデータは自動で移行されません。必要なデータを確認するまでは旧アプリを残してください。NetEase や QQ のクラウドプレイリストは再ログインすると確認できます。</string>
+    <string name="home_legacy_migration_open">旧アプリを開く</string>
 </resources>

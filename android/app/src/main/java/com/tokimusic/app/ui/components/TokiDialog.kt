@@ -1,6 +1,17 @@
 package com.tokimusic.app.ui.components
 
+import android.view.WindowManager
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import androidx.compose.foundation.layout.Column
@@ -23,14 +34,23 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.tokimusic.app.ui.theme.tokiSheetGlassModifier
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 
@@ -62,19 +82,24 @@ fun TokiDialog(
     val reduceMotion = LocalReduceMotion.current
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
-    Dialog(onDismissRequest = onDismiss) {
+    val padRegion = usePadPopupRegion()
+    val haze = LocalPopupBackdrop.current
+    val dialogContent: @Composable () -> Unit = {
       AnimatedVisibility(
         visible = visible || reduceMotion,
         enter = if (reduceMotion) EnterTransition.None else scaleIn(TokiMotion.dialog(), initialScale = 0.92f) + fadeIn(TokiMotion.scrimTween()),
         exit = fadeOut(TokiMotion.exitTween()),
       ) {
+        val shape = RoundedCornerShape(PopupCornerRadius)
         Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = modifier.fillMaxWidth().clip(shape)
+                .then(if (haze == null) Modifier else tokiSheetGlassModifier(haze))
+                .pointerInput(Unit) { detectTapGestures(onTap = {}) },
+            shape = shape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (haze == null) 1f else 0.72f),
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            Column(Modifier.padding(24.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
                 Icon(
                     icon,
                     contentDescription = null,
@@ -117,5 +142,33 @@ fun TokiDialog(
             }
         }
       }
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = !padRegion,
+            decorFitsSystemWindows = !padRegion,
+        ),
+    ) {
+        val view = LocalView.current
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window
+                ?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        if (padRegion) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.matchParentSize().clickable(indication = null, interactionSource = null, onClick = onDismiss))
+                Box(
+                    Modifier.align(AbsoluteAlignment.CenterRight)
+                        .fillMaxWidth(PadPopupWidthFraction).fillMaxHeight()
+                        .safeDrawingPadding().imePadding().padding(PopupEdgeInset),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.widthIn(max = 480.dp)) { dialogContent() }
+                }
+            }
+        } else {
+            dialogContent()
+        }
     }
 }

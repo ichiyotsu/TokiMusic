@@ -41,6 +41,7 @@ import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.home.MemoryDetailCover
 
 /**
  * 歌单详情（第二轮第 8/9/10 项；第三轮第 4/5/6/7 项重排）：
@@ -203,16 +204,9 @@ import com.tokimusic.app.ui.components.TokiText
     // 封面 + 标题块 + 底部淡出 + 悬浮标题联动）；歌曲行改 DetailSongRow——
     // 行底色从 surfaceContainer 统一成 coverColors.onCoverButtonBg()，
     // 小圆角 4dp → 8dp；行间 4dp / 页边 16dp / 大圆角 20dp 不变。
-    val memoryArtwork: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? =
+    val memoryArtwork: (@Composable BoxScope.() -> Unit)? =
         if (memoryMonth != null) {
-            {
-                com.tokimusic.app.ui.home.MemoryFeatureArtwork(
-                    com.tokimusic.app.ui.home.monthCoverTitle(memoryMonth),
-                    com.tokimusic.app.player.Retrospective.coverColors(memoryMonth, darkTheme = !lightMode),
-                    Modifier.matchParentSize(),
-                    detail = true,
-                )
-            }
+            { MemoryDetailCover(coverColors.top, Modifier.matchParentSize()) }
         } else null
     DetailScaffold(
         coverUrl = pl.coverUrl,

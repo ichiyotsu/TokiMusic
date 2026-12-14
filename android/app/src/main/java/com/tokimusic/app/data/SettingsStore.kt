@@ -14,6 +14,10 @@ interface ApiSettings {
 /** Persists the login cookie and the anonymous device id. (Swap SharedPreferences for EncryptedSharedPreferences before release.) */
 class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.QqSettings {
     private val prefs = context.getSharedPreferences("tokimusic_settings", Context.MODE_PRIVATE)
+    var legacyMigrationNoticeDismissed: Boolean
+        get() = prefs.getBoolean("legacy_migration_notice_dismissed", false)
+        set(value) { prefs.edit().putBoolean("legacy_migration_notice_dismissed", value).apply() }
+
     override var cookie: String get() = prefs.getString("cookie", "") ?: ""
         set(v) { prefs.edit().putString("cookie", v).apply() }
     override var deviceId: String

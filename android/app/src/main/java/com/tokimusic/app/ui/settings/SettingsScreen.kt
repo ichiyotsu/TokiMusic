@@ -498,9 +498,6 @@ fun SettingsOverlay(
                         AchievementDetailDialog(entry) { achievementDetailEntry = null }
                     }
                 }
-                if (sub == SettingsSub.About) {
-                    availableUpdate?.let { UpdatePrompt(it, currentVersion = vm.versionName) { availableUpdate = null } }
-                }
                 if (showLogin) LoginDialog(vm) { showLogin = false }
                 if (showQqLogin) QqSmsLoginDialog(vm, onDismiss = { showQqLogin = false })
                 // 第六轮第 19 项：开关 / 退出登录的二次确认弹窗（AlertDialog，
@@ -525,6 +522,11 @@ fun SettingsOverlay(
                     )
                 }
             }
+        }
+    }
+    if (sub == SettingsSub.About) {
+        availableUpdate?.let {
+            UpdatePrompt(it, currentVersion = vm.versionName, hazeState = hazeState) { availableUpdate = null }
         }
     }
 }

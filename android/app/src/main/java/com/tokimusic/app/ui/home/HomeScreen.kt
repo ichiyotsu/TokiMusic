@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -180,6 +181,12 @@ fun HomeScreen(
     // The launcher lives here (not in the section) because the local song
     // rows are LazyColumn items, not a nested composable.
     val context = LocalContext.current
+    val legacyPackage = "com.tokimusic.app"
+    val oldApp = remember(context) { context.packageManager.getLaunchIntentForPackage(legacyPackage) }
+    var showMigrationNotice by remember(context, oldApp) {
+        mutableStateOf(context.packageName == "com.tokimusic.android" &&
+            oldApp != null && !vm.store.legacyMigrationNoticeDismissed)
+    }
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
     var hasLocalPermission by remember {
@@ -215,6 +222,35 @@ fun HomeScreen(
     ) {
         // 2026-12-11：五页固定悬浮标题——主页标题即顶栏固定 chip
         // 「TokiMusic」，页内 44sp 大标题撤除不双标题。
+        if (showMigrationNotice) {
+            item(key = "legacy-migration-notice") {
+                Card(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TokiText(stringResource(R.string.home_legacy_migration_title), style = MaterialTheme.typography.titleMedium)
+                        TokiText(
+                            stringResource(R.string.home_legacy_migration_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = {
+                                oldApp?.let { runCatching { context.startActivity(it) } }
+                            }) { TokiText(stringResource(R.string.home_legacy_migration_open)) }
+                            TextButton(onClick = {
+                                vm.store.legacyMigrationNoticeDismissed = true
+                                showMigrationNotice = false
+                            }) { TokiText(stringResource(android.R.string.ok)) }
+                        }
+                    }
+                }
+            }
+        }
         if (home.loading && !hasContent) {
             item {
                 Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {

@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +59,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 internal const val PartialSheetOffset = 1f / 3f
-private val SheetInset = 12.dp // Half the shared 24dp content padding.
 private val SheetGripHeight = 28.dp
-private val SheetShape = RoundedCornerShape(28.dp)
+private val SheetShape = RoundedCornerShape(PopupCornerRadius)
 
 /** The maximum detent is additionally clamped to measured content height during layout. */
 internal fun sheetOpeningOffset(initiallyExpanded: Boolean): Float =
@@ -83,6 +83,10 @@ internal fun sheetSettleOffset(offset: Float, velocity: Float, minOffset: Float 
     }
 }
 
+/** Keep a fully opened sheet anchored to its content, even if the next page is taller. */
+internal fun sheetRestingOffset(detent: Float, bound: Float): Float =
+    if (detent < 1f && detent <= bound + 0.001f) 0f else detent
+
 internal val LocalFloatingSheetContentHeight = compositionLocalOf<((Int?) -> Unit)?> { null }
 
 /** Put inside verticalScroll and before content padding to report unconstrained content height. */
@@ -104,12 +108,13 @@ fun TokiFloatingGlassSheet(
     initiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val popupHaze = hazeState ?: LocalPopupBackdrop.current
     val fallbackHaze = remember { HazeState() }
     val scheme = MaterialTheme.colorScheme
     CompositionLocalProvider(
         LocalContentColor provides scheme.onSurface,
         LocalTokiSheetGlass provides TokiSheetGlassStyle(
-            hazeState = hazeState ?: fallbackHaze,
+            hazeState = popupHaze ?: fallbackHaze,
             veilColor = scheme.primaryContainer,
             accentColor = scheme.primary,
             accentOnColor = scheme.onPrimary,
@@ -120,8 +125,8 @@ fun TokiFloatingGlassSheet(
             onDismiss = onDismiss,
             onBackToParent = onBackToParent,
             initiallyExpanded = initiallyExpanded,
-            background = if (hazeState == null) Modifier.background(MaterialTheme.colorScheme.surface)
-                else tokiSheetGlassModifier(hazeState, pageTint),
+            background = if (popupHaze == null) Modifier.background(MaterialTheme.colorScheme.surface)
+                else tokiSheetGlassModifier(popupHaze, pageTint),
             content = content,
         )
     }
@@ -140,6 +145,7 @@ private fun TokiTwoDetentSheet(
     background: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val padRegion = usePadPopupRegion()
     val reduceMotion = LocalReduceMotion.current
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -153,6 +159,8 @@ private fun TokiTwoDetentSheet(
     val openingOffset = sheetOpeningOffset(initiallyExpanded)
     val offset = remember { Animatable(if (reduceMotion) openingOffset else 1f) }
     var visibleMinOffset by remember { mutableStateOf(0f) }
+    val animatedBound = remember { Animatable(0f) }
+    var hasMeasuredContent by remember { mutableStateOf(false) }
     LaunchedEffect(reduceMotion, openingOffset) {
         if (!closing) {
             if (reduceMotion) offset.snapTo(openingOffset)
@@ -193,16 +201,24 @@ private fun TokiTwoDetentSheet(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val safe = WindowInsets.safeDrawing
-        val left = with(density) { safe.getLeft(density, direction).toDp() } + SheetInset
-        val right = with(density) { safe.getRight(density, direction).toDp() } + SheetInset
-        val top = with(density) { safe.getTop(density).toDp() } + SheetInset
+        val left = with(density) { safe.getLeft(density, direction).toDp() } + PopupEdgeInset
+        val right = with(density) { safe.getRight(density, direction).toDp() } + PopupEdgeInset
+        val top = with(density) { safe.getTop(density).toDp() } + PopupEdgeInset
         val bottom = with(density) {
             maxOf(safe.getBottom(density), WindowInsets.ime.getBottom(density)).toDp()
-        } + SheetInset
+        } + PopupEdgeInset
         val travel = (maxHeight - top - bottom).coerceAtLeast(0.dp)
         val travelPx = with(density) { travel.toPx() }.coerceAtLeast(1f)
         val measuredHeight = contentHeightPx?.let { it + with(density) { SheetGripHeight.toPx() } }
-        val minOffset = sheetMinOffset(measuredHeight, travelPx)
+        val measuredBound = sheetMinOffset(measuredHeight, travelPx)
+        // Snap the first measurement so a short sheet doesn't flash at full height;
+        // animate subsequent content changes on the same bottom anchor.
+        val minOffset = if (!hasMeasuredContent || reduceMotion) measuredBound else animatedBound.value.coerceIn(0f, 1f)
+        LaunchedEffect(measuredBound, measuredHeight != null, reduceMotion) {
+            if (!hasMeasuredContent || reduceMotion) animatedBound.snapTo(measuredBound)
+            else animatedBound.animateTo(measuredBound, TokiMotion.surfaceEnter())
+            if (measuredHeight != null) hasMeasuredContent = true
+        }
         SideEffect { visibleMinOffset = minOffset }
         val partialOffset = maxOf(PartialSheetOffset, minOffset)
         val progress = offset.value.coerceIn(minOffset, 1f)
@@ -211,8 +227,9 @@ private fun TokiTwoDetentSheet(
                 val target = sheetSettleOffset(offset.value, velocity, minOffset)
                 if (target == 1f) dismissAnimated()
                 else scope.launch {
-                    if (reduceMotion) offset.snapTo(target)
-                    else offset.animateTo(target, TokiMotion.surfaceEnter())
+                    val restingOffset = sheetRestingOffset(target, minOffset)
+                    if (reduceMotion) offset.snapTo(restingOffset)
+                    else offset.animateTo(restingOffset, TokiMotion.surfaceEnter())
                 }
             }
         }
@@ -274,9 +291,11 @@ private fun TokiTwoDetentSheet(
             val start = if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) left else right
             val end = if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) right else left
             Column(
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(start = start, end = end, bottom = bottom)
-                    .fillMaxWidth()
+                Modifier.align(if (padRegion) AbsoluteAlignment.BottomRight else Alignment.BottomCenter)
+                    .fillMaxWidth(if (padRegion) PadPopupWidthFraction else 1f)
+                    .padding(start = if (padRegion && direction == androidx.compose.ui.unit.LayoutDirection.Ltr) PopupEdgeInset else start,
+                        end = if (padRegion && direction == androidx.compose.ui.unit.LayoutDirection.Rtl) PopupEdgeInset else end,
+                        bottom = bottom)
                     .height(panelHeight)
                     .clip(SheetShape)
                     .then(background)

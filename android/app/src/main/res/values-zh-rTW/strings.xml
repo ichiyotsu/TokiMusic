@@ -405,20 +405,6 @@
     <string name="update_later">稍後提醒</string>
     <string name="update_allow_install">請允許安裝未知應用後重試</string>
     <string name="update_downloaded_bytes">已下載 %1$s</string>
-    <string name="optimize_title">最佳化軟體</string>
-    <string name="optimize_prompt">檢測到已更新到新版本，是否現在最佳化？將清理上個版本的舊安裝包與播放、圖片等快取（已下載歌曲、歌單與歌詞不受影響）</string>
-    <string name="optimize_cache_size">快取佔用</string>
-    <string name="optimize_old_package">其中舊安裝包</string>
-    <string name="optimize_play_cache">其中播放等快取</string>
-    <string name="optimize_estimated">預計可清理</string>
-    <string name="optimize_running">正在最佳化…</string>
-    <string name="optimize_now">立即最佳化</string>
-    <string name="optimize_skip">暫不最佳化</string>
-    <string name="optimize_done">最佳化完成</string>
-    <string name="optimize_cleaned">已清理</string>
-    <string name="optimize_cache_before">最佳化前快取</string>
-    <string name="optimize_cache_after">最佳化後快取</string>
-    <string name="optimize_ok">知道了</string>
     <string name="msg_google_unbound">已解綁 Google 賬號</string>
     <string name="msg_drive_auth_confirm_needed">需要確認 Drive 授權</string>
     <string name="msg_drive_auth_failed">Drive 授權失敗：%1$s</string>
@@ -556,4 +542,7 @@
     <string name="home_mix_genre_basis">最常聽的曲風：%1$s</string>
     <string name="home_mix_artist_basis">曲風資料不足，依一直以來最常聽的歌手挑選。</string>
     <string name="home_mix_track_basis">依一直以來的播放次數挑選。</string>
+    <string name="home_legacy_migration_title">與舊版分開安裝</string>
+    <string name="home_legacy_migration_body">舊版的本機資料不會自動搬到新版。請先保留舊版，確認需要的內容都已保留，再決定是否移除。網易雲和 QQ 的雲端歌單可重新登入查看。</string>
+    <string name="home_legacy_migration_open">開啟舊版</string>
 </resources>

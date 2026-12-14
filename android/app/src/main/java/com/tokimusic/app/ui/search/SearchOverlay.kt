@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +64,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.components.PadPopupWidthFraction
+import com.tokimusic.app.ui.components.PopupCornerRadius
+import com.tokimusic.app.ui.components.PopupEdgeInset
+import com.tokimusic.app.ui.components.usePadPopupRegion
+import com.tokimusic.app.ui.theme.tokiSheetGlassModifier
 import com.tokimusic.app.ui.components.TokiGlassDropdown
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.theme.LocalReduceMotion
@@ -84,10 +91,13 @@ internal fun SearchOverlay(
     val home by vm.home.collectAsState()
     val history = remember { vm.readSearchHistory() }
     val reduceMotion = LocalReduceMotion.current
+    val padRegion = usePadPopupRegion()
     // Keep the blur in the activity's own window, sharing its backdrop. Only
     // the separate Dialog window takes IME insets, not the playback/nav chrome.
-    Box(
-        Modifier.fillMaxSize().hazeBlur(
+    Box(Modifier.fillMaxSize()) {
+      Box(
+        Modifier.align(AbsoluteAlignment.CenterRight)
+            .fillMaxHeight().fillMaxWidth(if (padRegion) PadPopupWidthFraction else 1f).hazeBlur(
             input = HazeInput.Backdrop(hazeState),
             style = HazeBlurStyle {
                 blurEnabled(true)
@@ -96,7 +106,8 @@ internal fun SearchOverlay(
                 fallbackColorEffect(HazeColorEffect.tint(Color.Transparent))
             },
         ),
-    )
+      )
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -143,11 +154,12 @@ internal fun SearchOverlay(
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().clickable(indication = null, interactionSource = null, onClick = onDismiss))
             Box(
-                Modifier.fillMaxSize().safeDrawingPadding().imePadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.align(AbsoluteAlignment.TopRight)
+                    .fillMaxHeight().fillMaxWidth(if (padRegion) PadPopupWidthFraction else 1f)
+                    .safeDrawingPadding().imePadding().padding(PopupEdgeInset),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val shape = RoundedCornerShape(32.dp)
+                val shape = RoundedCornerShape(PopupCornerRadius)
                 Column(
                     Modifier.widthIn(max = 600.dp).fillMaxWidth()
                         .graphicsLayer {
@@ -155,9 +167,11 @@ internal fun SearchOverlay(
                             translationY = (1f - entrance) * 12.dp.toPx()
                         }
                         .clip(shape)
+                        .then(tokiSheetGlassModifier(hazeState))
+                        // Record the readable foreground for the filter menu, not its blur effect.
                         .hazeSource(menuHaze)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.64f))
+                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f), shape)
                         .pointerInput(Unit) { detectTapGestures(onTap = {}) }
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),

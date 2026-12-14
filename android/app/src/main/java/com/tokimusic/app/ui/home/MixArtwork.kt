@@ -8,7 +8,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Card
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,22 +83,18 @@ internal fun monthCoverTitle(monthKey: Int): AnnotatedString = buildAnnotatedStr
 private val mixCoverTitle = buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("MIX") } }
 
 @Composable
-internal fun MemoryFeatureArtwork(
+private fun MemoryFeatureArtwork(
     title: AnnotatedString,
     colors: List<Color>,
     modifier: Modifier = Modifier,
     songCount: Int? = null,
-    detail: Boolean = false,
 ) {
     Box(modifier.background(Brush.linearGradient(
         colors, start = Offset.Zero, end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     ))) {
         TokiText(
             title,
-            Modifier.align(Alignment.TopStart).then(
-                if (detail) Modifier.statusBarsPadding().padding(start = 72.dp, top = 16.dp, end = 16.dp)
-                else Modifier.padding(16.dp),
-            ),
+            Modifier.align(Alignment.TopStart).padding(16.dp),
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontFamily = InterFamily,
                 shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 2f), 8f),
@@ -108,6 +103,12 @@ internal fun MemoryFeatureArtwork(
         )
         if (songCount != null) MemoryCoverCount(songCount, Modifier.align(Alignment.BottomEnd).padding(12.dp))
     }
+}
+
+/** Color-only detail artwork; the shared scaffold blends its lower edge into the page. */
+@Composable
+internal fun MemoryDetailCover(color: Color, modifier: Modifier) {
+    Box(modifier.background(color))
 }
 
 @Composable
@@ -175,12 +176,7 @@ internal fun MixPlaylistScreen(
 
         DetailScaffold(
             coverUrl = "",
-            coverArtwork = {
-                MemoryFeatureArtwork(
-                    mixCoverTitle, listOf(coverColors.top, coverColors.bottom),
-                    Modifier.matchParentSize(), detail = true,
-                )
-            },
+            coverArtwork = { MemoryDetailCover(coverColors.top, Modifier.matchParentSize()) },
             coverName = title,
             palette = palette,
             pad = pad,

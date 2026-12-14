@@ -9,10 +9,10 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "261012"
+version = "0.2.0"
 val appVersion = version.toString()
-val appPackageName = "TokiMusicTest"
-val testInstallerUpgradeVersion = "26.12.13"
+val appPackageName = "TokiMusic"
+val installerUpgradeVersion = "0.2.0"
 
 // Compile the same Compose wide layouts and queue rules as the Android app.
 kotlin.sourceSets.named("main") {
@@ -90,9 +90,7 @@ compose.desktop {
             // test build with internal 0.1.31 is already installed).
             // 大改版同步轮：0.1.32 -> 0.1.33（产品版本号不变）。
             // Keep the MSI upgrade counter independent of the public Test number.
-            packageVersion = if (appPackageName == "TokiMusicTest") {
-                testInstallerUpgradeVersion
-            } else appVersion.substringBefore("-")
+            packageVersion = installerUpgradeVersion
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its

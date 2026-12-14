@@ -114,6 +114,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -166,6 +167,9 @@ import coil.compose.AsyncImage
 import com.tokimusic.app.data.lyric.LyricLine
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
+import com.tokimusic.app.ui.components.PadPopupWidthFraction
+import com.tokimusic.app.ui.components.PopupCornerRadius
+import com.tokimusic.app.ui.components.PopupEdgeInset
 import com.tokimusic.app.ui.components.TokiFloatingGlassSheet
 import com.tokimusic.app.ui.components.reportFloatingSheetContentHeight
 import com.tokimusic.app.data.lyric.YrcParser
@@ -558,12 +562,10 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
     val bottomFadeColor = coverColors.colorAt(
         miniProBottomFadeFraction(panelHeightPx, with(density) { 24.dp.toPx() }),
     )
-    Box(Modifier.fillMaxSize().then(Modifier.predictiveBackTransform(predictiveState))) {
-        // 本轮（0132）第 12 条：遮罩改「更多」页同款 0.32 黑（原为
-        // 全透明点按层）；点按关闭不变，面板画在它之后、面板内触摸
-        // 由面板先接。
+    Box(Modifier.fillMaxSize().then(if (pad) Modifier else Modifier.predictiveBackTransform(predictiveState))) {
+        // A clear tap-away layer, as in Mine and More.
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+            Modifier.fillMaxSize()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
         )
         // 歌词内容抽成 lambda：手机整幅、Pad 左半幅共用一份参数。
@@ -615,11 +617,16 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
             // 停靠形态推广到全部弹出面板）；第 9 条的模糊封面右半幅
             // 层保留在面板内（玻璃之上、歌词内容之下）。
             Box(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 24.dp)
-                    .navigationBarsPadding()
-                    .width(MiniProDockedWidthDp.dp).fillMaxHeight(0.72f)
-                    .clip(RoundedCornerShape(28.dp))
+                Modifier.align(AbsoluteAlignment.BottomRight)
+                    .fillMaxWidth(PadPopupWidthFraction).fillMaxHeight().clipToBounds(),
+            ) {
+              Box(
+                Modifier.align(AbsoluteAlignment.BottomRight)
+                    .fillMaxWidth()
+                    .navigationBarsPadding().padding(PopupEdgeInset)
+                    .fillMaxHeight(0.72f)
+                    .predictiveBackTransform(predictiveState)
+                    .clip(RoundedCornerShape(PopupCornerRadius))
                     .tokiContentGlassMiniPlayer(hazeState, proVeil)
                     .background(proSurface)
                     .onSizeChanged { panelHeightPx = it.height },
@@ -643,6 +650,7 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
                     )
                 }
                 proContent()
+              }
             }
         } else {
             // 手机：顶部半屏面板形态不变（0128），仅换同款玻璃底 + 拖柄。
@@ -2743,7 +2751,6 @@ internal fun MoreSheet(
 }
 
 /** MiniPlayer Pro 停靠宽（本轮 0132 第 12 条）：形态同「更多」页停靠面板，歌词需要更宽，自定 560dp。 */
-internal const val MiniProDockedWidthDp = 560
 
 /** Actions and lyric settings under the floating sheet's shared grip. */
 @Composable
