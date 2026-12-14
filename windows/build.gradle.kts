@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "261204"
+version = "261205"
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -50,14 +50,11 @@ tasks.test { useJUnitPlatform() }
 compose.desktop {
     application {
         mainClass = "com.tokimusic.desktop.MainKt"
+        // The Windows release shrinker removed Compose's desktop Font factory,
+        // causing a startup linkage failure in Test 261204. Package the original
+        // runtime JARs, as the working Gradle run/test classpath does.
         buildTypes.release.proguard {
-            // 0140: the plugin's default ProGuard (7.7.0) failed the Windows
-            // CI packaging on unresolved-reference warnings; the rules file
-            // covers the observed warning classes one by one. The version is
-            // also raised from the 7.7.0 default for wider class-file
-            // version tolerance on the runner's library set.
-            version.set("7.9.1")
-            configurationFiles.from(project.file("proguard-rules.pro"))
+            isEnabled.set(false)
         }
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
@@ -75,8 +72,8 @@ compose.desktop {
             // 0148: bumped 0.1.31 -> 0.1.32 for the same reason (the 0143
             // test build with internal 0.1.31 is already installed).
             // 大改版同步轮：0.1.32 -> 0.1.33（产品版本号不变）。
-            // Test 代号 261204（YYMMNN）映射为 jpackage 的 x.y.z：26.12.4。
-            packageVersion = "26.12.4"
+            // Test 代号 261205（YYMMNN）映射为 jpackage 的 x.y.z：26.12.5。
+            packageVersion = "26.12.5"
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its
