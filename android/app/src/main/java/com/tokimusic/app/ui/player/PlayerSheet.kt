@@ -143,7 +143,8 @@ fun PlayerSheet(
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit,
     onShowMore: () -> Unit,
-    onShowQueue: () -> Unit,
+    queueOpen: Boolean = false,
+    onQueueOpenChange: (Boolean) -> Unit = {},
     onProTrigger: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -226,7 +227,8 @@ fun PlayerSheet(
                     onOpenArtist = onOpenArtist,
                     onOpenQqArtist = onOpenQqArtist,
                     onShowMore = onShowMore,
-                    onShowQueue = onShowQueue,
+                    queueOpen = queueOpen,
+                    onQueueOpenChange = onQueueOpenChange,
                 )
             }
         }
@@ -279,7 +281,7 @@ fun PlayerSheet(
             )
         }
 
-        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value, coverAnchor) {
+        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value, coverAnchor, queueOpen) {
             awaitPointerEventScope {
                 while (true) {
                     val downEvent = awaitPointerEvent(PointerEventPass.Initial)
@@ -315,7 +317,7 @@ fun PlayerSheet(
                                     mode = if (startP >= 0.999f) {
                                         // expanded：只认顶部 40% 起始区的下拉，
                                         // 避免劫持歌词滚动/横滑切视图。
-                                        if (dy > 0f && coverAnchor == PlayerCoverAnchor.Big && startPos.y < heightPx * 0.4f) 2 else 3
+                                        if (dy > 0f && !queueOpen && coverAnchor == PlayerCoverAnchor.Big && startPos.y < heightPx * 0.4f) 2 else 3
                                     } else {
                                         1
                                     }
@@ -514,7 +516,8 @@ fun PlayerSheet(
                             onOpenArtist = onOpenArtist,
                             onOpenQqArtist = onOpenQqArtist,
                             onShowMore = onShowMore,
-                            onShowQueue = onShowQueue,
+                            queueOpen = queueOpen,
+                            onQueueOpenChange = onQueueOpenChange,
                             coverOverlayActive = overlayActive,
                             sheetMode = true,
                             onCoverAnchor = { if (it != coverAnchor) coverAnchorName = it.name },

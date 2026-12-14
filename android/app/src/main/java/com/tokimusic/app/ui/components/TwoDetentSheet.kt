@@ -24,7 +24,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Velocity
@@ -55,12 +59,33 @@ import kotlin.math.abs
 
 internal const val PartialSheetOffset = 1f / 3f
 private val SheetInset = 12.dp // Half the shared 24dp content padding.
+private val SheetGripHeight = 28.dp
 private val SheetShape = RoundedCornerShape(28.dp)
 
-internal fun sheetSettleOffset(offset: Float, velocity: Float): Float = when {
-    velocity < -900f -> 0f
-    velocity > 900f -> if (offset > PartialSheetOffset * 0.6f) 1f else PartialSheetOffset
-    else -> listOf(0f, PartialSheetOffset, 1f).minByOrNull { abs(it - offset) } ?: PartialSheetOffset
+/** The content height includes the handle. Unknown or tall content can use all safe space. */
+internal fun sheetMinOffset(contentHeightPx: Float?, safeHeightPx: Float): Float {
+    if (contentHeightPx == null || safeHeightPx <= 0f) return 0f
+    return (1f - contentHeightPx / safeHeightPx).coerceIn(0f, 1f)
+}
+
+internal fun sheetSettleOffset(offset: Float, velocity: Float, minOffset: Float = 0f): Float {
+    val partialOffset = maxOf(PartialSheetOffset, minOffset)
+    val position = offset.coerceIn(minOffset, 1f)
+    val dismissVelocityThreshold = minOffset + (partialOffset - minOffset) * 0.6f
+    return when {
+        velocity < -900f -> minOffset
+        velocity > 900f -> if (position > dismissVelocityThreshold || partialOffset == minOffset) 1f else partialOffset
+        else -> listOf(minOffset, partialOffset, 1f).minByOrNull { abs(it - position) } ?: partialOffset
+    }
+}
+
+internal val LocalFloatingSheetContentHeight = compositionLocalOf<((Int?) -> Unit)?> { null }
+
+/** Put inside verticalScroll and before content padding to report unconstrained content height. */
+@Composable
+internal fun Modifier.reportFloatingSheetContentHeight(): Modifier {
+    val reportHeight = LocalFloatingSheetContentHeight.current
+    return if (reportHeight == null) this else onSizeChanged { reportHeight(it.height) }
 }
 
 /** Shared shell and glass palette for Mine, player More and Listen Together. */
@@ -71,6 +96,7 @@ fun TokiFloatingGlassSheet(
     hazeState: HazeState?,
     coverColors: CoverColors? = null,
     onBackToParent: (() -> Unit)? = null,
+    pageTint: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val fallbackHaze = remember { HazeState() }
@@ -89,7 +115,7 @@ fun TokiFloatingGlassSheet(
             onDismiss = onDismiss,
             onBackToParent = onBackToParent,
             background = if (hazeState == null) Modifier.background(MaterialTheme.colorScheme.surface)
-                else tokiSheetGlassModifier(hazeState),
+                else tokiSheetGlassModifier(hazeState, pageTint),
             content = content,
         )
     }
@@ -113,7 +139,12 @@ private fun TokiTwoDetentSheet(
     val scope = rememberCoroutineScope()
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     var closing by remember { mutableStateOf(false) }
+    var contentHeightPx by remember { mutableStateOf<Int?>(null) }
+    val onContentHeightChanged = remember { { pixels: Int? ->
+        contentHeightPx = pixels?.takeIf { it > 0 }
+    } }
     val offset = remember { Animatable(if (reduceMotion) PartialSheetOffset else 1f) }
+    var visibleMinOffset by remember { mutableStateOf(0f) }
     LaunchedEffect(reduceMotion) {
         if (!closing) {
             if (reduceMotion) offset.snapTo(PartialSheetOffset)
@@ -125,27 +156,17 @@ private fun TokiTwoDetentSheet(
             closing = true
             if (reduceMotion) currentOnDismiss()
             else scope.launch {
+                offset.snapTo(offset.value.coerceAtLeast(visibleMinOffset))
                 offset.animateTo(1f, TokiMotion.exitTween())
                 currentOnDismiss()
             }
         }
     }
-    val settle: (Float) -> Unit = { velocity ->
-        if (!closing) {
-            val target = sheetSettleOffset(offset.value, velocity)
-            if (target == 1f) dismissAnimated()
-            else scope.launch {
-                if (reduceMotion) offset.snapTo(target)
-                else offset.animateTo(target, TokiMotion.surfaceEnter())
-            }
-        }
-    }
-    val latestSettle by rememberUpdatedState(settle)
     var predictiveStart by remember { mutableStateOf<Float?>(null) }
     PredictiveBackPreview(
         onProgress = { progress, _ ->
             if (onBackToParent == null && !closing) {
-                val start = predictiveStart ?: offset.value.also { predictiveStart = it }
+                val start = predictiveStart ?: offset.value.coerceAtLeast(visibleMinOffset).also { predictiveStart = it }
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     offset.snapTo(start + progress * (1f - start) * 0.6f)
                 }
@@ -172,11 +193,28 @@ private fun TokiTwoDetentSheet(
         } + SheetInset
         val travel = (maxHeight - top - bottom).coerceAtLeast(0.dp)
         val travelPx = with(density) { travel.toPx() }.coerceAtLeast(1f)
-        val progress = offset.value.coerceIn(0f, 1f)
+        val measuredHeight = contentHeightPx?.let { it + with(density) { SheetGripHeight.toPx() } }
+        val minOffset = sheetMinOffset(measuredHeight, travelPx)
+        SideEffect { visibleMinOffset = minOffset }
+        val partialOffset = maxOf(PartialSheetOffset, minOffset)
+        val progress = offset.value.coerceIn(minOffset, 1f)
+        val settle: (Float) -> Unit = { velocity ->
+            if (!closing) {
+                val target = sheetSettleOffset(offset.value, velocity, minOffset)
+                if (target == 1f) dismissAnimated()
+                else scope.launch {
+                    if (reduceMotion) offset.snapTo(target)
+                    else offset.animateTo(target, TokiMotion.surfaceEnter())
+                }
+            }
+        }
+        val latestSettle by rememberUpdatedState(settle)
+        val latestMinOffset by rememberUpdatedState(minOffset)
+        val latestPartialOffset by rememberUpdatedState(partialOffset)
         val moveBy: (Float) -> Float = { delta ->
             if (closing) 0f else {
-                val start = offset.value
-                val end = (start + delta / travelPx).coerceIn(0f, 1f)
+                val start = offset.value.coerceIn(minOffset, 1f)
+                val end = (start + delta / travelPx).coerceIn(minOffset, 1f)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.snapTo(end) }
                 (end - start) * travelPx
             }
@@ -185,7 +223,7 @@ private fun TokiTwoDetentSheet(
         val nested = remember {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                    if (source == NestedScrollSource.UserInput && available.y < 0f && offset.value > 0.001f)
+                    if (source == NestedScrollSource.UserInput && available.y < 0f && offset.value > latestMinOffset + 0.001f)
                         Offset(0f, currentMoveBy(available.y)) else Offset.Zero
 
                 override fun onPostScroll(
@@ -197,7 +235,7 @@ private fun TokiTwoDetentSheet(
                         Offset(0f, currentMoveBy(available.y)) else Offset.Zero
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
-                    if (available.y < -900f && offset.value > 0.001f) {
+                    if (available.y < -900f && offset.value > latestMinOffset + 0.001f) {
                         latestSettle(available.y)
                         return available
                     }
@@ -205,7 +243,7 @@ private fun TokiTwoDetentSheet(
                 }
 
                 override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                    if (offset.value > 0.001f && abs(offset.value - PartialSheetOffset) > 0.001f) {
+                    if (offset.value > latestMinOffset + 0.001f && abs(offset.value - latestPartialOffset) > 0.001f) {
                         latestSettle(available.y)
                         return available
                     }
@@ -242,7 +280,7 @@ private fun TokiTwoDetentSheet(
                         onDragStopped = { velocity -> settle(velocity) },
                     ),
             ) {
-                Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().height(SheetGripHeight), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(32.dp, 4.dp).background(
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
@@ -250,7 +288,9 @@ private fun TokiTwoDetentSheet(
                         ),
                     )
                 }
-                content()
+                CompositionLocalProvider(LocalFloatingSheetContentHeight provides onContentHeightChanged) {
+                    content()
+                }
             }
         }
     }

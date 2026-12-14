@@ -98,6 +98,7 @@ import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,6 +125,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.components.OverlayTitleHeader
+import com.tokimusic.app.ui.components.LocalFloatingSheetContentHeight
 import com.tokimusic.app.ui.components.TokiFloatingGlassSheet
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -315,6 +317,8 @@ fun SettingsOverlay(
     // Q12-2 定弹窗而非底部 sheet）。
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
     val sheetBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)
+    var headerHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
     TokiFloatingGlassSheet(
         onDismiss = onClose,
         hazeState = hazeState,
@@ -326,7 +330,7 @@ fun SettingsOverlay(
                 OverlayTitleHeader(
                     title = stringResource(activeSub.titleRes),
                     onBack = backToParent,
-                    onHeightMeasured = {},
+                    onHeightMeasured = { headerHeight = it },
                     hazeState = hazeState,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                         .then(if (pad) Modifier.widthIn(max = 720.dp) else Modifier),
@@ -365,6 +369,27 @@ fun SettingsOverlay(
                 // 大排查 B3：本页的滚动状态从 sheet 作用域的 map 里取（没有
                 // 就新建一个记进去），进出二级页不再丢位置。
                 val listState = remember(targetSub) { listStates.getOrPut(targetSub) { LazyListState() } }
+                val reportHeight = LocalFloatingSheetContentHeight.current
+                if (reportHeight != null) {
+                    LaunchedEffect(listState, targetSub, density, bottomPadding, pad) {
+                        snapshotFlow {
+                            if (targetSub != sub) return@snapshotFlow false to null
+                            val layout = listState.layoutInfo
+                            val items = layout.visibleItemsInfo
+                            // Never guess heights of unmeasured lazy rows. Tall/partially
+                            // composed lists get the full safe height and keep scrolling.
+                            val naturalHeight = if (items.isNotEmpty() && items.size == layout.totalItemsCount) {
+                                val start = items.minOf { it.offset }
+                                val end = items.maxOf { it.offset + it.size }
+                                val header = if (targetSub == null) 0 else with(density) { headerHeight.roundToPx() }
+                                val extra = if (pad && bottomPadding != androidx.compose.ui.unit.Dp.Unspecified)
+                                    with(density) { bottomPadding.roundToPx() } else 0
+                                end - start + layout.beforeContentPadding + layout.afterContentPadding + header + extra
+                            } else null
+                            true to naturalHeight
+                        }.collect { (isActive, height) -> if (isActive) reportHeight(height) }
+                    }
+                }
                 // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。
                 LazyColumn(
                     state = listState,

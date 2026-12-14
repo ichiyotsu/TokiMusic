@@ -78,9 +78,7 @@ object TokiGlassParams {
     const val noise: Float = 0.02f
     const val darkTintAlpha: Float = 0.30f
 
-    // No window tint. Cards use a separate blur with the app's theme color.
-    val sheetBlurRadius: Dp = 24.dp
-    val sheetButtonBlurRadius: Dp = 16.dp
+    // Sheet content keeps a more legible tint without a separate blur recipe.
     const val sheetButtonVeilAlpha: Float = 0.84f
 
     // 兼容旧命名：强档即全局档，数值与上面完全一致。
@@ -298,39 +296,15 @@ fun tokiChromeGlassModifier(
     veilAlpha: Float = TokiGlassParams.veilAlpha,
 ): Modifier = Modifier.tokiChromeGlass(state, veilColor, veilAlpha)
 
-/** Untinted whole-window blur; use the theme surface only when sampling fails. */
-internal fun tokiSheetBlurStyle(fallback: Color): HazeBlurStyle = HazeBlurStyle {
-    blurEnabled(true)
-    blurRadius(TokiGlassParams.sheetBlurRadius)
-    noiseFactor(0f)
-    backgroundColor(Color.Transparent)
-    colorEffects(emptyList())
-    fallbackColorEffect(HazeColorEffect.tint(fallback))
-}
-
+/** Floating sheets use the bottom bar's content-source frost, not a second blur recipe. */
 @Composable
-fun tokiSheetGlassModifier(state: HazeState): Modifier =
-    Modifier.hazeBlur(
-        input = HazeInput.Sources(state),
-        style = tokiSheetBlurStyle(MaterialTheme.colorScheme.surface),
-        performanceMode = HazePerformanceMode.Quality,
-    )
+fun tokiSheetGlassModifier(state: HazeState, pageTint: Color? = null): Modifier =
+    Modifier.tokiChromeGlass(state, veilColor = pageTint)
 
-/** Card layer: frost the already-drawn window and tint it with the app theme. */
+/** Sheet cards keep the same content-source frost with their own readable theme veil. */
 @Composable
 fun Modifier.tokiSheetButtonGlass(state: HazeState, veilColor: Color): Modifier =
-    hazeBlur(
-        input = HazeInput.Backdrop(state),
-        style = HazeBlurStyle {
-            blurEnabled(true)
-            blurRadius(TokiGlassParams.sheetButtonBlurRadius)
-            noiseFactor(TokiGlassParams.noise)
-            backgroundColor(Color.Transparent)
-            colorEffects(emptyList())
-            fallbackColorEffect(HazeColorEffect.tint(veilColor))
-        },
-        performanceMode = HazePerformanceMode.Quality,
-    ).background(veilColor.copy(alpha = TokiGlassParams.sheetButtonVeilAlpha))
+    tokiChromeGlass(state, veilColor = veilColor, veilAlpha = TokiGlassParams.sheetButtonVeilAlpha)
 
 /** Theme roles used by content cards and their interactive accents. */
 data class TokiSheetGlassStyle(

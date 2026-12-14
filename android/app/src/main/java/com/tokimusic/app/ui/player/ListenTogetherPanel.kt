@@ -44,9 +44,12 @@ import com.tokimusic.app.data.api.parseLtInvite
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.TokiFloatingGlassSheet
+import com.tokimusic.app.ui.components.reportFloatingSheetContentHeight
 import com.tokimusic.app.ui.components.TokiSettingsCard
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.theme.CoverColors
+import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import dev.chrisbanes.haze.HazeState
 
 /**
@@ -68,13 +71,20 @@ fun ListenTogetherPanel(
     val profile by vm.profile.collectAsState()
     val playerState by vm.player.state.collectAsState()
     val context = LocalContext.current
-    TokiFloatingGlassSheet(onDismiss = onDismiss, hazeState = hazeState, coverColors = coverColors) {
+    val lightMode = !LocalDarkTheme.current
+    TokiFloatingGlassSheet(
+        onDismiss = onDismiss,
+        hazeState = hazeState,
+        coverColors = coverColors,
+        pageTint = coverColors?.let { detailCoverThemeFor(it, lightMode = lightMode).container },
+    ) {
         Column(
-            Modifier.weight(1f)
+            Modifier.weight(1f, fill = false)
                 .align(Alignment.CenterHorizontally)
                 .then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .reportFloatingSheetContentHeight()
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

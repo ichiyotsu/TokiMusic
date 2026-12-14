@@ -15,4 +15,18 @@ class TwoDetentSheetTest {
         assertEquals(PartialSheetOffset, sheetSettleOffset(0.04f, 1000f), 0.0001f)
         assertEquals(1f, sheetSettleOffset(PartialSheetOffset, 1000f), 0.0001f)
     }
+    @Test fun shortContentIsTheExpansionLimit() {
+        val minOffset = sheetMinOffset(contentHeightPx = 330f, safeHeightPx = 900f)
+        assertEquals(0.6333333f, minOffset, 0.0001f)
+        assertEquals(minOffset, sheetSettleOffset(0f, -1200f, minOffset), 0.0001f)
+        assertEquals(minOffset, sheetSettleOffset(0.65f, 0f, minOffset), 0.0001f)
+        assertEquals(1f, sheetSettleOffset(0.68f, 1200f, minOffset), 0.0001f)
+    }
+
+    @Test fun tallOrUnmeasuredContentRetainsSafeViewportForScrolling() {
+        assertEquals(0f, sheetMinOffset(contentHeightPx = 1000f, safeHeightPx = 900f), 0.0001f)
+        assertEquals(0f, sheetMinOffset(contentHeightPx = null, safeHeightPx = 900f), 0.0001f)
+        assertEquals(0f, sheetMinOffset(contentHeightPx = 330f, safeHeightPx = 240f), 0.0001f)
+        assertEquals(0f, sheetSettleOffset(PartialSheetOffset, -1200f), 0.0001f)
+    }
 }

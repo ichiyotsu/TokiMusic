@@ -10,12 +10,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -226,6 +228,21 @@ import com.tokimusic.app.ui.components.TokiText
     var userBrowsing by remember { mutableStateOf(false) }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(isDragged) { if (isDragged) userBrowsing = true }
+    var lastVisibleSecondaryLines by remember {
+        mutableStateOf(showTranslation to showRomaji)
+    }
+    LaunchedEffect(showTranslation, showRomaji) {
+        val visibleSecondaryLines = showTranslation to showRomaji
+        if (visibleSecondaryLines != lastVisibleSecondaryLines) {
+            lastVisibleSecondaryLines = visibleSecondaryLines
+            // The row heights above the current line may all change. Request the active index
+            // for the same remeasure, not a scroll delta based on an old row height. The list's
+            // top content padding already places offset zero at the playback anchor.
+            if (!userBrowsing && !isDragged && active >= 0 && viewportH > 0) {
+                listState.requestScrollToItem(active)
+            }
+        }
+    }
     LaunchedEffect(active, viewportH, userBrowsing, springRunning) {
         if (active >= 0 && viewportH > 0 && !userBrowsing && !springRunning) {
             // 0.1.21 第 6 项：跟随滚动改平滑——当前行已在视口内时用
@@ -439,7 +456,6 @@ private fun LyricLineRow(
     // 第六轮第 27 项：文本实宽（onTextLayout 量），可点区 = 实宽 + 8dp、
     // 贴向文本一侧；右侧空白不接点击，透传给父级手势（单击回封面、双击沉浸）。
     var textWidthPx by remember { mutableIntStateOf(0) }
-    var rowHeightPx by remember { mutableIntStateOf(0) }
     // Distance blur is independent from the viewport's symmetric alpha mask.
     // 两者取大：边缘带内的行走位置模糊，中间区域的行按与当前行的
     // 距离模糊。距离模糊随焦点移动用 300ms tween 平滑过渡（不跳
@@ -472,7 +488,6 @@ private fun LyricLineRow(
     }
     Box(
         Modifier.fillMaxWidth()
-            .onSizeChanged { rowHeightPx = it.height }
             .graphicsLayer {
                 alpha = enterAlpha.value * (springAlpha?.value ?: 1f) * focusAlpha
                 translationY = enterOffsetY.value + (springOffset?.value ?: 0f)
@@ -491,7 +506,10 @@ private fun LyricLineRow(
             else textColor.copy(alpha = if (isPlayed) 0.75f else 0.85f)
         val smallColor = if (isActive) dimColor
             else textColor.copy(alpha = if (isPlayed) 0.3f else 0.4f)
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             if (romajiShown) {
                 // 原文小字（上）：当前句提亮到接近主行（图一原文
                 // 当前句为白色），非当前弱化。
@@ -504,7 +522,7 @@ private fun LyricLineRow(
                     color = if (isActive) textColor else smallColor,
                     maxLines = Int.MAX_VALUE,
                     overflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 TokiText(
                     line.romaji!!,
@@ -515,7 +533,7 @@ private fun LyricLineRow(
                     color = mainColor,
                     maxLines = Int.MAX_VALUE,
                     overflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     onTextLayout = { result ->
                         textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
                     },
@@ -530,7 +548,7 @@ private fun LyricLineRow(
                     color = mainColor,
                     maxLines = Int.MAX_VALUE,
                     overflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = if (translationShown) 2.dp else 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     onTextLayout = { result ->
                         textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
                     },
@@ -545,19 +563,23 @@ private fun LyricLineRow(
                 color = smallColor,
                 maxLines = Int.MAX_VALUE,
                 overflow = TextOverflow.Clip,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         // 第六轮第 27 项：点歌词行跳到行首（行级跳转，第五轮第 6 项）——
         // 但只有文本区可点（实宽 + 8dp 容差）；右侧空白留给父级手势，
         // 不再整行接点击。无水波纹，避免破坏歌词排版。
-        if (textWidthPx > 0 && rowHeightPx > 0) {
-            Box(
-                Modifier.align(Alignment.TopStart)
-                    .width(with(density) { (textWidthPx + 8.dp.toPx()).toDp() })
-                    .height(with(density) { rowHeightPx.toDp() })
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSeek(lyricSeekTargetMs(line)) },
-            )
+        if (textWidthPx > 0) {
+            // Measure after the text. A normal sibling with the previous row height would
+            // keep the Box at that height forever when translation or romaji is switched off.
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    Modifier.align(Alignment.TopStart)
+                        .width(with(density) { (textWidthPx + 8.dp.toPx()).toDp() })
+                        .fillMaxHeight()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSeek(lyricSeekTargetMs(line)) },
+                )
+            }
         }
     }
 }
