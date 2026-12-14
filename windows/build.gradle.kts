@@ -9,9 +9,10 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "261210"
+version = "261009"
 val appVersion = version.toString()
 val appPackageName = "TokiMusicTest"
+val testInstallerUpgradeVersion = "26.12.10"
 
 tasks.processResources {
     inputs.property("appVersion", appVersion)
@@ -83,9 +84,9 @@ compose.desktop {
             // 0148: bumped 0.1.31 -> 0.1.32 for the same reason (the 0143
             // test build with internal 0.1.31 is already installed).
             // 大改版同步轮：0.1.32 -> 0.1.33（产品版本号不变）。
-            // Map the Test YYMMNN build number to jpackage's numeric version.
+            // Keep the MSI upgrade counter independent of the public Test number.
             packageVersion = if (appPackageName == "TokiMusicTest") {
-                appVersion.chunked(2).joinToString(".") { it.toInt().toString() }
+                testInstallerUpgradeVersion
             } else appVersion.substringBefore("-")
             description = "TokiMusic for Windows"
             vendor = "Toki"
