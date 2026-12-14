@@ -1,45 +1,28 @@
 name: Android
-
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
-
 permissions:
-  contents: read
-
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
-
+  contents: write
 jobs:
-  build:
-    name: Unit tests + debug APK
+  create-verified-release-tag:
+    if: github.ref == 'refs/heads/akiho/tag-android-020-reissue'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: "platforms;android-37.0 build-tools;37.0.0"
-
-      - name: Unit tests
-        working-directory: android
-        run: chmod +x ./gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
-
-      - name: Assemble debug APK
-        working-directory: android
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tokimusic-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          fetch-depth: 2
+      - name: Create the Android 0.2.0 source tag without moving the withdrawn tag
+        shell: bash
+        env:
+          RELEASE_SOURCE: 2df1c326f5451ef64bb70a84a8fa44d4b4947ebe
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^1)" = "$RELEASE_SOURCE"
+          git diff --quiet "$RELEASE_SOURCE" HEAD -- . ':(exclude).github/workflows/android.yml'
+          ref=refs/tags/0.2.0
+          old="$(git ls-remote --refs origin "$ref")"
+          if [[ -n "$old" ]]; then
+            test "$(printf '%s\n' "$old" | cut -f1)" = "$RELEASE_SOURCE"
+          else
+            git push origin "$RELEASE_SOURCE:$ref"
+          fi
