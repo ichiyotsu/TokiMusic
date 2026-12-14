@@ -580,7 +580,7 @@
     <string name="err_qq_session_no_data">QQ GetSession 未返回 data</string>
     <string name="err_qq_session_no_session">QQ GetSession 未返回 session</string>
     <string name="err_unknown">未知错误</string>
-    <string name="msg_retrospective_name">%1$d年%2$d月回顾</string>
+    <string name="msg_retrospective_name">音乐回忆 · %1$d月</string>
     <string name="err_network">网络错误</string>
     <string name="detail_resume">继续播放</string>
     <string name="onboarding_welcome">欢迎使用 TokiMusic</string>

@@ -576,7 +576,7 @@
     <string name="err_qq_session_no_data">QQ GetSession が data を返しませんでした</string>
     <string name="err_qq_session_no_session">QQ GetSession が session を返しませんでした</string>
     <string name="err_unknown">不明なエラー</string>
-    <string name="msg_retrospective_name">%1$d年%2$d月の振り返り</string>
+    <string name="msg_retrospective_name">音楽の思い出 · %1$d月</string>
     <string name="err_network">ネットワークエラー</string>
     <string name="detail_resume">再開</string>
     <string name="onboarding_welcome">TokiMusic へようこそ</string>

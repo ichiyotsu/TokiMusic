@@ -1,5 +1,7 @@
 package com.tokimusic.desktop.data.api
 
+import com.tokimusic.desktop.data.playlistArtworkUrl
+
 import com.tokimusic.desktop.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -338,7 +340,7 @@ class NeteaseClient(
     }
     private fun parsePlaylist(o: JSONObject): Playlist {
         val creator = o.optJSONObject("creator")
-        return Playlist(o.optLong("id"), o.optString("name"), o.optString("coverImgUrl", o.optString("picUrl")), o.optInt("trackCount"), creator?.optString("nickname") ?: "", creator?.optLong("userId") ?: 0, o.optBoolean("subscribed"), o.optLong("playCount"), o.optString("description"))
+        return Playlist(o.optLong("id"), o.optString("name"), sequenceOf("coverImgUrl", "picUrl", "imgUrl").mapNotNull { playlistArtworkUrl(o.optString(it)) }.firstOrNull().orEmpty(), o.optInt("trackCount"), creator?.optString("nickname") ?: "", creator?.optLong("userId") ?: 0, o.optBoolean("subscribed"), o.optLong("playCount"), o.optString("description"))
     }
     private fun parseAlbum(o: JSONObject): Album {
         val ar = o.optJSONArray("artists") ?: JSONArray()

@@ -428,6 +428,11 @@ fun TokiMusicApp(
             ?.takeIf { it.first == currentDetailKey }
             ?.second
             ?.let { detailCoverTheme(it.top, it.bottom, theme.lightMode) }
+        val detailEdgeColor = if (currentDetailKey != null) {
+            detailTheme?.let {
+                androidx.compose.ui.graphics.lerp(it.container, it.accent, 0.50f).copy(alpha = 0.85f)
+            } ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+        } else null
         // Detail chrome always has a soft edge, even before the first scroll.
         // Light glass needs more separation from the similarly light detail canvas.
         var detailScrolled by remember { mutableStateOf(false) }
@@ -685,6 +690,7 @@ fun TokiMusicApp(
                                     chipContainerColor = detailTheme?.container,
                                     chipContentColor = detailTheme?.onContainer,
                                     shadowAlpha = detailShadowAlpha,
+                                    detailEdgeColor = detailEdgeColor,
                                     // 第三轮第 5 项：淡入/上移只作用在标题 chip 上
                                     // （titleAlpha/titleOffsetY），返回 chip 一直显示。
                                     titleAlpha = effectiveTitleAlpha,
@@ -721,6 +727,7 @@ fun TokiMusicApp(
                                                     containerColor = detailTheme?.container,
                                                     contentColor = detailTheme?.onContainer,
                                                     shadowAlpha = detailShadowAlpha,
+                                                    detailEdgeColor = detailEdgeColor,
                                                     onClick = toggleFav,
                                                 )
                                             }
@@ -738,6 +745,7 @@ fun TokiMusicApp(
                                                     containerColor = detailTheme?.container,
                                                     contentColor = detailTheme?.onContainer,
                                                     shadowAlpha = detailShadowAlpha,
+                                                    detailEdgeColor = detailEdgeColor,
                                                     onClick = toggleFollow,
                                                 )
                                             }

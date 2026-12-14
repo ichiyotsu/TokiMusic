@@ -154,10 +154,14 @@ import com.tokimusic.app.ui.components.TokiText
     // 和“我喜欢的音乐”（取消喜欢走 /like，不走删歌接口）不算。
     val isOwnPlaylist = pl.creatorId != 0L && pl.creatorId == profile?.uid && !pl.name.contains("喜欢的音乐")
     LaunchedEffect(pl.name) { onTitle(pl.name) }
-    val coverColors = rememberCoverColors(playlistId, pl.coverUrl)
+    val imageCoverColors = rememberCoverColors(playlistId, pl.coverUrl)
     // 2026-12-11 第 1 项：封面主题色板；批次 A 第 3 项起恒有
     // （detailPagePalette），同时上报根层供顶栏与 MiniPlayer 使用。
     val lightMode = !LocalDarkTheme.current
+    val coverColors = memoryMonth?.let { month ->
+        val artwork = com.tokimusic.app.player.Retrospective.coverColors(month, darkTheme = !lightMode)
+        com.tokimusic.app.ui.theme.CoverColors(artwork.first(), artwork.last())
+    } ?: imageCoverColors
     val pagePalette = detailPagePalette(coverColors, lightMode)
     val detailTheme = pagePalette.controls
     LaunchedEffect(coverColors) {

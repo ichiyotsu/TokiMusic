@@ -222,8 +222,7 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
-            item(key = "mix") { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }
-            musicMemoryItems(home.retrospectives, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }, onOpenPlaylist)
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -244,8 +243,7 @@ fun HomeScreen(
                     FilledTonalButton(onClick = onOpenLogin, Modifier.height(56.dp)) { TokiText(stringResource(R.string.home_go_login)) }
                 }
             }
-            item(key = "mix") { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }
-            musicMemoryItems(home.retrospectives, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }, onOpenPlaylist)
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
@@ -406,8 +404,7 @@ fun HomeScreen(
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
         // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
-        item(key = "mix") { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }
-        musicMemoryItems(home.retrospectives, onOpenPlaylist)
+        musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.mixes, mixLikedSongs, onOpenMix) }, onOpenPlaylist)
 
     }
         Box(
@@ -427,6 +424,7 @@ fun HomeScreen(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.musicMemoryItems(
     months: List<Pair<Int, List<Song>>>,
+    mixCard: @Composable () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
 ) {
     item(key = "music-memory") {
@@ -436,6 +434,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.musicMemoryItems(
                 Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.titleLarge,
             )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item(key = "memory-mix") { mixCard() }
+                items(months, key = { it.first }) { (monthKey, _) ->
+                    RetrospectiveCard(monthKey) {
+                        onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
+                    }
+                }
+            }
             if (months.isEmpty()) {
                 TokiText(
                     stringResource(R.string.home_music_memory_empty),
@@ -443,17 +452,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.musicMemoryItems(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-            } else {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(months, key = { it.first }) { (monthKey, _) ->
-                        RetrospectiveCard(monthKey) {
-                            onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
-                        }
-                    }
-                }
             }
         }
     }
@@ -745,52 +743,18 @@ private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifie
     }
 }
 
-/**
- * 回顾歌单卡（0.1.20 第 6 项）：与每日推荐卡同版式（200/260），
- * 内容走生成封面（本轮 0125 第 6 项，见 [RetrospectiveCoverCard]）。
- */
+/** Generated monthly artwork. The date is part of the cover, not a second row title. */
 @Composable
 private fun RetrospectiveCard(monthKey: Int, onClick: () -> Unit) {
-    RetrospectiveCoverCard(
-        monthKey = monthKey,
-        wide = false,
-        modifier = Modifier.height(195.dp).aspectRatio(200f / 260f),
-        onClick = onClick,
-    )
-}
-
-/**
- * 回顾生成封面歌单卡（本轮 0125 第 6 项）：封面不用图片——
- * Retrospective.coverColors 按年月种子选的同类色 3 色做 45° 渐变
- * （深/浅两套按主题选，同月恒定）。
- * 本轮（0128）第 11 条改版：大字标题混排字重——月份缩写（"NOV"）
- * Bold + 年份（"'26"）Regular，字号比旧版大一档，白色 75% 不透
- * 明度；副标「回顾 · 11月」移到卡片左下角；旧版左下的统计
- * 小字（「N 首 · TokiMusic」）整行删除。wide 宽卡宽度随标题内容
- * 收拢（调用方不再给满宽/比例），高度 = 标题 + 40dp 间隔 + 副标；
- * 窄版（回顾横排）尺寸由调用方固定，副标靠 weight 间隔沉底。
- * 本轮（0137）：原宽卡形态服务于已删除的「音乐记忆」当前月卡，
- * 宽卡调用方随之删除；本组件现仅由 [RetrospectiveCard] 以窄版
- * 调用，wide 分支保留（与 0.1.28 生成封面实现一致，不另改版式）。
- */
-@Composable
-private fun RetrospectiveCoverCard(
-    monthKey: Int,
-    wide: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
     val darkTheme = com.tokimusic.app.ui.theme.LocalDarkTheme.current
     val colors = com.tokimusic.app.player.Retrospective.coverColors(monthKey, darkTheme)
     Card(
         onClick = onClick,
-        modifier = modifier,
+        modifier = Modifier.size(140.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        // wide：Box/Column 按内容收拢（卡宽高由内容定）；窄版：调用方
-        // 已把卡尺寸钉死，Box/Column 填满、副标靠 weight 间隔沉底。
-        Box(Modifier.then(if (wide) Modifier else Modifier.fillMaxSize())) {
+        Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.matchParentSize().background(
                     Brush.linearGradient(
@@ -800,7 +764,7 @@ private fun RetrospectiveCoverCard(
                     ),
                 ),
             )
-            Column(Modifier.then(if (wide) Modifier else Modifier.fillMaxSize()).padding(16.dp)) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
                 // 混排字重：撇号前 Bold、撇号起 Regular（0128 第 11 条）。
                 val rawTitle = com.tokimusic.app.player.Retrospective.coverTitle(monthKey)
                 val split = rawTitle.indexOf('\'')
@@ -820,7 +784,7 @@ private fun RetrospectiveCoverCard(
                 }
                 TokiText(
                     titleText,
-                    style = (if (wide) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge).copy(
+                    style = MaterialTheme.typography.headlineMedium.copy(
                         fontFamily = com.tokimusic.app.ui.theme.InterFamily,
                         shadow = androidx.compose.ui.graphics.Shadow(
                             color = Color.Black.copy(alpha = 0.3f),
@@ -831,18 +795,7 @@ private fun RetrospectiveCoverCard(
                     color = Color.White.copy(alpha = 0.75f),
                     maxLines = 1,
                 )
-                if (wide) {
-                    Spacer(Modifier.height(40.dp))
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                TokiText(
-                    com.tokimusic.app.player.Retrospective.coverSubtitle(monthKey, stringResource(R.string.retrospective_cover_subtitle)),
-                    style = if (wide) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    color = Color.White.copy(alpha = 0.92f),
-                    maxLines = 1,
-                )
+
             }
         }
     }

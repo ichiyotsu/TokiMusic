@@ -53,3 +53,10 @@ The launcher icon's music glyph is from **Font Awesome Free** 7.3.1
 (the "music" icon), licensed under **CC BY 4.0**
 (https://fontawesome.com/license/free). The icon itself is the Android
 app's adaptive launcher icon flattened onto its white background.
+
+## Inter — SIL Open Font License 1.1
+
+The Windows app uses the Inter font by The Inter Project Authors.
+`fonts/inter_bold.ttf` is a static instance of the existing bundled
+Inter variable font (weight 700, optical size 14). See
+`Inter-OFL-1.1.txt` for the copyright and redistribution terms.

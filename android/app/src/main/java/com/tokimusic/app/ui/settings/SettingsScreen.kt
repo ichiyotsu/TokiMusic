@@ -599,8 +599,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 .then(settingsGroupEnterModifier("main-avatar", 0, shownGroups))
                 .then(
                     if (avatarSheetGlass != null) {
-                        Modifier.clip(RoundedCornerShape(20.dp))
-                            .tokiSheetButtonGlass(avatarSheetGlass.hazeState, avatarSheetGlass.veilColor)
+                        Modifier.tokiSheetButtonGlass(
+                            avatarSheetGlass.hazeState,
+                            avatarSheetGlass.veilColor,
+                            RoundedCornerShape(20.dp),
+                        )
                     } else {
                         Modifier
                     },
@@ -892,8 +895,7 @@ private fun SubRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
             .then(
                 if (sheetGlass != null && !selected) {
-                    Modifier.clip(cardShape)
-                        .tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor)
+                    Modifier.tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor, cardShape)
                 } else {
                     Modifier
                 },
@@ -1945,8 +1947,7 @@ private fun SourceRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
             .then(
                 if (sheetGlass != null) {
-                    Modifier.clip(cardShape)
-                        .tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor)
+                    Modifier.tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor, cardShape)
                 } else {
                     Modifier
                 },

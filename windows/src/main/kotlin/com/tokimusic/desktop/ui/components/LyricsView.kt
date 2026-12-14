@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import com.tokimusic.shared.player.PadPlayerLayout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlurEffect
@@ -131,6 +138,7 @@ fun LyricsView(
     focusButtonBottom: Dp? = null,
     // 0.1.13 第 3 项（发热）：暂停时逐字轮询降频用。
     isPlaying: Boolean = true,
+    tabletStyle: Boolean = false,
     actions: (@Composable (canLocate: Boolean, follow: () -> Unit) -> Unit)? = null,
 ) {
     val motion = LocalDesktopMotion.current
@@ -173,8 +181,11 @@ fun LyricsView(
     val density = LocalDensity.current
     // 第六轮第 16 项：歌词锚点 20%；0128 第 7 条：锚点加下限（64dp 淡化
     // 带 + 半行高 28dp = 92dp），短视口里当前行不落进顶部淡化带。
-    val anchorMinPx = with(density) { 92.dp.toPx() }.toInt()
+    val anchorMinPx = with(density) { (if (tabletStyle) 64.dp else 92.dp).toPx() }.toInt()
     val anchorPx = lyricAnchorPx(viewportH, anchorMinPx)
+    val fadeEdge = if (tabletStyle && viewportH > 0) {
+        minOf(36.dp, with(density) { (viewportH * 0.09f).toDp() })
+    } else if (tabletStyle) 36.dp else 72.dp
     // 第六轮第 16 项：首行弹簧入场——首次播放 / 切歌时，首行从锚点下约
     // 32dp、透明起步，弹簧落到锚点；弹簧期间行进度保持 0、自动跟随暂停。
     val springOffsetY = remember { Animatable(0f) }
@@ -219,6 +230,14 @@ fun LyricsView(
     var userBrowsing by remember { mutableStateOf(false) }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(isDragged) { if (isDragged) userBrowsing = true }
+    val desktopBrowsing = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) userBrowsing = true
+                return Offset.Zero
+            }
+        }
+    }
     var locateRequest by remember { mutableStateOf(0) }
     LaunchedEffect(active, viewportH, userBrowsing, springRunning, motion, locateRequest) {
         if (active >= 0 && viewportH > 0 && !userBrowsing && !springRunning) {
@@ -232,7 +251,8 @@ fun LyricsView(
             }
             val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
             if (visible != null) {
-                val delta = (visible.offset - anchorPx).toFloat()
+                val target = if (tabletStyle) anchorPx + listState.layoutInfo.viewportStartOffset else anchorPx
+                val delta = (visible.offset - target).toFloat()
                 if (delta != 0f) {
                     listState.animateScrollBy(delta, motion.tween(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
                 }
@@ -244,8 +264,11 @@ fun LyricsView(
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().padding(end = if (actions != null) 56.dp else 0.dp).onSizeChanged { viewportH = it.height }
-                .fadingEdges(vertical = true, edge = 72.dp),
+            modifier = Modifier.fillMaxSize()
+                .padding(end = if (actions != null) (PadPlayerLayout.LYRICS_ACTIONS_WIDTH_DP + 8).dp else 0.dp)
+                .then(if (tabletStyle) Modifier.nestedScroll(desktopBrowsing) else Modifier)
+                .onSizeChanged { viewportH = it.height }
+                .fadingEdges(vertical = true, edge = fadeEdge),
             contentPadding = PaddingValues(
                 top = if (viewportH > 0) with(density) { anchorPx.toDp() } else 120.dp,
                 bottom = if (viewportH > 0) with(density) { (viewportH * 0.6f).toInt().toDp() } else 240.dp,
@@ -256,7 +279,7 @@ fun LyricsView(
                 // 距离以焦点行为准（active<0 时焦点是第 0 行，见
                 // lyricFocusIndex），首行不再被算成距离 1 糊掉。
                 val distance = lyricLineDistance(i, active, lines.size)
-                val rawFade = rowFade[i] ?: (0f to 1f)
+                val rawFade = if (tabletStyle) 0f to 1f else rowFade[i] ?: (0f to 1f)
                 LyricLineRow(
                     line, isActive, distance, posState, showTranslation, showRomaji, textColor, dimColor,
                     // 0.1.21：原词行逐行按语言选字体。
@@ -277,6 +300,7 @@ fun LyricsView(
                     springOffset = if (i == 0) springOffsetY else null,
                     springAlpha = if (i == 0) springAlpha else null,
                     onSeek = onSeek,
+                    tabletStyle = tabletStyle,
                 )
             }
         }
@@ -290,7 +314,7 @@ fun LyricsView(
         // TokiLongPressLabel 同理只包按钮本身）。
         if (actions != null) {
             Box(Modifier.align(Alignment.TopEnd)) {
-                actions(active >= 0) { userBrowsing = false; locateRequest++ }
+                actions(active >= 0 && (!tabletStyle || userBrowsing)) { userBrowsing = false; locateRequest++ }
             }
         } else if (userBrowsing && active >= 0) {
             val backToCurrentBottom by animateDpAsState(
@@ -377,9 +401,7 @@ fun visualLineProgresses(sungChars: Float, segments: List<VisualLineSegment>): L
         ((sungChars - seg.startChar) / len).coerceIn(0f, 1f)
     }
 
-/** 单行歌词（Android LyricLineRow）：只有当前行订阅位置状态（50ms tick 只重组这一行）。 */
-@Composable
-private fun LyricLineRow(
+/** 单行歌词（Android LyricLprivate fun LyricLineRow(
     line: LyricLine,
     isActive: Boolean,
     distance: Int,
@@ -403,6 +425,7 @@ private fun LyricLineRow(
     springOffset: Animatable<Float, AnimationVector1D>? = null,
     springAlpha: Animatable<Float, AnimationVector1D>? = null,
     onSeek: (Long) -> Unit = {},
+    tabletStyle: Boolean = false,
 ) {
     val motion = LocalDesktopMotion.current
     val pos = if (isActive) posState.value else 0L
@@ -410,7 +433,6 @@ private fun LyricLineRow(
     // 第六轮第 27 项：文本实宽（onTextLayout 量），可点区 = 实宽 + 8dp、
     // 贴向文本一侧；右侧空白不接点击，透传给父级手势。
     var textWidthPx by remember { mutableIntStateOf(0) }
-    var rowHeightPx by remember { mutableIntStateOf(0) }
     // 第六轮第 26 项：位置淡化（fade）；0.1.21 起再叠加距离模糊——两者
     // 取大。距离模糊随焦点移动用 300ms tween 平滑过渡；施加时用
     // TileMode.Clamp 避免 Decal 在行边缘切字。
@@ -420,12 +442,17 @@ private fun LyricLineRow(
         label = "lyricDistanceBlur",
     )
     val blurPx = maxOf(fade.first, distanceBlur)
-    val rowAlpha = fade.second
+    val focusAlpha by animateFloatAsState(
+        targetValue = if (!tabletStyle || isActive) 1f else 0.85f,
+        animationSpec = motion.tween(if (isActive) 180 else 260),
+        label = "lyricFocusAlpha",
+    )
+    val rowAlpha = fade.second * focusAlpha
     // 0.1.13 第 6 项：当前行进出时的缩放过渡——当前行 1f、非当前行约
     // 0.8f，锚点左中。0.1.14 第 11 条：缩放只做视觉，行高（排版）两态
     // 一致（两态都按 28sp 排版），行距不再变。
     val rowScale by animateFloatAsState(
-        targetValue = if (isActive) 1f else 0.8f,
+        targetValue = if (tabletStyle || isActive) 1f else 0.8f,
         animationSpec = motion.spring(dampingRatio = 0.75f, stiffness = 400f),
         label = "lyricRowScale",
     )
@@ -445,7 +472,6 @@ private fun LyricLineRow(
     }
     Box(
         Modifier.fillMaxWidth()
-            .onSizeChanged { rowHeightPx = it.height }
             .graphicsLayer {
                 alpha = enterAlpha.value * (springAlpha?.value ?: 1f) * rowAlpha
                 translationY = enterOffsetY.value + (springOffset?.value ?: 0f)
@@ -467,7 +493,13 @@ private fun LyricLineRow(
             else textColor.copy(alpha = if (isPlayed) 0.75f else 0.85f)
         val smallColor = if (isActive) dimColor
             else textColor.copy(alpha = if (isPlayed) 0.3f else 0.4f)
-        Column(Modifier.fillMaxWidth()) {
+        val alignStyle = if (tabletStyle) Modifier.padding(vertical = 10.dp) else Modifier
+        val rowMaxLines = if (tabletStyle || isActive) Int.MAX_VALUE else 1
+        val rowOverflow = if (tabletStyle) TextOverflow.Clip else TextOverflow.Ellipsis
+        Column(
+            Modifier.fillMaxWidth().then(alignStyle),
+            verticalArrangement = Arrangement.spacedBy(if (tabletStyle) 2.dp else 0.dp),
+        ) {
             if (romajiShown) {
                 TokiText(
                     line.text,
@@ -476,9 +508,9 @@ private fun LyricLineRow(
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = if (isActive) textColor else smallColor,
-                    maxLines = if (isActive) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    maxLines = rowMaxLines,
+                    overflow = rowOverflow,
+                    modifier = Modifier.fillMaxWidth().padding(top = if (tabletStyle) 0.dp else 10.dp),
                 )
                 TokiText(
                     line.romaji!!,
@@ -487,10 +519,12 @@ private fun LyricLineRow(
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamilyForText(line.romaji!!, InterFamily),
                     color = mainColor,
-                    maxLines = if (isActive) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    onTextLayout = { textWidthPx = it.size.width },
+                    maxLines = rowMaxLines,
+                    overflow = rowOverflow,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = if (tabletStyle) 0.dp else 2.dp),
+                    onTextLayout = { result ->
+                        textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
+                    },
                 )
             } else {
                 TokiText(
@@ -500,11 +534,14 @@ private fun LyricLineRow(
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = mainColor,
-                    maxLines = if (isActive) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = rowMaxLines,
+                    overflow = rowOverflow,
                     modifier = Modifier.fillMaxWidth()
-                        .padding(top = 10.dp, bottom = if (translationShown) 2.dp else 10.dp),
-                    onTextLayout = { textWidthPx = it.size.width },
+                        .padding(top = if (tabletStyle) 0.dp else 10.dp,
+                            bottom = if (tabletStyle) 0.dp else if (translationShown) 2.dp else 10.dp),
+                    onTextLayout = { result ->
+                        textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
+                    },
                 )
             }
             if (translationShown) TokiText(
@@ -514,19 +551,22 @@ private fun LyricLineRow(
                 fontWeight = FontWeight.Bold,
                 fontFamily = fontFamilyForText(line.translation!!, InterFamily),
                 color = smallColor,
-                maxLines = if (isActive) Int.MAX_VALUE else 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                maxLines = rowMaxLines,
+                overflow = rowOverflow,
+                modifier = Modifier.fillMaxWidth().padding(bottom = if (tabletStyle) 0.dp else 10.dp),
             )
         }
         // 第六轮第 27 项：点歌词行跳到行首——只有文本区可点（实宽 + 8dp
         // 容差）；右侧空白留给父级手势。无水波纹。
-        if (textWidthPx > 0 && rowHeightPx > 0) {
+        if (textWidthPx > 0) {
             Box(
-                Modifier.align(Alignment.TopStart)
-                    .width(with(density) { (textWidthPx + 8.dp.toPx()).toDp() })
-                    .height(with(density) { rowHeightPx.toDp() })
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSeek(lyricSeekTargetMs(line)) },
+                Modifier.matchParentSize().layout { measurable, constraints ->
+                    val hitWidth = (textWidthPx + 8.dp.roundToPx()).coerceIn(0, constraints.maxWidth)
+                    val placeable = measurable.measure(Constraints.fixed(hitWidth, constraints.maxHeight))
+                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.placeRelative(0, 0) }
+                }.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    onSeek(lyricSeekTargetMs(line))
+                },
             )
         }
     }

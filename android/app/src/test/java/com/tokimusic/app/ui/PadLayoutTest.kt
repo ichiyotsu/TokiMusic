@@ -84,10 +84,10 @@ class PadLayoutTest {
         // 首项下标 2（封面 0 + 标题块 1 之后）；首个可见项恰等于
         // 首项时流内项还在、不显示；越过才显示。
         assertEquals(0, com.tokimusic.app.ui.components.detailFloatingHeaderIndex(true))
-        assertEquals(2, com.tokimusic.app.ui.components.detailFloatingHeaderIndex(false))
+        assertEquals(1, com.tokimusic.app.ui.components.detailFloatingHeaderIndex(false))
         org.junit.Assert.assertFalse(com.tokimusic.app.ui.components.floatingHeaderVisible(0, 0))
         org.junit.Assert.assertTrue(com.tokimusic.app.ui.components.floatingHeaderVisible(1, 0))
-        org.junit.Assert.assertFalse(com.tokimusic.app.ui.components.floatingHeaderVisible(2, 2))
-        org.junit.Assert.assertTrue(com.tokimusic.app.ui.components.floatingHeaderVisible(3, 2))
+        org.junit.Assert.assertFalse(com.tokimusic.app.ui.components.floatingHeaderVisible(1, 1))
+        org.junit.Assert.assertTrue(com.tokimusic.app.ui.components.floatingHeaderVisible(2, 1))
     }
 }

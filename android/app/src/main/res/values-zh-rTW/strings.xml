@@ -525,7 +525,7 @@
     <string name="err_qq_session_no_data">QQ GetSession 未回傳 data</string>
     <string name="err_qq_session_no_session">QQ GetSession 未回傳 session</string>
     <string name="err_unknown">未知錯誤</string>
-    <string name="msg_retrospective_name">%1$d年%2$d月回顧</string>
+    <string name="msg_retrospective_name">音樂回憶 · %1$d月</string>
     <string name="err_network">網路錯誤</string>
     <string name="detail_resume">繼續播放</string>
     <string name="onboarding_welcome">歡迎使用 TokiMusic</string>

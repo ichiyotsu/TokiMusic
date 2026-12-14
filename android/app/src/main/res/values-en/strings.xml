@@ -576,7 +576,7 @@
     <string name="err_qq_session_no_data">QQ GetSession returned no data</string>
     <string name="err_qq_session_no_session">QQ GetSession returned no session</string>
     <string name="err_unknown">Unknown error</string>
-    <string name="msg_retrospective_name">Retrospective %2$d/%1$d</string>
+    <string name="msg_retrospective_name">Music Memories · %1$d</string>
     <string name="err_network">Network error</string>
     <string name="detail_resume">Resume</string>
     <string name="onboarding_welcome">Welcome to TokiMusic</string>

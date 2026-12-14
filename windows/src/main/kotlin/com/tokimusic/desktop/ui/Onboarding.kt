@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -30,8 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,10 +39,11 @@ import androidx.compose.ui.unit.sp
 import com.tokimusic.desktop.ui.components.SettingsRow
 import com.tokimusic.desktop.ui.components.TokiSwitch
 import com.tokimusic.desktop.ui.components.TokiText
-import com.tokimusic.desktop.ui.theme.DesktopChromeShape
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
 
 const val ONBOARDING_CURRENT_VERSION = 261203
+internal const val STARTUP_BRAND_MILLIS = 2_000L
+private val startupCardShape = RoundedCornerShape(75.dp)
 
 enum class OnboardingKind { None, Welcome, WelcomeBack }
 
@@ -58,7 +58,7 @@ fun onboardingKind(
     else -> OnboardingKind.WelcomeBack
 }
 
-/** The same dot grid and outlined capsule are used for boot and first-run setup. */
+/** A single outlined rounded rectangle; window controls stay operable during startup. */
 @Composable
 internal fun StartupCanvas(
     runningSetup: Boolean,
@@ -68,29 +68,7 @@ internal fun StartupCanvas(
     val dark = LocalDarkTheme.current
     val paper = if (dark) Color(0xFF171A20) else Color(0xFFFEFEFE)
     val ink = if (dark) Color(0xFFECEFF3) else Color(0xFF08090A)
-    val dots = if (dark) Color(0xFF47505E) else Color(0xFFC6CED9)
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .background(paper)
-            .drawWithCache {
-                val pitch = 48.dp.toPx()
-                val radius = 3.4.dp.toPx()
-                val margin = 14.dp.toPx()
-                val gridBounds = size
-                val positions = buildList {
-                    var x = margin
-                    while (x < gridBounds.width) {
-                        var y = margin
-                        while (y < gridBounds.height) {
-                            add(Offset(x, y))
-                            y += pitch
-                        }
-                        x += pitch
-                    }
-                }
-                onDrawBehind { positions.forEach { drawCircle(dots, radius, it) } }
-            },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(paper)) {
         val width = minOf(maxWidth * (if (runningSetup) 0.86f else 0.77f), 1100.dp)
         val height = if (runningSetup) {
             minOf(maxHeight * 0.74f, 540.dp)
@@ -100,9 +78,9 @@ internal fun StartupCanvas(
         Box(
             Modifier.align(Alignment.Center)
                 .width(width).height(height)
-                .clip(DesktopChromeShape.capsule)
+                .clip(startupCardShape)
                 .background(paper)
-                .border(if (runningSetup) 5.dp else 7.dp, ink, DesktopChromeShape.capsule),
+                .border(if (runningSetup) 5.dp else 7.dp, ink, startupCardShape),
             contentAlignment = Alignment.Center,
         ) {
             if (runningSetup) {
@@ -113,7 +91,7 @@ internal fun StartupCanvas(
                     color = ink,
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontSize = (width.value * 0.073f).coerceIn(32f, 76f).sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     ),
                 )
             }

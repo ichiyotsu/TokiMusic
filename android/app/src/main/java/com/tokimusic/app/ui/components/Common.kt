@@ -154,8 +154,7 @@ fun TokiSettingsCard(
         .let { if (onClick != null) it.pressCard(cardInteraction) else it }
         .then(
             if (sheetGlass != null && containerColor == Color.Unspecified) {
-                Modifier.clip(cardShape)
-                    .tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor)
+                Modifier.tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor, cardShape)
             } else {
                 Modifier
             },

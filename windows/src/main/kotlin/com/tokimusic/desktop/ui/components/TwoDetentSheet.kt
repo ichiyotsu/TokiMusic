@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -72,41 +73,34 @@ fun TwoDetentSheet(
     content: @Composable () -> Unit,
 ) {
     val motion = LocalDesktopMotion.current
-    var heightPx by remember { mutableStateOf(0f) }
-    val offset = remember { Animatable(Float.MAX_VALUE) }
+    val offset = remember { Animatable(if (motion.enabled) 1f else 1f / 3f) }
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     // 合成背板：面板主题给的打开前页面底色；无主题时取当前页色。
     val backdrop = LocalTokiSheetGlass.current?.backdrop ?: tokiPageColor()
 
-    fun settleTo(target: Float) {
-        scope.launch {
-            if (motion.enabled) {
-                offset.animateTo(target, motion.spring(dampingRatio = 0.9f, stiffness = 380f))
-            } else {
-                offset.snapTo(target)
-            }
-            if (target >= heightPx && heightPx > 0f) onDismiss()
-        }
-    }
-
-    LaunchedEffect(heightPx) {
-        if (heightPx > 0f && offset.value == Float.MAX_VALUE) {
-            if (motion.enabled) {
-                offset.snapTo(heightPx)
-                offset.animateTo(heightPx / 3f, motion.spring(dampingRatio = 0.9f, stiffness = 380f))
-            } else {
-                offset.snapTo(heightPx / 3f)
+    // Derive geometry in the same layout pass as the panel. Offset is a window
+    // fraction so initial placement and resize never depend on a stale pixel height.
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
+        fun settleTo(targetPx: Float) {
+            if (heightPx <= 0f) return
+            val target = (targetPx / heightPx).coerceIn(0f, 1f)
+            scope.launch {
+                if (motion.enabled) {
+                    offset.animateTo(target, motion.spring(dampingRatio = 0.9f, stiffness = 380f))
+                } else {
+                    offset.snapTo(target)
+                }
+                if (target == 1f) onDismiss()
             }
         }
-    }
-
-    Box(modifier.fillMaxSize().onSizeChanged { heightPx = it.height.toFloat() }) {
-        val revealed = if (heightPx > 0f && offset.value != Float.MAX_VALUE) {
-            (1f - offset.value / heightPx).coerceIn(0f, 1f)
-        } else {
-            0f
+        LaunchedEffect(Unit) {
+            if (motion.enabled) {
+                offset.animateTo(1f / 3f, motion.spring(dampingRatio = 0.9f, stiffness = 380f))
+            }
         }
+        val revealed = (1f - offset.value).coerceIn(0f, 1f)
         // 遮罩与面板同帧出现（无延迟门控）；浓度随露出比例
         // （2/3 档约 0.27、撑满 0.4，与 Android 一致）。
         Box(
@@ -122,7 +116,7 @@ fun TwoDetentSheet(
         val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
         Box(
             Modifier.fillMaxSize()
-                .offset { IntOffset(0, if (offset.value == Float.MAX_VALUE) heightPx.roundToInt() else offset.value.roundToInt()) }
+                .offset { IntOffset(0, (offset.value * heightPx).roundToInt()) }
                 .clip(shape)
                 .background(sheetGlassColor(backdrop)),
         ) {
@@ -135,7 +129,7 @@ fun TwoDetentSheet(
                             indication = null,
                         ) {
                             if (!closing && heightPx > 0f) {
-                                settleTo(if (offset.value < heightPx / 6f) heightPx / 3f else 0f)
+                                settleTo(if (offset.value < 1f / 6f) heightPx / 3f else 0f)
                             }
                         }
                         .pointerInput(heightPx, motion) {
@@ -144,11 +138,11 @@ fun TwoDetentSheet(
                             detectVerticalDragGestures(
                                 onDragStart = { velocity = 0f; lastTime = System.currentTimeMillis() },
                                 onDragEnd = {
-                                    val target = twoDetentSettle(offset.value, velocity, heightPx)
+                                    val target = twoDetentSettle(offset.value * heightPx, velocity, heightPx)
                                     if (target >= heightPx) closing = true
                                     settleTo(target)
                                 },
-                                onDragCancel = { settleTo(twoDetentSettle(offset.value, 0f, heightPx)) },
+                                onDragCancel = { settleTo(twoDetentSettle(offset.value * heightPx, 0f, heightPx)) },
                             ) { change, dragAmount ->
                                 change.consume()
                                 val now = System.currentTimeMillis()
@@ -156,7 +150,7 @@ fun TwoDetentSheet(
                                 velocity = dragAmount / dt * 1000f
                                 lastTime = now
                                 scope.launch {
-                                    offset.snapTo((offset.value + dragAmount).coerceIn(0f, heightPx))
+                                    if (heightPx > 0f) offset.snapTo((offset.value + dragAmount / heightPx).coerceIn(0f, 1f))
                                 }
                             }
                         },

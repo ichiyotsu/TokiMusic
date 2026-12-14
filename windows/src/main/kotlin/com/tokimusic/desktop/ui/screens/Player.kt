@@ -7,6 +7,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
@@ -25,6 +26,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -52,9 +56,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -85,6 +91,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,16 +99,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -129,6 +152,10 @@ import com.tokimusic.desktop.ui.theme.LocalDarkTheme
 import com.tokimusic.desktop.ui.theme.TokiGlassBackdrop
 import com.tokimusic.desktop.ui.theme.detailCoverTheme
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
+import com.tokimusic.shared.player.PadPlayerLayout
+import com.tokimusic.shared.player.PadPlayerMainLayout
+import com.tokimusic.shared.player.PadPlayerQueueLayout
+import com.tokimusic.shared.player.PlayerQueueStage
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -143,8 +170,8 @@ import kotlin.math.roundToInt
  * padPlayerLeftWidthDp (5:5, 376 floor), cover = padPlayerCoverWidthDp
  * (inner width × 0.80, 328 floor), the control cluster sits in a container
  * exactly the cover's width, cover + cluster centred vertically in the
- * left half; the right pane holds the lyrics (or the queue). Immersive
- * lyrics collapse the left column away.
+ * left half; the right pane holds the unframed lyrics. The wide queue keeps
+ * scaled-down playback and lyrics above a two-column list.
  *
  * Desktop adaptations (0141 NOTES): Android's motionScheme specs become
  * spring(0.75/400) spatial / tween(200) effects equivalents; the volume
@@ -162,7 +189,12 @@ import kotlin.math.roundToInt
 private enum class PlayerView { Cover, Lyrics, Queue }
 
 @Composable
-fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
+fun PlayerScreen(
+    state: AppState,
+    onShowMore: () -> Unit = {},
+    queueStage: PlayerQueueStage = PlayerQueueStage.Closed,
+    onQueueStageChange: (PlayerQueueStage) -> Unit = {},
+) {
     val motion = LocalDesktopMotion.current
     @Suppress("UNUSED_EXPRESSION") state.playerTick // re-read engine fields when the tick changes
     val engine = state.engine
@@ -223,16 +255,10 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
     val openPlayerArtist: (Long) -> Unit = { artistId ->
         if (artistId > 0) state.openArtist(artistId)
     }
-    // 本轮（0130）第 4 条：歌词 / 队列两个 pane 抽成组合 lambda——手机版
-    // 在上半区 AnimatedContent 里按 playerView 切换，Pad 版常驻右列
-    // （队列时切队列），内容与手势只有一份实现。单击动作两端不同
-    // （手机回封面视图、Pad 只退沉浸），由调用方以 onTapAction 传入；
-    // 双击进/出沉浸两端一致，在 lambda 内处理。
+    // Use Android's bare lyrics rail on wide windows and retain the compact
+    // desktop lyrics panel and its existing interactions on narrow windows.
     val lyricsPane: @Composable (pad: Boolean, onTapAction: () -> Unit) -> Unit = { pad, onTapAction ->
-        // 第 14 项歌词图一重排：顶部小封面行（紧凑形态）+ 歌词面板
-        // （拖拽柄/「歌词」标题/关闭）+ 面板内底部胶囊（分享/翻译/
-        // 罗马音）。Pad 右列只面板（左列已有封面标题，队列切换在
-        // 底部三格）。单击/双击手势同旧。
+        // The Android Pad surface has no heading, nested backdrop, or footer seek bar.
         Column(Modifier.fillMaxSize()) {
             if (!pad && !immersiveLyrics) {
                 Row(
@@ -287,7 +313,7 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                 LyricsView(
                     lines = lyrics,
                     positionProvider = { engine.positionMs },
-                    modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                    modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 8.dp).pointerInput(Unit) {
                         // Keep unused lyric space inside the player; no double-tap fullscreen on wide.
                         detectTapGestures(onTap = {})
                     },
@@ -299,12 +325,14 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                     textColorOverride = onCover,
                     dimColorOverride = onCoverDim,
                     immersive = false,
+                    animateEntrance = true,
+                    tabletStyle = true,
                     bottomFadeColor = bottomFadeColor,
                     onSeek = { engine.seekTo(it) },
                     actions = { canLocate, locate ->
                         var copied by remember { mutableStateOf(false) }
                         LaunchedEffect(copied) { if (copied) { delay(2000); copied = false } }
-                        Column {
+                        Column(Modifier.width(PadPlayerLayout.LYRICS_ACTIONS_WIDTH_DP.dp).verticalScroll(rememberScrollState())) {
                             WideLyricAction(if (copied) "已复制" else "分享歌词", Icons.Rounded.Share, onCover) {
                                 val line = lyrics.lastOrNull { it.startMs <= engine.positionMs }
                                 val text = listOfNotNull(song.name + " - " + song.artistText, line?.text, line?.translation)
@@ -315,11 +343,11 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
                                 }.isSuccess
                             }
                             WideLyricAction("翻译", Icons.Rounded.Translate, onCover,
-                                lyrics.any { !it.translation.isNullOrBlank() }, state.showTranslation) {
+                                lyrics.any { !it.translation.isNullOrBlank() }, state.showTranslation, playerTheme.accent) {
                                 state.showTranslation = !state.showTranslation
                             }
                             WideLyricAction("罗马音", Icons.Rounded.TextFields, onCover,
-                                lyrics.any { !it.romaji.isNullOrBlank() }, state.showRomaji) {
+                                lyrics.any { !it.romaji.isNullOrBlank() }, state.showRomaji, playerTheme.accent) {
                                 state.showRomaji = !state.showRomaji
                             }
                             WideLyricAction("回到当前行", Icons.Rounded.MyLocation, onCover, canLocate, onClick = locate)
@@ -484,93 +512,150 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
         val windowWidth = maxWidth
         val windowHeight = maxHeight
         val pad = isWidePlayerLayout(windowWidth.value, windowHeight.value)
-        LaunchedEffect(pad) { if (pad) immersiveLyrics = false }
-        // Pad 歌词焦点钮的底距需要知道形态：lyricsPane 在 BoxWithConstraints
-        // 外组装，这里把形态经捕获变量喂进去（重组时更新）。
+        LaunchedEffect(pad) {
+            if (pad) {
+                immersiveLyrics = false
+                if (playerView == PlayerView.Queue) {
+                    playerView = PlayerView.Cover
+                    onQueueStageChange(PlayerQueueStage.Reveal)
+                }
+            } else if (queueStage != PlayerQueueStage.Closed) {
+                playerView = PlayerView.Queue
+                onQueueStageChange(PlayerQueueStage.Closed)
+            }
+        }
         Box(
             Modifier.fillMaxSize()
-                .clickable(interactionSource = blankBack, indication = null) { state.closePlayer() },
+                .onPreviewKeyEvent {
+                    if (pad && queueStage != PlayerQueueStage.Closed &&
+                        it.type == KeyEventType.KeyDown && it.key == Key.Escape
+                    ) {
+                        onQueueStageChange(queueStage.collapse())
+                        true
+                    } else false
+                }
+                .clickable(interactionSource = blankBack, indication = null) {
+                    if (pad && queueStage != PlayerQueueStage.Closed) {
+                        onQueueStageChange(queueStage.collapse())
+                    } else state.closePlayer()
+                },
         ) {
             Box(Modifier.fillMaxSize().background(coverColors.toBrush()).onSizeChanged { panelHeightPx = it.height })
             if (pad) {
-                // Shared 24dp page edges and 16dp gutter match the queue below.
-                val padLeftWidth = (windowWidth - 64.dp) / 2
-                val showWideQueue = playerView == PlayerView.Queue
-                Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-                    Row(
-                        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Box(Modifier.width(padLeftWidth).fillMaxHeight()) {
-                            Column(
-                                Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                // 0136 第 5 条：封面边长取一次，控制簇套同宽
-                                // 容器——进度条与按钮行的左右缘与封面严丝对齐。
-                                val padCoverWidth = minOf(
-                                    LayoutMath.padPlayerCoverWidthDp(padLeftWidth.value).dp,
-                                    (windowHeight - 256.dp).coerceAtLeast(112.dp),
-                                )
-                                val controlWidth by animateDpAsState(
-                                    if (showWideQueue) padLeftWidth else padCoverWidth,
-                                    motion.tween(220), label = "widePlayerControlWidth",
-                                )
-                                AnimatedVisibility(
-                                    visible = !showWideQueue,
-                                    enter = fadeIn(motion.tween(180)) + expandVertically(motion.tween(220)),
-                                    exit = fadeOut(motion.tween(180)) + shrinkVertically(motion.tween(220)),
-                                ) {
-                                    Column {
-                                        PlayerCoverArt(
-                                            song, coverCorner,
-                                            onClick = { playerView = PlayerView.Lyrics },
-                                            modifier = Modifier.size(padCoverWidth),
-                                        )
-                                        Spacer(Modifier.height(16.dp))
-                                    }
-                                }
-                                Box(Modifier.width(controlWidth)) {
-                                    PlayerControlCluster(
-                                        state = state,
-                                        song = song,
-                                        liked = liked,
-                                        playLabel = playLabel,
-                                        onCover = onCover,
-                                        onCoverDim = onCoverDim,
-                                        buttonBg = buttonBg,
-                                        theme = playerTheme,
-                                        playerView = playerView,
-                                        onPlayerViewChange = { playerView = it },
-                                        openPlayerArtist = openPlayerArtist,
-                                        onShowMore = onShowMore,
-                                        pos = pos,
-                                        onSeekCommitted = { pos = it },
-                                        compactTrackHeader = showWideQueue,
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight()
-                                .onSizeChanged {
-                                    if (panelHeightPx > 0 && it.height > 0) {
-                                        lyricsBottomFraction =
-                                            ((with(density) { 8.dp.toPx() } + it.height) / panelHeightPx).coerceIn(0f, 1f)
+                val queueOpen = queueStage != PlayerQueueStage.Closed
+                val reveal by animateFloatAsState(
+                    if (queueOpen) 1f else 0f,
+                    motion.spring(dampingRatio = 0.8f, stiffness = 420f), label = "padQueueReveal",
+                )
+                val full by animateFloatAsState(
+                    if (queueStage == PlayerQueueStage.Full) 1f else 0f,
+                    motion.spring(dampingRatio = 0.8f, stiffness = 420f), label = "padQueueFull",
+                )
+                val queueFraction = if (motion.enabled) reveal.coerceIn(0f, 1f) else if (queueOpen) 1f else 0f
+                val fullFraction = if (motion.enabled) full.coerceIn(0f, 1f) else if (queueStage == PlayerQueueStage.Full) 1f else 0f
+                val queueHeight = PadPlayerLayout.queueViewportDp(
+                    availableHeightDp = windowHeight.value,
+                    shortControls = windowHeight.value < PadPlayerLayout.COMPACT_HEIGHT_DP,
+                    revealFraction = queueFraction,
+                    fullscreenFraction = fullFraction,
+                    compactHeaderDp = PadPlayerLayout.queuePlaybackReserveDp(windowHeight.value, density.fontScale),
+                ).dp
+                val backdropStrength = queueFraction * (1f - fullFraction)
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                        if (backdropStrength > 0f) DesktopQueueArtwork(song, backdropStrength, coverColors.bottom)
+                        if (queueFraction > 0f) {
+                            PadPlayerQueueLayout(
+                                playback = {
+                                    Column(
+                                        Modifier.fillMaxWidth().graphicsLayer {
+                                            alpha = queueFraction
+                                            translationY = (1f - queueFraction) * 12.dp.toPx()
+                                        },
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            AsyncCover(
+                                                song.picUrl,
+                                                Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                                                    .clickable(role = Role.Button, onClickLabel = "收起播放列表") {
+                                                        onQueueStageChange(queueStage.collapse())
+                                                    },
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                            DesktopCompactTrackText(song, onCover, onCoverDim, Modifier.weight(1f))
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            TitleActions(
+                                                liked, { state.toggleLikeSong(song.id) },
+                                                buttonTint = playerTheme.onContainer, buttonBg = buttonBg,
+                                                onMore = onShowMore,
+                                            )
+                                            TokiLongPressLabel(playLabel) {
+                                                CircleArtButton(
+                                                    if (engine.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    tint = playerTheme.accentOn, bgColor = playerTheme.accent,
+                                                    label = playLabel,
+                                                ) { engine.toggle() }
+                                            }
+                                        }
                                     }
                                 },
-                        ) {
-                            lyricsPane(true) {}
+                                lyrics = { lyricsPane(true) {} },
+                            )
+                        } else {
+                            PadPlayerMainLayout(
+                                width = windowWidth,
+                                height = windowHeight,
+                                artwork = { artModifier ->
+                                    PlayerCoverArt(
+                                        song, 20.dp,
+                                        onClick = { playerView = PlayerView.Lyrics },
+                                        modifier = artModifier,
+                                        tabletStyle = true,
+                                        playing = engine.playing,
+                                    )
+                                },
+                                controls = { compactControls ->
+                                    PlayerControlCluster(
+                                        state = state, song = song, liked = liked, playLabel = playLabel,
+                                        onCover = onCover, onCoverDim = onCoverDim, buttonBg = buttonBg,
+                                        theme = playerTheme, playerView = playerView,
+                                        onPlayerViewChange = { playerView = it },
+                                        openPlayerArtist = openPlayerArtist, onShowMore = onShowMore,
+                                        pos = pos, onSeekCommitted = { pos = it },
+                                        tabletStyle = true, compactControls = compactControls,
+                                        onOpenQueue = { onQueueStageChange(PlayerQueueStage.Reveal) },
+                                    )
+                                },
+                                lyrics = { lyricsPane(true) {} },
+                            )
                         }
                     }
-                    AnimatedVisibility(
-                        visible = showWideQueue,
-                        enter = fadeIn(motion.tween(180)) + expandVertically(motion.tween(220)),
-                        exit = fadeOut(motion.tween(180)) + shrinkVertically(motion.tween(220)),
-                    ) {
-                        val queueHeight = minOf(windowHeight * 0.45f, (windowHeight - 272.dp).coerceAtLeast(148.dp))
-                        Box(Modifier.fillMaxWidth().height(queueHeight)) { queuePane(true) }
+                    if (queueHeight > 0.dp) {
+                        QueueView(
+                            queue = engine.queue,
+                            wide = true,
+                            currentIndex = engine.index,
+                            isPlaying = engine.playing,
+                            sourceName = state.queueSourceName,
+                            playMode = playMode,
+                            onModeTap = {},
+                            coverColors = coverColors,
+                            onJump = { if (queueOpen) engine.playAt(it) },
+                            onLongPressSong = { if (queueOpen) state.openSongActions(it) },
+                            modifier = Modifier.fillMaxWidth().height(queueHeight),
+                            stage = queueStage,
+                            onStageChange = onQueueStageChange,
+                        )
                     }
                 }
             } else {
@@ -683,7 +768,15 @@ fun PlayerScreen(state: AppState, onShowMore: () -> Unit = {}) {
  * （0.1.13 第 9 项白边修复）、同 pressScale 按压反馈。
  */
 @Composable
-private fun PlayerCoverArt(song: Song, coverCorner: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayerCoverArt(
+    song: Song, coverCorner: Dp, onClick: () -> Unit, modifier: Modifier = Modifier,
+    tabletStyle: Boolean = false, playing: Boolean = true,
+) {
+    val motion = LocalDesktopMotion.current
+    val pauseScale by animateFloatAsState(
+        if (tabletStyle && !playing) 0.95f else 1f,
+        motion.spring(dampingRatio = 0.8f, stiffness = 420f), label = "padCoverPause",
+    )
     // 第五轮第 21 项：封面点按的独立按压源（与控制区 shield 分开）。
     val coverPress = remember { MutableInteractionSource() }
     Box(
@@ -694,6 +787,7 @@ private fun PlayerCoverArt(song: Song, coverCorner: Dp, onClick: () -> Unit, mod
         // 边缘在浅色渐变上会透出一条白边，深色底让边缘向深色过渡。
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
+                .graphicsLayer { scaleX = pauseScale; scaleY = pauseScale }
                 .shadow(24.dp, RoundedCornerShape(coverCorner), clip = false)
                 .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(coverCorner))
                 .clip(RoundedCornerShape(coverCorner))
@@ -702,7 +796,7 @@ private fun PlayerCoverArt(song: Song, coverCorner: Dp, onClick: () -> Unit, mod
             AsyncCover(
                 song.picUrl,
                 Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
+                contentScale = if (tabletStyle) ContentScale.Fit else ContentScale.Crop,
             )
         }
     }
@@ -732,6 +826,9 @@ private fun PlayerControlCluster(
     pos: Long,
     onSeekCommitted: (Long) -> Unit,
     compactTrackHeader: Boolean = playerView != PlayerView.Cover,
+    tabletStyle: Boolean = false,
+    compactControls: Boolean = false,
+    onOpenQueue: (() -> Unit)? = null,
 ) {
     val motion = LocalDesktopMotion.current
     val engine = state.engine
@@ -742,9 +839,12 @@ private fun PlayerControlCluster(
         animationSpec = motion.spring(dampingRatio = 0.75f, stiffness = 400f),
         label = "playKeyCorner",
     )
+    val onLyrics: (() -> Unit)? = if (tabletStyle) ({
+        onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics)
+    }) else null
     Column(
         Modifier.clickable(interactionSource = shield, indication = null) {},
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactControls) 4.dp else 10.dp),
     ) {
         // 0.1.13 第 13 项：标题行（迷你条 / 大标题）用 AnimatedContent
         // 切换——迷你条淡入 + 从 0.94 放大，大标题反向。
@@ -776,8 +876,14 @@ private fun PlayerControlCluster(
                         Modifier.weight(1f),
                         textColor = onCover, dimColor = onCoverDim,
                         onOpenArtist = openPlayerArtist,
+                        onOpenQueue = onOpenQueue,
                     )
-                    TitleActions(liked, { state.toggleLikeSong(song.id) }, buttonTint = onCover, buttonBg = buttonBg) { onShowMore() }
+                    TitleActions(
+                        liked, { state.toggleLikeSong(song.id) },
+                        buttonTint = if (tabletStyle) theme.onContainer else onCover, buttonBg = buttonBg,
+                        onLyrics = onLyrics, lyricsSelected = playerView == PlayerView.Lyrics,
+                        lyricsTint = theme.accentOn, lyricsBg = theme.accent, onMore = onShowMore,
+                    )
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -786,8 +892,14 @@ private fun PlayerControlCluster(
                         Modifier.weight(1f),
                         textColor = onCover, dimColor = onCoverDim,
                         onOpenArtist = openPlayerArtist,
+                        onOpenQueue = onOpenQueue,
                     )
-                    TitleActions(liked, { state.toggleLikeSong(song.id) }, buttonTint = onCover, buttonBg = buttonBg) { onShowMore() }
+                    TitleActions(
+                        liked, { state.toggleLikeSong(song.id) },
+                        buttonTint = if (tabletStyle) theme.onContainer else onCover, buttonBg = buttonBg,
+                        onLyrics = onLyrics, lyricsSelected = playerView == PlayerView.Lyrics,
+                        lyricsTint = theme.accentOn, lyricsBg = theme.accent, onMore = onShowMore,
+                    )
                 }
             }
         }
@@ -797,34 +909,36 @@ private fun PlayerControlCluster(
         // onValueChange 不 seek、不写 pos；时间文本拖拽中直接读
         // sliderState；松手才提交一次 seek 并回写 pos；提交后 700ms 内
         // 轮询的旧位置不回灌滑块（seek 生效守卫）。
-        val sliderInteraction = remember { MutableInteractionSource() }
+        val durationMs = song.durationMs.coerceAtLeast(1L)
+        val sliderState = remember(song.id, durationMs) {
+            SliderState(value = pos.coerceIn(0L, durationMs).toFloat(), valueRange = 0f..durationMs.toFloat())
+        }
+        val sliderInteraction = remember(sliderState) { MutableInteractionSource() }
         val sliderDragging by sliderInteraction.collectIsDraggedAsState()
-        val sliderState = remember(song.id, song.durationMs) {
-            SliderState(value = 0f, steps = 0, valueRange = 0f..song.durationMs.coerceAtLeast(1).toFloat())
+        var seekGuardUntilMs by remember(sliderState) { mutableLongStateOf(0L) }
+        val finishSeek by rememberUpdatedState {
+            val target = sliderState.value.toLong().coerceIn(0L, durationMs)
+            seekGuardUntilMs = System.nanoTime() / 1_000_000L + 700L
+            engine.seekTo(target)
+            onSeekCommitted(target)
         }
-        var seekGuardUntilMs by remember { mutableLongStateOf(0L) }
-        LaunchedEffect(pos) {
-            if (!sliderDragging && System.currentTimeMillis() >= seekGuardUntilMs) {
-                sliderState.value = pos.toFloat()
+        androidx.compose.runtime.SideEffect { sliderState.onValueChangeFinished = finishSeek }
+        LaunchedEffect(pos, sliderDragging, seekGuardUntilMs, sliderState) {
+            if (!sliderDragging) {
+                val wait = seekGuardUntilMs - System.nanoTime() / 1_000_000L
+                if (wait > 0L) delay(wait)
+                if (!sliderState.isDragging) sliderState.value = pos.coerceIn(0L, durationMs).toFloat()
             }
         }
-        // 提交点：Android 的 SliderState 版有 onValueChangeFinished，
-        // CMP material3 的 state 重载没有这个回调——用拖拽结束沿等价
-        // （松手瞬间提交一次 seek + 置 700ms 防抖窗，语义与 Android 一致）。
-        var wasDragging by remember { mutableStateOf(false) }
-        LaunchedEffect(sliderDragging) {
-            if (wasDragging && !sliderDragging) {
-                val target = sliderState.value.toLong()
-                engine.seekTo(target)
-                onSeekCommitted(target)
-                seekGuardUntilMs = System.currentTimeMillis() + 700L
-            }
-            wasDragging = sliderDragging
-        }
+        val thumbLift by animateFloatAsState(
+            if (sliderDragging) 1.5f else 1f,
+            motion.spring(dampingRatio = 0.8f, stiffness = 420f), label = "progressThumb",
+        )
         Column {
             Slider(
                 state = sliderState,
-                modifier = Modifier.fillMaxWidth(),
+                enabled = song.durationMs > 0L,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "播放进度" },
                 colors = SliderDefaults.colors(
                     thumbColor = theme.accent,
                     activeTrackColor = theme.accent,
@@ -834,16 +948,15 @@ private fun PlayerControlCluster(
                 thumb = {
                     Box(
                         Modifier.size(width = 4.dp, height = 28.dp)
+                            .graphicsLayer { scaleX = thumbLift; scaleY = thumbLift }
                             .background(theme.accent, RoundedCornerShape(2.dp)),
                     )
                 },
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TokiText(
-                    formatClock(if (sliderDragging) sliderState.value.toLong() else pos),
-                    style = MaterialTheme.typography.labelLarge, color = onCover,
-                )
-                TokiText(formatClock(song.durationMs), style = MaterialTheme.typography.labelLarge, color = onCoverDim)
+                TokiText(formatClock(sliderState.value.toLong()), style = MaterialTheme.typography.labelLarge, color = onCover, maxLines = 1)
+                TokiText(if (song.durationMs > 0L) formatClock(song.durationMs) else "–:–",
+                    style = MaterialTheme.typography.labelLarge, color = onCoverDim, maxLines = 1)
             }
         }
         // 主三键悬浮色块（大改版第 5 项）：行高 80、三等分、间距 6；
@@ -851,7 +964,7 @@ private fun PlayerControlCluster(
         // α0.78，播放键 accent α0.92、圆角播放 60 / 暂停 26 动画。
         var pressedKey by remember { mutableStateOf(-1) }
         Row(
-            Modifier.fillMaxWidth().height(80.dp),
+            Modifier.fillMaxWidth().height(if (compactControls) 56.dp else 80.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -869,7 +982,8 @@ private fun PlayerControlCluster(
             PlayerMainKey(
                 icon = Icons.Rounded.SkipPrevious, label = "上一首",
                 bg = theme.containerStrong.copy(alpha = 0.78f), tint = theme.onContainer,
-                corner = 40.dp, modifier = Modifier.weight(weights[0]),
+                corner = if (tabletStyle) 50.dp else 40.dp, modifier = Modifier.weight(weights[0]),
+                iconSize = if (tabletStyle) 32.dp else 36.dp,
                 onPressChange = { pressedKey = if (it) 0 else -1 },
             ) { state.previousTrack() }
             PlayerMainKey(
@@ -877,19 +991,24 @@ private fun PlayerControlCluster(
                 label = playLabel,
                 bg = theme.accent.copy(alpha = 0.92f), tint = theme.accentOn,
                 corner = playCorner, modifier = Modifier.weight(weights[1]),
-                iconSize = 40.dp,
+                iconSize = if (tabletStyle) 36.dp else 40.dp,
                 onPressChange = { pressedKey = if (it) 1 else -1 },
             ) { engine.toggle() }
             PlayerMainKey(
                 icon = Icons.Rounded.SkipNext, label = "下一首",
                 bg = theme.containerStrong.copy(alpha = 0.78f), tint = theme.onContainer,
-                corner = 40.dp, modifier = Modifier.weight(weights[2]),
+                corner = if (tabletStyle) 50.dp else 40.dp, modifier = Modifier.weight(weights[2]),
+                iconSize = if (tabletStyle) 32.dp else 36.dp,
                 onPressChange = { pressedKey = if (it) 2 else -1 },
             ) { state.nextTrack() }
         }
         // 底部三键（大改版第 5 项）：宽度缩窄至 74% 居中，玻璃胶囊
         // 容器内三格（歌词/一起听/队列），每格自带选中框，选中圆角
         // 16→28dp 动画、2dp accent 框，未选 1dp 淡框。
+        if (tabletStyle) {
+            Spacer(Modifier.height(56.dp))
+            return@Column
+        }
         var showListenTogetherNotice by remember { mutableStateOf(false) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth(0.74f)) {
@@ -965,15 +1084,30 @@ private fun PlayerMainKey(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     LaunchedEffect(pressed) { onPressChange(pressed) }
-    TokiLongPressLabel(label) {
-        Box(
-            modifier.height(80.dp)
-                .clip(RoundedCornerShape(corner))
-                .background(bg)
-                .clickable(interactionSource = interaction, indication = ripple()) { onClick() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+    // Row weight has to be attached before the tooltip wrapper so all three
+    // controls receive their intended widths and share the measured row height.
+    Box(modifier.fillMaxHeight()) {
+        TokiLongPressLabel(label, modifier = Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clip(RoundedCornerShape(corner))
+                    .background(bg)
+                    .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                val motion = LocalDesktopMotion.current
+                AnimatedContent(
+                    targetState = icon,
+                    transitionSpec = {
+                        if (!motion.enabled) EnterTransition.None togetherWith ExitTransition.None
+                        else (fadeIn(motion.tween(180)) + scaleIn(motion.tween(180), initialScale = 0.8f)) togetherWith
+                            (fadeOut(motion.tween(180)) + scaleOut(motion.tween(180), targetScale = 0.8f))
+                    },
+                    label = "mainPlaybackIcon",
+                ) { image ->
+                    Icon(image, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+                }
+            }
         }
     }
 }
@@ -1113,7 +1247,11 @@ internal fun marqueeWrappedOffset(offsetPx: Float, cyclePx: Float): Float {
 // 遮罩淡边（0127 第 14 条）+ 无缝循环双份标题（0128 第 6 条）；歌手行
 // 不带淡边，保持 basicMarquee。
 @Composable
-private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f), onOpenArtist: ((Long) -> Unit)? = null) {
+private fun SongTitleBlock(
+    song: Song, modifier: Modifier = Modifier,
+    textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f),
+    onOpenArtist: ((Long) -> Unit)? = null, onOpenQueue: (() -> Unit)? = null,
+) {
     val motion = LocalDesktopMotion.current
     var titleTextWidthPx by remember { mutableIntStateOf(0) }
     var titleBoxWidthPx by remember { mutableIntStateOf(0) }
@@ -1147,62 +1285,78 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
         }
     }
     Column(modifier) {
-        if (!motion.enabled) {
-            TokiText(
-                titleText,
-                modifier = Modifier.fillMaxWidth(),
-                color = textColor,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                fontFamily = fontFamilyForText(titleText),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        } else {
-            Box(
-                Modifier.fillMaxWidth()
-                    .onSizeChanged { titleBoxWidthPx = it.width }
-                    .then(
-                        if (titleOverflow) {
-                            Modifier.fadingEdges(horizontal = true, edge = 24.dp, left = titleFades.first, right = titleFades.second)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clipToBounds(),
-            ) {
-                Row(
-                    Modifier
-                        .wrapContentWidth(align = Alignment.Start, unbounded = true)
-                        .offset { IntOffset(-titleScroll.value.roundToInt(), 0) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // 0128 第 20 条：标题走 fontFamilyForText（与播放器其它表面同口径）。
+        Row(
+            Modifier.fillMaxWidth().then(if (onOpenQueue != null) {
+                Modifier.clickable(role = Role.Button, onClickLabel = "打开播放列表", onClick = onOpenQueue)
+            } else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f, fill = onOpenQueue == null)) {
+                if (!motion.enabled) {
                     TokiText(
                         titleText,
+                        modifier = if (onOpenQueue == null) Modifier.fillMaxWidth() else Modifier,
+                        color = textColor,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         fontFamily = fontFamilyForText(titleText),
-                        color = textColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        onTextLayout = { titleTextWidthPx = it.size.width },
+                        maxLines = if (onOpenQueue == null) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (titleOverflow) {
-                        Spacer(Modifier.width(48.dp))
-                        TokiText(
-                            titleText,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = fontFamilyForText(titleText),
-                            color = textColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                        )
+                } else {
+                    Box(
+                        (if (onOpenQueue == null) Modifier.fillMaxWidth() else Modifier)
+                            .onSizeChanged { titleBoxWidthPx = it.width }
+                            .then(
+                                if (titleOverflow) {
+                                    Modifier.fadingEdges(horizontal = true, edge = 24.dp, left = titleFades.first, right = titleFades.second)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clipToBounds(),
+                    ) {
+                        Row(
+                            Modifier
+                                .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                                .offset { IntOffset(-titleScroll.value.roundToInt(), 0) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // 0128 第 20 条：标题走 fontFamilyForText（与播放器其它表面同口径）。
+                            TokiText(
+                                titleText,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = fontFamilyForText(titleText),
+                                color = textColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                onTextLayout = { titleTextWidthPx = it.size.width },
+                            )
+                            if (titleOverflow) {
+                                Spacer(Modifier.width(48.dp))
+                                TokiText(
+                                    titleText,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = fontFamilyForText(titleText),
+                                    color = textColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip,
+                                )
+                            }
+                        }
                     }
                 }
+            }
+            if (onOpenQueue != null) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null, tint = dimColor,
+                    modifier = Modifier.padding(start = 4.dp).size(20.dp),
+                )
             }
         }
         // 第六轮第 36 项：歌手行可点进歌手页（多歌手时进第一个）。不传
@@ -1232,46 +1386,73 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
 }
 
 @Composable
-private fun RowScope.TitleActions(liked: Boolean, onToggleLike: () -> Unit, buttonTint: Color = Color.White, buttonBg: Color = Color.White.copy(alpha = 0.14f), onMore: () -> Unit) {
-    TokiLongPressLabel(if (liked) "取消喜欢" else "喜欢") {
-        CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = buttonBg, onClick = onToggleLike)
+private fun RowScope.TitleActions(
+    liked: Boolean, onToggleLike: () -> Unit,
+    buttonTint: Color = Color.White, buttonBg: Color = Color.White.copy(alpha = 0.14f),
+    onLyrics: (() -> Unit)? = null, lyricsSelected: Boolean = false,
+    lyricsTint: Color = buttonTint, lyricsBg: Color = buttonBg,
+    onMore: () -> Unit,
+) {
+    val likeLabel = if (liked) "取消喜欢" else "喜欢"
+    TokiLongPressLabel(likeLabel) {
+        CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint,
+            bgColor = buttonBg, label = likeLabel, onClick = onToggleLike)
     }
-    Spacer(Modifier.width(12.dp))
+    if (onLyrics != null) {
+        Spacer(Modifier.width(8.dp))
+        val lyricsLabel = if (lyricsSelected) "返回封面" else "歌词"
+        TokiLongPressLabel(lyricsLabel) {
+            CircleArtButton(
+                Icons.Rounded.FormatQuote, if (lyricsSelected) lyricsTint else buttonTint,
+                bgColor = if (lyricsSelected) lyricsBg else buttonBg,
+                label = lyricsLabel, selection = lyricsSelected, onClick = onLyrics,
+            )
+        }
+    }
+    Spacer(Modifier.width(if (onLyrics == null) 12.dp else 8.dp))
     TokiLongPressLabel("更多") {
-        CircleArtButton(Icons.Rounded.MoreHoriz, buttonTint, bgColor = buttonBg, onClick = onMore)
+        CircleArtButton(Icons.Rounded.MoreHoriz, buttonTint, bgColor = buttonBg, label = "更多", onClick = onMore)
     }
 }
 
 /** Round translucent button used over the artwork background (Android CircleArtButton). */
 @Composable
-private fun CircleArtButton(icon: ImageVector, tint: Color, size: Dp = 48.dp, iconSize: Dp = 24.dp, bgColor: Color = Color.White.copy(alpha = 0.14f), onClick: () -> Unit) {
+private fun CircleArtButton(icon: ImageVector, tint: Color, size: Dp = 48.dp, iconSize: Dp = 24.dp, bgColor: Color = Color.White.copy(alpha = 0.14f), label: String? = null, selection: Boolean? = null, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier.size(size)
             .clip(RoundedCornerShape(percent = 50))
             .background(bgColor)
-            .clickable(interactionSource = interaction, indication = ripple()) { onClick() }
+            .then(if (selection == null) Modifier else Modifier.semantics { selected = selection })
+            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick)
             // 第六轮第 32 项：按压回弹。
             .pressRebound(interaction),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
     }
 }
 
-/** 歌词面板底部胶囊（第 14 项）：containerStrong 底，激活 accent。 */
+/** Icon-only Android Pad action rail, with desktop hover labels. */
 @Composable
 private fun WideLyricAction(
     label: String, icon: ImageVector, tint: Color,
-    enabled: Boolean = true, selected: Boolean? = null, onClick: () -> Unit,
+    enabled: Boolean = true, selected: Boolean? = null, accent: Color = tint,
+    onClick: () -> Unit,
 ) {
     TokiLongPressLabel(label) {
-        val semantics = if (selected == null) Modifier else Modifier.semantics {
-            stateDescription = if (selected) "已开启" else "未开启"
-        }
-        IconButton(onClick = onClick, enabled = enabled, modifier = semantics) {
-            Icon(icon, contentDescription = label,
-                tint = tint.copy(alpha = if (!enabled) 0.32f else if (selected == true) 1f else 0.74f))
+        if (selected == null) {
+            IconButton(
+                onClick = onClick, enabled = enabled,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = tint, disabledContentColor = tint.copy(alpha = 0.38f)),
+            ) { Icon(icon, contentDescription = label) }
+        } else {
+            IconToggleButton(
+                checked = selected && enabled, onCheckedChange = { onClick() }, enabled = enabled,
+                colors = IconButtonDefaults.iconToggleButtonColors(
+                    contentColor = tint, checkedContentColor = accent, disabledContentColor = tint.copy(alpha = 0.38f),
+                ),
+            ) { Icon(icon, contentDescription = label) }
         }
     }
 }
@@ -1300,6 +1481,56 @@ private fun LyricPill(
     }
 }
 
+@Composable
+private fun DesktopCompactTrackText(song: Song, title: Color, artist: Color, modifier: Modifier = Modifier) {
+    val animated = LocalDesktopMotion.current.enabled
+    val titleMarquee = if (animated) Modifier.basicMarquee(
+        iterations = Int.MAX_VALUE, repeatDelayMillis = 1000, initialDelayMillis = 1000, velocity = 60.dp,
+    ) else Modifier
+    val artistMarquee = if (animated) Modifier.basicMarquee(
+        iterations = Int.MAX_VALUE, repeatDelayMillis = 1000, initialDelayMillis = 1000, velocity = 30.dp,
+    ) else Modifier
+    Column(modifier) {
+        TokiText(song.name, titleMarquee, color = title, fontFamily = fontFamilyForText(song.name),
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+            maxLines = 1, overflow = if (animated) TextOverflow.Clip else TextOverflow.Ellipsis)
+        TokiText(song.artistText, artistMarquee, color = artist, fontFamily = fontFamilyForText(song.artistText),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+            maxLines = 1, overflow = if (animated) TextOverflow.Clip else TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun DesktopQueueArtwork(song: Song, strength: Float, coverTint: Color) {
+    val veil = lerp(coverTint, Color.Black, 0.54f)
+    AsyncCover(
+        song.picUrl,
+        Modifier.fillMaxSize()
+            .graphicsLayer { alpha = strength * 0.92f; compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                val scrim = Brush.verticalGradient(
+                    0f to veil.copy(alpha = 0.08f), 0.40f to veil.copy(alpha = 0.43f),
+                    0.72f to veil.copy(alpha = 0.78f), 1f to veil,
+                )
+                val edgeFade = Brush.verticalGradient(
+                    0f to Color.White, 0.38f to Color.White.copy(alpha = 0.92f),
+                    0.78f to Color.White.copy(alpha = 0.32f), 1f to Color.Transparent,
+                )
+                val sideScrim = Brush.horizontalGradient(
+                    0f to Color.Transparent, 0.30f to Color.Transparent,
+                    0.72f to veil.copy(alpha = 0.58f), 1f to veil.copy(alpha = 0.62f),
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(scrim)
+                    drawRect(sideScrim)
+                    drawRect(edgeFade, blendMode = BlendMode.DstIn)
+                }
+            },
+        contentScale = ContentScale.Crop,
+    )
+}
+
 /**
  * 队列视图（Android QueueView，0.1.12 播放器升级）：与封面、歌词平级的
  * 全屏视图——顶部三个模式 pill（顺序 / 随机 / 循环，同一时间只能选一个，
@@ -1324,6 +1555,9 @@ private fun QueueView(
     coverColors: CoverColors,
     onJump: (Int) -> Unit,
     onLongPressSong: (Song) -> Unit = {},
+    modifier: Modifier = Modifier.fillMaxSize(),
+    stage: PlayerQueueStage = PlayerQueueStage.Closed,
+    onStageChange: (PlayerQueueStage) -> Unit = {},
 ) {
     // 批次 B 第 5 项：队列视图同走封面主题色板（模式分系）。
     val queueTheme = com.tokimusic.desktop.ui.theme.detailCoverThemeFor(
@@ -1331,7 +1565,62 @@ private fun QueueView(
     )
     val onCover = queueTheme.title
     val onCoverDim = queueTheme.titleDim
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+    val columns = if (wide) 2 else 1
+    val threshold = with(LocalDensity.current) { 32.dp.toPx() }
+    val currentStageChange by rememberUpdatedState(onStageChange)
+    val listConnection = remember(wide, stage, threshold) {
+        object : NestedScrollConnection {
+            private var distance = 0f
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!wide || stage != PlayerQueueStage.Reveal || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y >= 0f) {
+                    distance = 0f
+                    return Offset.Zero
+                }
+                distance += available.y
+                val next = PadPlayerLayout.queueStageAfterDrag(stage, distance, threshold)
+                if (next != stage) currentStageChange(next)
+                return Offset(0f, available.y)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!wide || stage != PlayerQueueStage.Full || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y <= 0f || consumed.y != 0f) {
+                    distance = 0f
+                    return Offset.Zero
+                }
+                distance += available.y
+                val next = PadPlayerLayout.queueStageAfterDrag(stage, distance, threshold)
+                if (next == stage) return Offset.Zero
+                currentStageChange(next)
+                return Offset(0f, available.y)
+            }
+        }
+    }
+    Column(modifier.padding(horizontal = PadPlayerLayout.QUEUE_INSET_DP.dp).clipToBounds()) {
+        if (wide) {
+            val expanded = stage == PlayerQueueStage.Full
+            val label = if (expanded) "收起播放列表" else "展开播放列表"
+            Box(
+                Modifier.fillMaxWidth().height(24.dp)
+                    .then(if (stage.isOpen) Modifier.clickable(role = Role.Button, onClickLabel = label) {
+                        onStageChange(if (expanded) stage.collapse() else PlayerQueueStage.Full)
+                    }.semantics { contentDescription = label }.pointerInput(stage, threshold) {
+                        var drag = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { drag = 0f },
+                            onVerticalDrag = { _, amount -> drag += amount },
+                            onDragEnd = {
+                                val next = PadPlayerLayout.queueStageAfterDrag(stage, drag, threshold)
+                                if (next != stage) currentStageChange(next)
+                            },
+                        )
+                    } else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(30.dp, 4.dp).background(onCoverDim.copy(alpha = 0.55f), RoundedCornerShape(50)))
+            }
+        }
         // 0124 第 5 项：顶部模式改分段单选控件——一个胶囊容器里三段
         // （顺序 / 随机 / 循环）；未选中段透明底 + onCover 图标，选中段
         // 实底 onCover + 深色图标。点按语义走 nextModeAfterTap。
@@ -1350,28 +1639,34 @@ private fun QueueView(
             }
             Spacer(Modifier.height(16.dp))
         }
-        TokiText("继续播放", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = onCover)
-        if (sourceName != null) {
+        TokiText("继续播放",
+            style = if (wide) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold, color = onCover)
+        if (!sourceName.isNullOrBlank()) {
             TokiText(
                 "来自 $sourceName",
-                style = MaterialTheme.typography.bodyMedium,
+                modifier = if (wide) Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 3.dp) else Modifier,
+                style = if (wide) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                 color = onCoverDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(12.dp))
+        if (!wide) Spacer(Modifier.height(12.dp))
         // 0.1.13 第 17 项：队列列表上下边缘淡入淡出。0.1.18 第 11 项：
         // 顶部淡出只在列表已滚动时才生效；底部淡出保持原样。
-        val queueListState = rememberLazyListState()
+        val queueListState = rememberLazyListState(
+            initialFirstVisibleItemIndex = if (wide) currentIndex.coerceIn(0, queue.lastIndex.coerceAtLeast(0)) / columns else 0,
+        )
         val queueScrolled = queueListState.firstVisibleItemIndex > 0 || queueListState.firstVisibleItemScrollOffset > 0
         LazyColumn(
-            Modifier.weight(1f).fadingEdges(vertical = true, edge = 32.dp, top = queueScrolled),
+            Modifier.weight(1f).fillMaxWidth().then(if (wide) Modifier.nestedScroll(listConnection) else Modifier)
+                .fadingEdges(vertical = true, edge = if (wide) 16.dp else 32.dp, top = queueScrolled),
             state = queueListState,
+            userScrollEnabled = !wide || stage.isOpen,
         ) {
-            val columns = if (wide) 2 else 1
             items(count = (queue.size + columns - 1) / columns) { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PadPlayerLayout.QUEUE_GUTTER_DP.dp)) {
                     repeat(columns) { column ->
                         val i = queueGridIndex(row, column, columns)
                         Box(Modifier.weight(1f)) {
@@ -1383,7 +1678,8 @@ private fun QueueView(
                                     isPlaying = isPlaying,
                                     onCover = onCover,
                                     onCoverDim = onCoverDim,
-                                    highlightBg = queueTheme.containerStrong.copy(alpha = 0.55f),
+                                    highlightBg = if (wide) onCover.copy(alpha = 0.10f) else queueTheme.containerStrong.copy(alpha = 0.55f),
+                                    tabletStyle = wide,
                                     onClick = { onJump(i) },
                                     onLongPress = { onLongPressSong(song) },
                                 )
@@ -1444,18 +1740,19 @@ private fun QueueListRow(
     highlightBg: Color,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
+    tabletStyle: Boolean = false,
 ) {
     val isCurrent = rowState == QueueRowState.Current
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(if (tabletStyle) 14.dp else 28.dp))
             .background(if (isCurrent) highlightBg else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongPress)
             .alpha(if (rowState == QueueRowState.Played) 0.45f else 1f)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))) {
+        Box(Modifier.size(if (tabletStyle) 46.dp else 56.dp).clip(RoundedCornerShape(if (tabletStyle) 12.dp else 14.dp))) {
             AsyncCover(song.picUrl, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             if (isCurrent) {
                 Box(
@@ -1468,6 +1765,11 @@ private fun QueueListRow(
         Column(Modifier.weight(1f)) {
             TokiText(song.name, fontFamily = fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onCover, maxLines = 1, overflow = TextOverflow.Ellipsis)
             TokiText(song.artistText, fontFamily = fontFamilyForText(song.artistText), style = MaterialTheme.typography.bodySmall, color = onCoverDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (tabletStyle) {
+            IconButton(onClick = onLongPress) {
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = "更多", tint = onCoverDim)
+            }
         }
     }
 }

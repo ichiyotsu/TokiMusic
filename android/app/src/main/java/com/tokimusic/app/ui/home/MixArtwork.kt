@@ -85,20 +85,18 @@ internal fun mixPlaylistEntry(mixes: List<MixPlaylist>, liked: List<Song>, title
 internal fun MixPlaylistCard(mixes: List<MixPlaylist>, liked: List<Song>, onOpen: () -> Unit) {
     val title = stringResource(R.string.home_mix_title)
     val entry = remember(mixes, liked, title) { mixPlaylistEntry(mixes, liked, title) }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-        PlaylistCard(
-            playlist = entry,
-            emptyArtwork = {
-                Box(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            onClick = onOpen,
-        )
-    }
+    PlaylistCard(
+        playlist = entry,
+        emptyArtwork = {
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        onClick = onOpen,
+    )
 }
 
 /** The main detail route shows these buttons only until its floating title takes over. */

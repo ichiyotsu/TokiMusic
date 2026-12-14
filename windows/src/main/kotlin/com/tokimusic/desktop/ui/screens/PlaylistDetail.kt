@@ -178,8 +178,14 @@ fun PlaylistDetailScreen(
     // 未加载完前的信息来源：已加载列表里的同一歌单（封面/名字已知），
     // 否则用 Android 同款占位（「加载中」+ 空列表）。
     val initial = remember(page.id) { state.playlistById(page.id) ?: Playlist(page.id, "加载中") }
-    val pl = detail?.first ?: initial
     val tracks = detail?.second ?: emptyList()
+    val pl = (detail?.first ?: initial).let { playlist ->
+        if (playlist.coverUrl.isNotBlank()) playlist else playlist.copy(
+            coverUrl = initial.coverUrl.ifBlank {
+                tracks.firstOrNull { it.picUrl.isNotBlank() }?.picUrl.orEmpty()
+            },
+        )
+    }
     // 0.1.21 播放门控的展示侧在桌面不存在（单源、无源开关）：全部曲目可播。
     val detailButtonState = detailPlayButtonState(
         state.queueSourceKey, "playlist:${page.id}", state.engine.playing, state.engine.queue.isEmpty(),

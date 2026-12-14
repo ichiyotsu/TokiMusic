@@ -864,7 +864,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val songs = _home.value.retrospectives.firstOrNull { it.first == monthKey }?.second ?: return null
         val playlist = Playlist(
             id = com.tokimusic.app.player.Retrospective.playlistId(monthKey),
-            name = AppStrings.getOrFallback(R.string.msg_retrospective_name, "%1\$d年%2\$d月回顾", com.tokimusic.app.player.Retrospective.yearOf(monthKey), com.tokimusic.app.player.Retrospective.monthOf(monthKey)),
+            name = AppStrings.getOrFallback(
+                R.string.msg_retrospective_name, "音乐回忆 · %1\$d月", com.tokimusic.app.player.Retrospective.monthOf(monthKey),
+            ),
             coverUrl = "",
             trackCount = songs.size,
             creatorName = "TokiMusic",

@@ -8,6 +8,12 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -36,9 +42,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -92,6 +101,7 @@ import com.tokimusic.desktop.ui.screens.PlaylistDetailRoute
 import com.tokimusic.desktop.ui.theme.DesktopChromeShape
 import com.tokimusic.desktop.ui.theme.TokiMusicTheme
 import com.tokimusic.desktop.ui.theme.tokiPageColor
+import com.tokimusic.shared.player.PlayerQueueStage
 
 /**
  * If the packaged app image carries libVLC next to the jars (app/vlc/, see
@@ -255,7 +265,7 @@ private fun FrameWindowScope.StartupHost(
         state.loadInitial()
         // The logo must paint once, but offline/network loading never blocks startup.
         withFrameNanos { }
-        delay(430)
+        delay(com.tokimusic.desktop.ui.STARTUP_BRAND_MILLIS)
         showingBrand = false
     }
     Crossfade(
@@ -319,7 +329,20 @@ private fun FrameWindowScope.AppShell(
     LaunchedEffect(currentSong?.id) {
         currentSong?.let { state.loadLyrics(it) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(tokiPageColor())) {
+    val pageColor = tokiPageColor()
+    val shellVisible = state.page != Page.Player
+    val dark = state.darkTheme
+    // Keep the native rectangular hit-test area, including maximize/resize.
+    // Round only the content pane against a visible shell gutter.
+    val paneShape = if (shellVisible) RoundedCornerShape(topStart = 36.dp, bottomStart = 36.dp) else RectangleShape
+    val paneInset = if (shellVisible && windowState.placement == WindowPlacement.Floating) 4.dp else 0.dp
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(if (dark) Color.Black else Color(0xFFD9DBDF))
+            .padding(start = paneInset)
+            .clip(paneShape)
+            .background(pageColor),
+    ) {
         val pad = LayoutMath.isPadLayout(maxWidth.value)
         val page = state.page
         val isSecondLevel = page is Page.PlaylistDetail || page is Page.ArtistDetail ||
@@ -382,6 +405,10 @@ private fun FrameWindowScope.AppShell(
         // 12): opened by the player screen's More button, always about
         // the current song.
         var showMore by remember { mutableStateOf(false) }
+        var playerQueueStage by rememberSaveable { mutableStateOf(PlayerQueueStage.Closed) }
+        LaunchedEffect(page) {
+            if (page != Page.Player) playerQueueStage = PlayerQueueStage.Closed
+        }
         // Android gives the More panel's two actions Toast feedback;
         // the desktop has no Toast facility, so the same wording is
         // presented as a TokiDialog (0141 NOTES difference list).
@@ -420,7 +447,12 @@ private fun FrameWindowScope.AppShell(
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                 )
-                Page.Player -> PlayerScreen(state, onShowMore = { showMore = true })
+                Page.Player -> PlayerScreen(
+                    state = state,
+                    onShowMore = { showMore = true },
+                    queueStage = playerQueueStage,
+                    onQueueStageChange = { playerQueueStage = it },
+                )
                 is Page.PlaylistDetail -> PlaylistDetailRoute(
                     state, page,
                     topPadding = topPadding,
@@ -511,8 +543,20 @@ private fun FrameWindowScope.AppShell(
                 val headerAction: (@Composable () -> Unit)? = when {
                     isTabPage && !librarySectionOpen -> {
                         {
-                            Box(Modifier.clickable { state.toggleMine() }) {
-                                Avatar(state.settings.customAvatarPath.ifBlank { state.profile?.avatarUrl ?: "" }, 40)
+                            val avatarUrl = state.settings.customAvatarPath.ifBlank {
+                                state.profile?.avatarUrl.orEmpty()
+                            }
+                            Box(
+                                Modifier
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .clickable(role = Role.Button, onClickLabel = "打开我的") { state.openMine() }
+                                    .semantics { contentDescription = "我的" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Avatar(avatarUrl, 40)
+                                if (avatarUrl.isBlank()) {
+                                    Icon(Icons.Rounded.Person, contentDescription = null)
+                                }
                             }
                         }
                     }
@@ -592,6 +636,7 @@ private fun FrameWindowScope.AppShell(
                 }
                 ShellHeader(
                     title = pageTitle,
+                    brandedHome = page == Page.Home,
                     onBack = if (headerSecondLevel) {
                         {
                             if (librarySectionOpen) {

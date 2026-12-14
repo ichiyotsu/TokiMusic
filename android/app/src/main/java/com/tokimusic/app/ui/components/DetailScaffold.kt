@@ -140,7 +140,7 @@ fun DetailScaffold(
     }
     // 本轮（0136）第 7 条：悬浮替身的出没判据（纯函数 floatingHeader
     // Visible）——首个可见项下标越过首项下标（Pad 列表首项 = 0；
-    // 手机列表首项在封面/标题块之后 = 2）才显示，流内项还在时不
+    // 手机列表首项在共用封面/标题块之后 = 1）才显示，流内项还在时不
     // 显示、避免同内容两份叠影。
     val showFloatingHeader by remember {
         derivedStateOf {
@@ -168,6 +168,7 @@ fun DetailScaffold(
         // Fallback keeps preview/embedded use finite too.
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight else LocalConfiguration.current.screenHeightDp.dp
         val coverHeight = viewportHeight * COLLAPSING_COVER_FRACTION
+        val contentStart = viewportHeight * DETAIL_CONTENT_START_FRACTION
         Box(
             Modifier.matchParentSize()
                 .background(pageBackground)
@@ -184,7 +185,7 @@ fun DetailScaffold(
             errorContent()
         } else if (pad) {
             // 批次 D Pad 4 几何（歌单/歌手/专辑统一）：
-            // - 封面区全宽、高 = 可用页面高度的 2/3，固定不动，
+            // - 封面区全宽、高 = 可用页面高度的一半，固定不动，
             //   下缘淡入纯色页面底色；封面同时注册为
             //   detailHaze 源，列表板块穿越它时采样真模糊。
             // - 封面下 Row：左 4 标题/按钮区（固定、内部可滚防长
@@ -202,7 +203,7 @@ fun DetailScaffold(
             //   绘制期读，不逐帧重组列表。
             val density = LocalDensity.current
             val padTheme = palette.controls
-            val coverHeightPx = with(density) { coverHeight.toPx() }.coerceAtLeast(1f)
+            val coverHeightPx = with(density) { contentStart.toPx() }.coerceAtLeast(1f)
             val listTopPx = coverHeightPx + with(density) { 16.dp.toPx() }
             val panelMinTopPx = maxOf(
                 with(density) { padListTopPadding.toPx() },
@@ -233,7 +234,7 @@ fun DetailScaffold(
                 }
                 // 封面下 4:6：左标题按钮区固定，右 6 仅占位
                 // （列表浮层在上方同宽对齐）。
-                Row(Modifier.fillMaxSize().padding(top = coverHeight)) {
+                Row(Modifier.fillMaxSize().padding(top = contentStart)) {
                     Column(
                         Modifier.weight(4f).fillMaxHeight()
                             .verticalScroll(rememberScrollState())
@@ -292,7 +293,7 @@ fun DetailScaffold(
                             )
                         },
                         contentPadding = PaddingValues(
-                            top = coverHeight + 16.dp,
+                            top = contentStart + 16.dp,
                             bottom = bottomPadding,
                         ),
                         content = listContent,
@@ -351,10 +352,17 @@ fun DetailScaffold(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomPadding),
                 ) {
-                    collapsingCoverItem(coverUrl, coverName, coverHeight, pageBackground)
                     item {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                            titleBlock()
+                        // Layer cover and title in the same scrolling item so the artwork
+                        // can extend past the title’s start without a separate scroll offset.
+                        Box(Modifier.fillMaxWidth()) {
+                            CollapsingCover(coverUrl, coverName, coverHeight, pageBackground)
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .padding(start = 24.dp, end = 24.dp, top = contentStart, bottom = 16.dp),
+                            ) {
+                                titleBlock()
+                            }
                         }
                     }
                     listContent()
@@ -783,10 +791,10 @@ internal fun artistPillListTopPaddingDp(topPaddingDp: Float): Float =
 /**
  * 悬浮替身对应的列表首项下标（本轮 0136 第 7 条，纯函数口径）：
  * Pad 列表只有 listContent，首项 = 0；手机列表在 listContent 前
- * 还有封面项（0）与标题块项（1），首项 = 2。脚手架自有其项布局，
+ * 还有共用封面/标题项（0），首项 = 1。脚手架自有其项布局，
  * 下标在此定死、调用方不感知。
  */
-internal fun detailFloatingHeaderIndex(pad: Boolean): Int = if (pad) 0 else 2
+internal fun detailFloatingHeaderIndex(pad: Boolean): Int = if (pad) 0 else 1
 
 /** 悬浮替身出没判据（本轮 0136 第 7 条，纯函数，JVM 单测覆盖）：
  * 首个可见项越过首项（流内项已滚出组合范围）才显示悬浮替身。 */

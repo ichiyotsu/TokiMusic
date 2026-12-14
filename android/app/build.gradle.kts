@@ -53,8 +53,8 @@ android {
         minSdk = 36
         targetSdk = 36
         // Test display number is independent of the platform upgrade counter.
-        versionCode = 261210
-        versionName = "261009"
+        versionCode = 261211
+        versionName = "261010"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
@@ -81,6 +81,7 @@ android {
         // Official TokiUI parser + token JSON, snapshotted under android/tokiui
         // because this public repo cannot see the private TokiUI checkout in CI.
         kotlin.directories.add("../tokiui/src/main/kotlin")
+        kotlin.directories.add(rootProject.file("../shared/player/src/main/kotlin").absolutePath)
         assets.directories.add("../tokiui/tokens")
         res.directories.add(generatedTokiRes.get().asFile.absolutePath)
     }

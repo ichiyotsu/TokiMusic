@@ -212,7 +212,8 @@ object CoverImageLoader {
         // filesystem path, not an http URL — Android's loader reads both.
         val asFile = java.io.File(url)
         if (asFile.isFile) return@runCatching asFile.readBytes()
-        val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
+        val requestUrl = url.trim().let { if (it.startsWith("//")) "https:$it" else it }
+        val req = Request.Builder().url(requestUrl).header("User-Agent", "Mozilla/5.0").build()
         http.newCall(req).execute().use { res -> if (res.isSuccessful) res.body?.bytes() else null }
     }.getOrNull()
 
@@ -655,9 +656,7 @@ fun SongRowEqualizerBars(active: Boolean, color: Color = Color.White) {
 @Composable
 fun PlaylistCard(playlist: Playlist, cardWidth: Dp = 140.dp, onClick: () -> Unit) {
     Column(Modifier.width(cardWidth).clickable(onClick = onClick)) {
-        Box(Modifier.size(cardWidth)) {
-            AsyncCover(playlist.coverUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)))
-        }
+        CoverImage(playlist.coverUrl, size = cardWidth, corner = 20.dp)
         Spacer(Modifier.height(8.dp))
         TokiText(playlist.name, style = MaterialTheme.typography.bodyMedium, fontFamily = fontFamilyForText(playlist.name, CjkBoldFamily), maxLines = 2, overflow = TextOverflow.Ellipsis)
         TokiText("${playlist.trackCount}首", style = MaterialTheme.typography.bodySmall, fontFamily = CjkBoldFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,21 +23,10 @@ import coil.compose.AsyncImage
  * 本身，不再算任何滚动量。
  */
 
-/** Detail cover extends to two-thirds of the measured page viewport. */
-const val COLLAPSING_COVER_FRACTION = 2f / 3f
+// The header starts before the artwork ends, over the soft lower fade.
+internal const val COLLAPSING_COVER_FRACTION = 1f / 2f
+internal const val DETAIL_CONTENT_START_FRACTION = 1f / 3f
 
-/** A full-width cover that scrolls with the list and blends into its flat theme color. */
-fun LazyListScope.collapsingCoverItem(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
-    item {
-        CollapsingCover(coverUrl, name, height, fadeTo)
-    }
-}
-
-/**
- * 折叠封面本体（本轮 0130 从 [collapsingCoverItem] 抽出共用）：手机版
- * 是 LazyColumn 第 0 项；Pad 版详情页左列固定区用同一块——同高度、
- * 同下缘淡出，视觉与手机版一致，只是容器不同（不随列表滚动）。
- */
 @Composable
 fun CollapsingCover(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
     Box(Modifier.fillMaxWidth().height(height).clipToBounds().background(fadeTo)) {
@@ -63,9 +51,5 @@ fun CollapsingCover(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
     }
 }
 
-/**
- * 折叠封面页的悬浮标题触发条件：标题行（第 1 项，封面之后）完全滑出
- * 可视区后。沿用旧触发的语义（标题完全消失才淡入悬浮标题），只是
- * 项号从 0 变成 1——封面现在占了第 0 项。
- */
-fun LazyListState.isTitleScrolledOut(): Boolean = firstVisibleItemIndex > 1
+/** The artwork and title share item 0, so they scroll out together. */
+fun LazyListState.isTitleScrolledOut(): Boolean = firstVisibleItemIndex > 0

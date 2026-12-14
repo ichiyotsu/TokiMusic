@@ -9,10 +9,15 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "261009"
+version = "261010"
 val appVersion = version.toString()
 val appPackageName = "TokiMusicTest"
-val testInstallerUpgradeVersion = "26.12.10"
+val testInstallerUpgradeVersion = "26.12.11"
+
+// Compile the same Compose wide layouts and queue rules as the Android app.
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(rootProject.file("../shared/player/src/main/kotlin"))
+}
 
 tasks.processResources {
     inputs.property("appVersion", appVersion)

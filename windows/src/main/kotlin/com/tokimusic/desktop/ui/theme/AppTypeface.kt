@@ -2,19 +2,16 @@ package com.tokimusic.desktop.ui.theme
 
 import androidx.compose.ui.text.font.FontFamily
 
-/**
- * 2026-12-11 第 7 项：内置字体全部移除，全 App 使用系统当前字体
- * （与 Android AppTypeface 同口径）。原语言路由的族名保留为
- * FontFamily.Default 别名，调用点与纯函数判定（textFontKind /
- * segmentTextRuns）不变；所有文本实际都由系统字体渲染，字重仍由
- * 各处请求的 FontWeight 决定。包内 fonts/ 资源已删除。
- */
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
+
+// Inter Bold is bundled; the system still supplies glyphs outside Inter's coverage.
 val JpBoldFamily: FontFamily = FontFamily.Default
 val KrBoldFamily: FontFamily = FontFamily.Default
 val CjkBoldFamily: FontFamily = FontFamily.Default
-val InterFamily: FontFamily = FontFamily.Default
-val ChromeFamily: FontFamily = FontFamily.Default
-val FredokaFamily: FontFamily = FontFamily.Default
+val InterFamily: FontFamily = FontFamily(Font("fonts/inter_bold.ttf", FontWeight.Bold))
+val ChromeFamily: FontFamily = InterFamily
+val FredokaFamily: FontFamily = InterFamily
 
 fun containsKana(text: String): Boolean = text.any { ch ->
     val c = ch.code

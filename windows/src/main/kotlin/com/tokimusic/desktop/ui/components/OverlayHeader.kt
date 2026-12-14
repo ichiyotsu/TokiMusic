@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +83,7 @@ fun ShellHeader(
     shadowAlpha: Float = 0f,
     trailing: (@Composable () -> Unit)? = null,
     windowControls: (@Composable () -> Unit)? = null,
+    brandedHome: Boolean = false,
 ) {
     val motion = LocalDesktopMotion.current
     val density = LocalDensity.current
@@ -101,7 +103,9 @@ fun ShellHeader(
     ) {
         Box {
             // 标题胶囊随返回钮弹出右移（两段动画的第一段）。
-            TitleChip(
+            if (brandedHome) {
+                HomeBrandChip()
+            } else TitleChip(
                 title = title,
                 titleAlpha = titleAlpha,
                 titleOffsetY = titleOffsetY,
@@ -139,6 +143,32 @@ fun ShellHeader(
             if (windowControls != null) Spacer(Modifier.width(TokiSpace.md))
         }
         windowControls?.invoke()
+    }
+}
+
+/** Distinct home wordmark: white inset inside the outlined black capsule. */
+@Composable
+private fun HomeBrandChip() {
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
+        Modifier.height(56.dp)
+            .background(Color.Black, shape)
+            .border(1.dp, Color(0xFF454545), shape)
+            .padding(5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.background(Color.White, shape).padding(horizontal = 18.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            TokiText(
+                "TokiMusic",
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.Black,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
     }
 }
 

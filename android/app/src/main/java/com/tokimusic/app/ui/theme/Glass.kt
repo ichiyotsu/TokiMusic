@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
@@ -78,8 +79,11 @@ object TokiGlassParams {
     const val noise: Float = 0.02f
     const val darkTintAlpha: Float = 0.30f
 
-    // Sheet content keeps a more legible tint without a separate blur recipe.
-    const val sheetButtonVeilAlpha: Float = 0.84f
+    // The panel still uses the 32dp chrome blur. Its content has a distinct
+    // focal plane, with a tighter blur and more color without becoming opaque.
+    val sheetCardBlurRadius: Dp = 18.dp
+    const val sheetCardVeilLightAlpha: Float = 0.73f
+    const val sheetCardVeilDarkAlpha: Float = 0.80f
 
     // 兼容旧命名：强档即全局档，数值与上面完全一致。
     val strongBlurRadius: Dp = blurRadius
@@ -236,22 +240,24 @@ fun TokiScrollChipBackdrop(
     // 详情页封面主题色：非空时 veil 换主题色相（强度仍全局 45%，
     // 模糊照常真采样，不再是实色块）。
     overrideColor: Color? = null,
+    detailEdgeColor: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val frosted = TokiBlurCapability.canSampleInWindow
     val veilColor = overrideColor ?: scheme.surfaceContainer
+    val edgeWidth = if (detailEdgeColor != null) Dp.Hairline else 1.dp
+    val edgeColor = detailEdgeColor ?: scheme.outlineVariant.copy(alpha = 0.45f)
     Box(
         modifier
             .clip(shape)
             .then(
                 if (frosted && hazeState != null) {
                     Modifier.tokiChromeGlass(hazeState, veilColor)
-                        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.45f), shape)
                 } else {
                     Modifier.background(veilColor.copy(alpha = TokiGlassParams.veilAlpha))
-                        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.45f), shape)
                 },
-            ),
+            )
+            .border(edgeWidth, edgeColor, shape),
     )
 }
 
@@ -297,10 +303,35 @@ fun tokiChromeGlassModifier(
 fun tokiSheetGlassModifier(state: HazeState, pageTint: Color? = null): Modifier =
     Modifier.tokiChromeGlass(state, veilColor = pageTint)
 
-/** Sheet cards keep the same content-source frost with their own readable theme veil. */
+/** A separately frosted card: real source blur, theme glaze, and a fine rounded edge. */
 @Composable
-fun Modifier.tokiSheetButtonGlass(state: HazeState, veilColor: Color): Modifier =
-    tokiChromeGlass(state, veilColor = veilColor, veilAlpha = TokiGlassParams.sheetButtonVeilAlpha)
+fun Modifier.tokiSheetButtonGlass(
+    state: HazeState,
+    veilColor: Color,
+    shape: Shape,
+): Modifier {
+    val dark = LocalDarkTheme.current
+    val opacity = if (dark) TokiGlassParams.sheetCardVeilDarkAlpha else TokiGlassParams.sheetCardVeilLightAlpha
+    // Keep the song/panel hue; move only its tone toward the theme surface
+    // so the ink stays readable even over near-white or near-black artwork.
+    val glaze = lerp(veilColor, if (dark) Color.Black else Color.White, if (dark) 0.28f else 0.08f)
+    val edge = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (dark) 0.19f else 0.13f)
+    return clip(shape)
+        .hazeBlur(
+            input = HazeInput.Sources(state),
+            style = HazeBlurStyle {
+                blurEnabled(true)
+                blurRadius(TokiGlassParams.sheetCardBlurRadius)
+                noiseFactor(TokiGlassParams.noise)
+                backgroundColor(Color.Transparent)
+                colorEffects(emptyList())
+                fallbackColorEffect(HazeColorEffect.tint(glaze))
+            },
+            performanceMode = HazePerformanceMode.Quality,
+        )
+        .background(glaze.copy(alpha = opacity))
+        .border(0.5.dp, edge, shape)
+}
 
 /** Theme roles used by content cards and their interactive accents. */
 data class TokiSheetGlassStyle(

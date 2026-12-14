@@ -1,4 +1,6 @@
 package com.tokimusic.desktop.data.api
+
+import com.tokimusic.desktop.data.playlistArtworkUrl
 import com.tokimusic.desktop.data.Album
 import com.tokimusic.desktop.data.Artist
 import com.tokimusic.desktop.data.MusicSource
@@ -992,13 +994,22 @@ class QqClient(
      * id——L-1124 的 SongList.id 接受 id/tid/dissid 三个别名，之前
      * 只认前两个，25 条推荐歌单全被丢弃（dissid=0 → null），主页 QQ
      * 歌单区一直是空的。实测确认：basic.tid=7572223780 时解析出歌单。 */
+    private fun playlistCover(item: JSONObject): String? =
+        sequenceOf(item.optJSONObject("cover"), item)
+            .filterNotNull()
+            .flatMap { node ->
+                sequenceOf("default_url", "url", "picurl", "picUrl", "imgurl", "imgUrl",
+                    "cover", "logo", "pic", "pic_url", "pic_mid", "coverImgUrl")
+                    .map { node.opt(it) as? String }
+            }
+            .mapNotNull(::playlistArtworkUrl)
+            .firstOrNull()
+
     internal fun parseQqPlaylist(obj: JSONObject): Playlist? {
         val dissid = obj.optLong("dissid", obj.optLong("id", obj.optLong("tid", 0)))
         if (dissid == 0L) return null
         val name = firstString(obj, "dissname", "title", "name").orEmpty()
-        val cover = firstString(obj.optJSONObject("cover"), "default_url")
-            ?: firstString(obj, "picurl", "cover", "imgurl", "logo")
-            ?: ""
+        val cover = playlistCover(obj).orEmpty()
         val creator = obj.optJSONObject("creator")?.optString("nick", "").orEmpty()
         return Playlist(
             id = QqPlaylistIds.dissPlaylistId(dissid),
@@ -1172,7 +1183,12 @@ class QqClient(
         return (0 until arr.length()).mapNotNull { i ->
             val item = arr.optJSONObject(i) ?: return@mapNotNull null
             val basic = item.optJSONObject("Playlist")?.optJSONObject("basic") ?: item
-            parseQqPlaylist(basic)
+            parseQqPlaylist(basic)?.let { playlist ->
+                if (playlist.coverUrl.isNotBlank()) playlist else playlist.copy(
+                    coverUrl = (item.optJSONObject("Playlist")?.let(::playlistCover)
+                        ?: playlistCover(item)).orEmpty(),
+                )
+            }
         }
     }
 
@@ -1413,7 +1429,7 @@ class QqClient(
         val playlist = Playlist(
             id = QqPlaylistIds.dissPlaylistId(dissid),
             name = firstString(info, "dissname", "title", "name").orEmpty(),
-            coverUrl = firstString(info, "picurl", "cover", "imgurl", "logo").orEmpty(),
+            coverUrl = (playlistCover(info) ?: playlistCover(data)).orEmpty(),
             trackCount = data.optLong("total_song_num", 0).toInt(),
             creatorName = info.optJSONObject("creator")?.optString("nick", "").orEmpty(),
             source = MusicSource.QQ,
@@ -1499,9 +1515,7 @@ class QqClient(
         val dissid = obj.optLong("dissid", obj.optLong("id", obj.optLong("tid", 0)))
         if (dissid == 0L) return null
         val name = firstString(obj, "title", "dissname", "name", "dirName").orEmpty()
-        val cover = firstString(obj.optJSONObject("cover"), "default_url")
-            ?: firstString(obj, "picurl", "cover", "logo", "picUrl")
-            ?: ""
+        val cover = playlistCover(obj).orEmpty()
         val creatorObj = obj.optJSONObject("creator")
         val creatorName = creatorObj?.optString("nick", "").orEmpty().takeIf { it.isNotBlank() }
             ?: firstString(obj, "nick", "nickname").orEmpty()

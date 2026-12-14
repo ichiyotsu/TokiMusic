@@ -1,4 +1,5 @@
 package com.tokimusic.desktop.ui.layout
+import com.tokimusic.shared.player.PadPlayerLayout
 
 import kotlin.math.floor
 import kotlin.math.max
@@ -118,13 +119,12 @@ object LayoutMath {
     /** Android padPlayerLeftWidthDp (0132 item 5): half the window, floored at
      *  376 (328 control row + 48 margins), capped so lyrics keep >= 200. */
     fun padPlayerLeftWidthDp(windowWidthDp: Float): Float =
-        (windowWidthDp * 0.5f).coerceAtLeast(376f).coerceAtMost((windowWidthDp - 200f).coerceAtLeast(0f))
+        PadPlayerLayout.leftWidthDp(windowWidthDp)
 
     /** Android padPlayerCoverWidthDp (0136 item 5): 80% of the inner width,
      *  floored at the 328 control-row width, capped at the inner width. */
     fun padPlayerCoverWidthDp(leftColumnInnerWidthDp: Float): Float =
-        (leftColumnInnerWidthDp * 0.80f).coerceAtLeast(328f)
-            .coerceAtMost(leftColumnInnerWidthDp.coerceAtLeast(0f))
+        PadPlayerLayout.coverWidthDp(leftColumnInnerWidthDp)
 
     // --- Android ui/components/DetailScaffold.kt ---
 

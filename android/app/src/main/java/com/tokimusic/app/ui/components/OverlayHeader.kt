@@ -115,6 +115,7 @@ fun OverlayTitleHeader(
     shadowAlpha: Float = 0f,
     // Nested headers are already inside a status-bar-safe sheet.
     includeStatusBarInset: Boolean = true,
+    detailEdgeColor: Color? = null,
 ) {
     val density = LocalDensity.current
     val content = chipContentColor ?: MaterialTheme.colorScheme.onSurface
@@ -196,7 +197,7 @@ fun OverlayTitleHeader(
                             alpha = chipProgress.value.coerceIn(0f, 1f)
                         },
                     ) {
-                        TokiScrollBackChip(hazeState, lastOnBack!!, strong = strong, containerColor = chipContainerColor, contentColor = chipContentColor, shadowAlpha = shadowAlpha)
+                        TokiScrollBackChip(hazeState, lastOnBack!!, strong = strong, containerColor = chipContainerColor, contentColor = chipContentColor, shadowAlpha = shadowAlpha, detailEdgeColor = detailEdgeColor)
                     }
                 }
             }
@@ -220,6 +221,7 @@ fun OverlayTitleHeader(
                     strong = strong,
                     modifier = Modifier.matchParentSize(),
                     overrideColor = chipContainerColor,
+                    detailEdgeColor = detailEdgeColor,
                 )
                 // Round 3 item 20: the title text crossfades/slides up when the
                 // top-bar title switches (Home sections: 主页 / 推荐歌单 / 推荐新歌).
@@ -284,6 +286,7 @@ fun TokiScrollBackChip(
     contentColor: Color? = null,
     // 批次 A 第 4 项：淡阴影强度（见 OverlayTitleHeader.shadowAlpha）。
     shadowAlpha: Float = 0f,
+    detailEdgeColor: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val content = contentColor ?: MaterialTheme.colorScheme.onSurface
@@ -303,6 +306,7 @@ fun TokiScrollBackChip(
                 strong = strong,
                 modifier = Modifier.matchParentSize(),
                 overrideColor = containerColor,
+                detailEdgeColor = detailEdgeColor,
             )
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
@@ -330,6 +334,7 @@ fun TokiGlassIconButton(
     contentColor: Color? = null,
     // 批次 A 第 4 项：淡阴影强度（详情页滚动离顶后淡入）。
     shadowAlpha: Float = 0f,
+    detailEdgeColor: Color? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -348,6 +353,7 @@ fun TokiGlassIconButton(
                 hazeState = hazeState,
                 modifier = Modifier.matchParentSize(),
                 overrideColor = containerColor,
+                detailEdgeColor = detailEdgeColor,
             )
             Icon(
                 icon,
