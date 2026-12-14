@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -173,7 +174,7 @@ fun HomeScreen(
     // 只看主页自己的区块（四板块 / Mix / 音乐回忆 / 本地模式）。
     val hasContent = home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
         home.qqDaily.isNotEmpty() || home.qqRadar.isNotEmpty() ||
-        home.mixes.isNotEmpty() ||
+        home.mixes.any { it.songs.isNotEmpty() } ||
         home.retrospectives.isNotEmpty() ||
         home.localMode
     val pullState = rememberPullToRefreshState()
@@ -222,6 +223,7 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
+            item(key = "mix") { HomeMixSection(home.mixes, pad, vm) }
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -242,6 +244,7 @@ fun HomeScreen(
                     FilledTonalButton(onClick = onOpenLogin, Modifier.height(56.dp)) { TokiText(stringResource(R.string.home_go_login)) }
                 }
             }
+            item(key = "mix") { HomeMixSection(home.mixes, pad, vm) }
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
@@ -408,31 +411,7 @@ fun HomeScreen(
         // OCT'26 + 副标「回顾 · M月」），点开走虚拟歌单详情。
         // 本轮（0137）：本区曾于 0134 被误删、0137 按用户纠正恢复
         // （删的是音乐记忆的当前月卡，不是本区）。
-        // 大改版 Phase A：Mix 推荐组合（PixelMusic Your Mix/Daily
-        // Mix 横幅卡排版）——本地生成（常听/最近/喜欢，见 VM
-        // buildMixes），点卡直接以该组队列播放；数据不够时诚实
-        // 显示空态说明，不造假歌单。本地模式同样显示（纯本地数据）。
-        item {
-            TokiText(stringResource(R.string.home_mix_title), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(14.dp))
-            if (home.mixes.isEmpty()) {
-                TokiText(
-                    stringResource(R.string.home_mix_empty),
-                    Modifier.padding(horizontal = 24.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(home.mixes, key = { it.kind }) { mix ->
-                        MixCard(mix, pad) { name -> vm.play(mix.songs, 0, name) }
-                    }
-                }
-            }
-        }
+        item(key = "mix") { HomeMixSection(home.mixes, pad, vm) }
         if (home.retrospectives.isNotEmpty()) {
             item {
                 TokiText(stringResource(R.string.home_music_memory), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
@@ -1074,6 +1053,24 @@ private fun ReorderableBlockGrid(
     }
 }
 
+@Composable
+private fun HomeMixSection(mixes: List<com.tokimusic.app.ui.MixPlaylist>, pad: Boolean, vm: AppViewModel) {
+    TokiText(
+        stringResource(R.string.home_mix_title),
+        Modifier.padding(horizontal = 24.dp),
+        style = MaterialTheme.typography.titleLarge,
+    )
+    Spacer(Modifier.height(14.dp))
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        items(mixes, key = { it.kind }) { mix ->
+            MixCard(mix, pad) { name -> vm.play(mix.songs, 0, name) }
+        }
+    }
+}
+
 /**
  * Mix 卡（2026-12-12 第 4 项，按用户草图重排）：三个封面单独拿
  * 出来放大作主体——左侧大斜置椭圆封面、右上方方形封面叠压、
@@ -1100,14 +1097,17 @@ private fun MixCard(
     } else {
         null
     }
-    val textColor = coverColors?.onCoverText() ?: Color.White
-    val dimColor = coverColors?.onCoverTextDim() ?: Color.White.copy(alpha = 0.8f)
+    val playable = mix.songs.isNotEmpty()
+    val textColor = coverColors?.onCoverText() ?: MaterialTheme.colorScheme.onSecondaryContainer
+    val dimColor = coverColors?.onCoverTextDim() ?: MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f)
+    val playLabel = stringResource(R.string.common_play)
     val thumbs = mix.songs.filter { it.picUrl.isNotBlank() }.take(3)
     val cardWidth = if (pad) 352.dp else 312.dp
     val cardHeight = if (pad) 256.dp else 236.dp
     Card(
-        onClick = { onPlay(title) },
-        modifier = Modifier.width(cardWidth).height(cardHeight),
+        modifier = Modifier.width(cardWidth).height(cardHeight)
+            .clip(RoundedCornerShape(24.dp))
+            .then(if (playable) Modifier.clickable(role = Role.Button, onClickLabel = playLabel) { onPlay(title) } else Modifier),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
@@ -1119,7 +1119,7 @@ private fun MixCard(
                     } else {
                         Brush.linearGradient(
                             listOf(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                MaterialTheme.colorScheme.secondaryContainer,
                                 MaterialTheme.colorScheme.surfaceContainerLow,
                             ),
                         )
@@ -1189,31 +1189,32 @@ private fun MixCard(
             ) {
                 TokiText(title, style = MaterialTheme.typography.titleLarge, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TokiText(
-                    artistLine(mix.songs),
+                    if (playable) artistLine(mix.songs) else stringResource(R.string.home_mix_preview),
                     style = MaterialTheme.typography.bodySmall,
                     color = dimColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TokiText(
-                    stringResource(R.string.common_song_count, mix.songs.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = dimColor,
-                    maxLines = 1,
-                )
+                if (playable) {
+                    TokiText(
+                        stringResource(R.string.common_song_count, mix.songs.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = dimColor,
+                        maxLines = 1,
+                    )
+                }
             }
             // 独立播放按钮（右下，与封面分离；点按同整卡播放）。
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
                     .size(58.dp).clip(RoundedCornerShape(percent = 50))
-                    .background(Color.White)
-                    .clickable { onPlay(title) },
+                    .background(if (playable) Color.White else MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Rounded.PlayArrow,
-                    contentDescription = title,
-                    tint = Color(0xFF1C1C1E),
+                    contentDescription = null,
+                    tint = if (playable) Color(0xFF1C1C1E) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
                     modifier = Modifier.size(30.dp),
                 )
             }

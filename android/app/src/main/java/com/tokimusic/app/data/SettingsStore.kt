@@ -36,6 +36,9 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 搜索源偏好（0.1.18 第 9 项恢复）：上次选的搜索源，NETEASE / QQ。 */
     var lastSearchSource: String get() = prefs.getString("last_search_source", "NETEASE") ?: "NETEASE"
         set(v) { prefs.edit().putString("last_search_source", v).apply() }
+    // Ordered and device-local. Search history is not part of account sync.
+    var searchHistoryJson: String get() = prefs.getString("search_history_v1", "").orEmpty()
+        set(v) { prefs.edit().putString("search_history_v1", v).apply() }
     /** 主页推荐块顺序（本轮 0124 第 23 项）：逗号分隔的块 key 串，解析见 HomeBlockOrder。 */
     var homeBlockOrder: String? get() = prefs.getString("home_block_order", null)
         set(v) { prefs.edit().putString("home_block_order", v).apply() }

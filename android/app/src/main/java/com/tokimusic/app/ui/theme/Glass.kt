@@ -5,9 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,12 +78,10 @@ object TokiGlassParams {
     const val noise: Float = 0.02f
     const val darkTintAlpha: Float = 0.30f
 
-    // The window and cards are separate frosted layers. Keep the window tint
-    // translucent so the blurred artwork remains visible behind the controls.
+    // No window tint. Cards use a separate blur with the app's theme color.
     val sheetBlurRadius: Dp = 24.dp
     val sheetButtonBlurRadius: Dp = 16.dp
-    const val sheetBlackVeilAlpha: Float = 0.52f
-    const val sheetButtonVeilAlpha: Float = 0.57f
+    const val sheetButtonVeilAlpha: Float = 0.84f
 
     // 兼容旧命名：强档即全局档，数值与上面完全一致。
     val strongBlurRadius: Dp = blurRadius
@@ -302,28 +298,25 @@ fun tokiChromeGlassModifier(
     veilAlpha: Float = TokiGlassParams.veilAlpha,
 ): Modifier = Modifier.tokiChromeGlass(state, veilColor, veilAlpha)
 
-/** Window layer: blur the root content first, then add a readable translucent tint. */
-internal fun tokiSheetBlurStyle(): HazeBlurStyle = HazeBlurStyle {
+/** Untinted whole-window blur; use the theme surface only when sampling fails. */
+internal fun tokiSheetBlurStyle(fallback: Color): HazeBlurStyle = HazeBlurStyle {
     blurEnabled(true)
     blurRadius(TokiGlassParams.sheetBlurRadius)
-    noiseFactor(TokiGlassParams.noise)
+    noiseFactor(0f)
     backgroundColor(Color.Transparent)
-    colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.24f))))
-    fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.66f)))
+    colorEffects(emptyList())
+    fallbackColorEffect(HazeColorEffect.tint(fallback))
 }
 
 @Composable
-fun Modifier.tokiSheetGlass(state: HazeState): Modifier =
-    hazeBlur(
+fun tokiSheetGlassModifier(state: HazeState): Modifier =
+    Modifier.hazeBlur(
         input = HazeInput.Sources(state),
-        style = tokiSheetBlurStyle(),
+        style = tokiSheetBlurStyle(MaterialTheme.colorScheme.surface),
         performanceMode = HazePerformanceMode.Quality,
-    ).background(Color.Black.copy(alpha = TokiGlassParams.sheetBlackVeilAlpha))
+    )
 
-@Composable
-fun tokiSheetGlassModifier(state: HazeState): Modifier = Modifier.tokiSheetGlass(state)
-
-/** Card layer: frost the already drawn window, then tint with the current cover palette. */
+/** Card layer: frost the already-drawn window and tint it with the app theme. */
 @Composable
 fun Modifier.tokiSheetButtonGlass(state: HazeState, veilColor: Color): Modifier =
     hazeBlur(
@@ -333,19 +326,13 @@ fun Modifier.tokiSheetButtonGlass(state: HazeState, veilColor: Color): Modifier 
             blurRadius(TokiGlassParams.sheetButtonBlurRadius)
             noiseFactor(TokiGlassParams.noise)
             backgroundColor(Color.Transparent)
-            colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.22f))))
-            fallbackColorEffect(HazeColorEffect.tint(Color.Black.copy(alpha = 0.56f)))
+            colorEffects(emptyList())
+            fallbackColorEffect(HazeColorEffect.tint(veilColor))
         },
         performanceMode = HazePerformanceMode.Quality,
     ).background(veilColor.copy(alpha = TokiGlassParams.sheetButtonVeilAlpha))
 
-/**
- * 面板按钮主题（批次 B 第 7/8 项）：由面板调用方按封面色生成
- * （深色系，见 detailCoverTheme lightMode=false；无封面语境时
- * 调用方给全局中性深色）。[veilColor] 是卡片/按钮底色相，
- * [accentColor]/[accentOnColor] 给开关开态/滑杆等强调件，
- * [contentColor] 与 veil 成对（浅字）。
- */
+/** Theme roles used by content cards and their interactive accents. */
 data class TokiSheetGlassStyle(
     val hazeState: HazeState,
     val veilColor: Color,
@@ -356,28 +343,3 @@ data class TokiSheetGlassStyle(
 
 /** 当前面板的按钮主题；null = 不在两档面板内，组件走原口径。 */
 val LocalTokiSheetGlass = compositionLocalOf<TokiSheetGlassStyle?> { null }
-
-/**
- * 两档面板内容主题（批次 B 第 7/8 项）：面板恒黑底，内容恒深色
- * 系——深色 ColorScheme + LocalDarkTheme=true + 白内容色，深浅
- * 应用模式下文字/开关/卡片都成对可读。字体/形状沿用外层主题，
- * 只换色板。面板内弹窗（登录/确认）同属深色系，与面板一致。
- */
-@Composable
-fun TokiDarkSheetTheme(
-    style: TokiSheetGlassStyle,
-    content: @Composable () -> Unit,
-) {
-    CompositionLocalProvider(
-        LocalDarkTheme provides true,
-        LocalContentColor provides Color.White,
-        LocalTokiSheetGlass provides style,
-    ) {
-        MaterialTheme(
-            colorScheme = tokiMusicColorScheme(),
-            typography = MaterialTheme.typography,
-            shapes = MaterialTheme.shapes,
-            content = content,
-        )
-    }
-}

@@ -36,6 +36,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import com.tokimusic.app.ui.search.SearchFilter
+import com.tokimusic.app.ui.search.SearchHistoryEntry
+import com.tokimusic.app.ui.search.decodeSearchHistory
+import com.tokimusic.app.ui.search.encodeSearchHistory
+import com.tokimusic.app.ui.search.pushSearchHistory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -60,7 +66,7 @@ data class HomeUiState(val loading: Boolean = true, val error: Boolean = false, 
     /** 本轮（0134）第 5 条：网易云推荐全池（personalized 池按刷新计数整表旋转，不走 12 张窗口截断）——Pad 主页网格按宽度取数用；手机与详情主栏仍用 playlists 的 12 张窗口。 */
     val playlistsFull: List<Playlist> = emptyList(),
     /** 2026-12-11 大改版 Phase A：主页 Mix 推荐组合（本地生成，见 buildMixes）。 */
-    val mixes: List<MixPlaylist> = emptyList())
+    val mixes: List<MixPlaylist> = buildMixPreviews(emptyList(), emptyList(), emptyList()))
 data class MineUiState(val profile: UserProfile? = null, val likeCount: Int = 0, val playlistCount: Int = 0, val record: List<RecordItem> = emptyList(), val recent: List<Song> = emptyList())
 
 /** Mix 种类（2026-12-11 大改版 Phase A）：全部本地数据生成，不造服务端数据。 */
@@ -81,14 +87,23 @@ fun buildMixes(
     liked: List<Song>,
     minSongs: Int = 5,
     limit: Int = 30,
+    includeEmpty: Boolean = false,
 ): List<MixPlaylist> = listOf(
     MixKind.Frequent to frequent,
     MixKind.Recent to recent,
     MixKind.Liked to liked,
 ).mapNotNull { (kind, songs) ->
     val distinct = songs.distinctBy { it.source to it.id }.take(limit)
-    if (distinct.size < minSongs) null else MixPlaylist(kind, distinct)
+    if (distinct.size < minSongs && !(includeEmpty && distinct.isEmpty())) null
+    else MixPlaylist(kind, distinct)
 }
+
+/** Test 首页预览：一首也可播放；没有真实数据时只给出不可播放的设计卡。 */
+internal fun buildMixPreviews(
+    frequent: List<Song>,
+    recent: List<Song>,
+    liked: List<Song>,
+): List<MixPlaylist> = buildMixes(frequent, recent, liked, minSongs = 1, includeEmpty = true)
 
 /** 单个来源的资料库统计（0.1.13 第 23 项）：等级 + 听歌分钟数；minutes 为 null 表示该源没有时长数据（QQ 暂无时长接口），显示 "—"。 */
 data class SourceStats(val level: Int, val minutes: Long?)
@@ -846,7 +861,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrDefault(emptyList())
             val recent = runCatching { resolveLocalRecent(30) }.getOrDefault(emptyList())
             _home.value = _home.value.copy(
-                mixes = buildMixes(frequent, recent, _likedSongs.value),
+                mixes = buildMixPreviews(frequent, recent, _likedSongs.value),
             )
         }
     }
@@ -1964,91 +1979,92 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .filter { !isSourceDisabled(it) }
         return if (current in enabled) current else enabled.firstOrNull() ?: MusicSource.NETEASE
     }
-    /** 最近一次搜索词（0.1.20 第 11 项：顶栏源切换按钮拿它按新源重跑查询）。 */
-    var lastSearchKeywords: String = ""
-        private set
+    private var activeSearch: SearchHistoryEntry? = null
 
-    /**
-     * 本轮（0127）第 15 条：搜索页顶栏源切换的专用入口。先把源状态
-     * 落定并持久化（钳制到已启用源，与 search() 同规则；无任何源
-     * 启用时先记下选择，启用后生效），已有关键词时再按新源重跑——
-     * 切换不再依赖「关键词非空」这个隐含前提（原先按钮直接调
-     * search(lastKeywords, 源），关键词为空时源状态被空白提前返回吞掉）。
-     */
-    fun setSearchSource(source: MusicSource) {
-        val enabledSources = listOfNotNull(
-            if (_neteaseEnabled.value) MusicSource.NETEASE else null,
-            if (_qqEnabled.value) MusicSource.QQ else null,
-        )
-        val src = if (enabledSources.isEmpty()) source
-            else source.takeIf { it in enabledSources } ?: enabledSources.first()
-        _searchSource.value = src
-        store.lastSearchSource = src.name
-        val kw = lastSearchKeywords
-        if (kw.isNotBlank() && !isLocalModeNow()) search(kw, src)
+    internal fun readSearchHistory() =
+        decodeSearchHistory(store.searchHistoryJson)
+
+    internal fun submitSearch(request: SearchHistoryEntry) {
+        val clean = request.copy(query = request.query.trim())
+        if (clean.query.isEmpty() || isLocalModeNow()) return
+        val next = pushSearchHistory(readSearchHistory(), clean)
+        store.searchHistoryJson = encodeSearchHistory(next)
+        activeSearch = clean
+        viewModelScope.launch(Dispatchers.IO) { runCatching { tasteSignals.recordSearch(clean.query) } }
+        loadSearchResults(clean)
     }
 
-    /** Sixth round, batch 2: search is source-aware (order 歌曲/歌手/歌单); the source is remembered (lastSearchSource). LOCAL searches the scanned on-device files. 0.1.18 第 9 项恢复（0.1.15 第 3 项删掉的），单源时只搜该源——旧版不看开关，这里按任务要求钳制。 */
-    fun search(keywords: String, source: MusicSource? = null) {
-        lastSearchKeywords = keywords
+    internal fun closeSearchResults() {
+        activeSearch = null
         searchJob?.cancel()
-        // 0.1.21：本地模式下 VM 层直接拒绝搜索（界面已禁用搜索框，
-        // 这里是双保险）——否则两源全关时会按记住的搜索源发请求，
-        // QQ 搜索还会顺带触发 QIMEI 注册。
-        if (isLocalModeNow()) {
-            _home.value = _home.value.copy(
-                searchResults = emptyList(), searchPlaylists = emptyList(),
-                searchArtists = emptyList(), searchQqArtists = emptyList(),
-                searchLyricResults = emptyList(), searching = false,
-            )
-            return
-        }
-        val enabledSources = listOfNotNull(
-            if (_neteaseEnabled.value) MusicSource.NETEASE else null,
-            if (_qqEnabled.value) MusicSource.QQ else null,
+        _home.update { it.copy(searching = false) }
+    }
+
+    fun setSearchSource(source: MusicSource) {
+        val enabled = listOfNotNull(
+            MusicSource.NETEASE.takeIf { _neteaseEnabled.value },
+            MusicSource.QQ.takeIf { _qqEnabled.value },
         )
-        val src = when {
-            enabledSources.size == 1 -> enabledSources.single()
-            else -> (source ?: _searchSource.value).takeIf { it in enabledSources } ?: enabledSources.first()
+        val resolved = source.takeIf { it in enabled } ?: enabled.firstOrNull() ?: source
+        if (resolved == _searchSource.value) return
+        _searchSource.value = resolved
+        store.lastSearchSource = resolved.name
+        activeSearch?.let { loadSearchResults(it) }
+    }
+
+    // The selected scope determines which endpoint is queried, rather than
+    // merely hiding other categories after firing their requests.
+    private fun loadSearchResults(request: SearchHistoryEntry) {
+        searchJob?.cancel()
+        val source = listOfNotNull(
+            MusicSource.NETEASE.takeIf { _neteaseEnabled.value },
+            MusicSource.QQ.takeIf { _qqEnabled.value },
+        ).let { enabled -> _searchSource.value.takeIf { it in enabled } ?: enabled.firstOrNull() }
+            ?: return
+        _searchSource.value = source
+        store.lastSearchSource = source.name
+        _home.update {
+            it.copy(
+                searching = true, searchSource = source, searchResults = emptyList(),
+                searchPlaylists = emptyList(), searchArtists = emptyList(),
+                searchQqArtists = emptyList(), searchLyricResults = emptyList(),
+            )
         }
-        // 本轮（0127）第 15 条：源状态必须先于空白查询的提前返回落定——
-        // 原先空白时直接 return，用户「先点源按钮、再打字」的切换被吞：
-        // _searchSource 没变（按钮高亮不动），随后打字仍按旧源搜，看起来
-        // 切换完全无效。现在显式传源时无论关键词是否为空都先记下源。
-        _searchSource.value = src
-        store.lastSearchSource = src.name
-        if (keywords.isBlank()) { _home.value = _home.value.copy(searchResults = emptyList(), searchPlaylists = emptyList(), searchArtists = emptyList(), searchQqArtists = emptyList(), searchLyricResults = emptyList(), searching = false); return }
-        // 本轮（0124）第 13 项：搜索关键词记入口味训练信号（本机）。
-        viewModelScope.launch(Dispatchers.IO) { runCatching { tasteSignals.recordSearch(keywords) } }
         searchJob = viewModelScope.launch {
-            _home.value = _home.value.copy(searching = true, searchSource = src)
-            when (src) {
-                MusicSource.QQ -> {
-                    // A failed search is an empty result with a retry, never Demo data.
-                    val songs = runCatching { qqClient.searchSongs(keywords) }.getOrDefault(emptyList())
-                    val artists = runCatching { qqClient.searchArtists(keywords) }.getOrDefault(emptyList())
-                    val playlists = runCatching { qqClient.searchPlaylists(keywords) }.getOrDefault(emptyList())
-                    // 大排查 S1：切源时清掉另一源的歌手列表——之前只写本源
-                    // 的列表，旧源歌手区一直残留（两个“歌手”标题并列）。
-                    _home.value = _home.value.copy(searchResults = songs, searchArtists = emptyList(), searchQqArtists = artists, searchPlaylists = playlists, searchLyricResults = emptyList(), searching = false)
+            val query = request.query
+            var songs = emptyList<Song>()
+            var artists = emptyList<Artist>()
+            var qqArtists = emptyList<QqArtist>()
+            var playlists = emptyList<Playlist>()
+            var lyrics = emptyList<Song>()
+            try {
+                when (request.filter) {
+                    SearchFilter.Songs -> songs = if (source == MusicSource.QQ) {
+                        qqClient.searchSongs(query)
+                    } else api.search(query)
+                    SearchFilter.Artists -> if (source == MusicSource.QQ) {
+                        qqArtists = qqClient.searchArtists(query)
+                    } else {
+                        artists = api.searchArtists(query)
+                    }
+                    SearchFilter.Playlists -> playlists = if (source == MusicSource.QQ) {
+                        qqClient.searchPlaylists(query)
+                    } else api.searchPlaylists(query)
+                    SearchFilter.Lyrics -> if (source == MusicSource.NETEASE) {
+                        lyrics = api.search(query, type = 1006)
+                    }
                 }
-                MusicSource.NETEASE -> {
-                    val songs = runCatching { api.search(keywords) }.getOrDefault(emptyList())
-                    val artists = runCatching { api.searchArtists(keywords) }.getOrDefault(emptyList())
-                    val playlists = runCatching { api.searchPlaylists(keywords) }.getOrDefault(emptyList())
-                    // 0.1.20 第 11 项：歌词搜索（cloudsearch type=1006，结果仍是歌曲列表）。
-                    val lyricSongs = runCatching { api.search(keywords, type = 1006) }.getOrDefault(emptyList())
-                    // 大排查 S1：同上，清掉 QQ 歌手残留。
-                    _home.value = _home.value.copy(searchResults = songs, searchArtists = artists, searchQqArtists = emptyList(), searchPlaylists = playlists, searchLyricResults = lyricSongs, searching = false)
-                }
-                MusicSource.YOUTUBEMUSIC -> {
-                    _home.value = _home.value.copy(searchResults = emptyList(), searchArtists = emptyList(), searchQqArtists = emptyList(), searchPlaylists = emptyList(), searchLyricResults = emptyList(), searching = false)
-                }
-                // LOCAL: the search box is disabled in local mode (§2.6.3) —
-                // the VM keeps no local-search branch; local songs are browsed from Home.
-                MusicSource.LOCAL -> {
-                    _home.value = _home.value.copy(searchResults = emptyList(), searchArtists = emptyList(), searchQqArtists = emptyList(), searchPlaylists = emptyList(), searching = false)
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the current empty-results behavior for failed requests.
+            }
+            ensureActive()
+            _home.update {
+                it.copy(
+                    searchResults = songs, searchPlaylists = playlists, searchArtists = artists,
+                    searchQqArtists = qqArtists, searchLyricResults = lyrics, searching = false,
+                )
             }
         }
     }

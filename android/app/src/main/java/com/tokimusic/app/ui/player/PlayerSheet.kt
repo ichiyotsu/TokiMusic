@@ -143,6 +143,7 @@ fun PlayerSheet(
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit,
     onShowMore: () -> Unit,
+    onShowQueue: () -> Unit,
     onProTrigger: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -225,6 +226,7 @@ fun PlayerSheet(
                     onOpenArtist = onOpenArtist,
                     onOpenQqArtist = onOpenQqArtist,
                     onShowMore = onShowMore,
+                    onShowQueue = onShowQueue,
                 )
             }
         }
@@ -512,6 +514,7 @@ fun PlayerSheet(
                             onOpenArtist = onOpenArtist,
                             onOpenQqArtist = onOpenQqArtist,
                             onShowMore = onShowMore,
+                            onShowQueue = onShowQueue,
                             coverOverlayActive = overlayActive,
                             sheetMode = true,
                             onCoverAnchor = { if (it != coverAnchor) coverAnchorName = it.name },

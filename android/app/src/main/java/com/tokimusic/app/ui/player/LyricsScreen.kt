@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -145,6 +144,9 @@ import com.tokimusic.app.ui.components.TokiText
     // 偏移，正值延后、负值提前，0 = 跟随原时间轴。作用在行进度与当前
     // 行判定共用的位置上（activeLineIndex + lineProgress 同源）。
     timingOffsetMs: Int = 0,
+    // The main lyric sheet places the follow control in its footer; MiniPlayer Pro/immersive
+    // keep the standalone lower-right control.
+    footer: (@Composable (resumeFollow: (() -> Unit)?) -> Unit)? = null,
 ) {
     // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相浅字），
     // 明度档按应用模式分系，不再按封面亮度二值黑/白。
@@ -154,8 +156,12 @@ import com.tokimusic.app.ui.components.TokiText
     // 0.1.18 第 6 项：本页动画统一走 MD3E motionScheme（空间类 spatial、
     // 颜色/透明度类 effects）。
     if (lines.isEmpty()) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            TokiText(stringResource(R.string.lyrics_empty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = dimColor)
+        Box(modifier.fillMaxSize()) {
+            TokiText(
+                stringResource(R.string.lyrics_empty), modifier = Modifier.align(Alignment.Center),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = dimColor,
+            )
+            if (footer != null) Box(Modifier.align(Alignment.BottomCenter)) { footer(null) }
         }
         return
     }
@@ -298,7 +304,12 @@ import com.tokimusic.app.ui.components.TokiText
         // 0.1.13 第 15 项：非沉浸底边距 80dp → 4dp——按钮 48dp 高 + 4dp
         // 底边距 + 控制区 8dp 顶边距 = 到 More 按钮 12dp，与左侧收藏钮
         // 到 More 的 12dp 间距对齐。
-        if (userBrowsing && active >= 0) {
+        val resumeFollow: (() -> Unit)? = if (userBrowsing && active >= 0) {
+            { userBrowsing = false }
+        } else null
+        if (footer != null) {
+            Box(Modifier.align(Alignment.BottomCenter)) { footer(resumeFollow) }
+        } else if (resumeFollow != null) {
             val backToCurrentBottom by animateDpAsState(
                 targetValue = focusButtonBottom ?: if (immersive) 16.dp else 4.dp,
                 animationSpec = TokiMotion.standard(),
@@ -330,7 +341,7 @@ import com.tokimusic.app.ui.components.TokiText
                         Modifier.size(48.dp)
                             .clip(RoundedCornerShape(percent = 50))
                             .background(textColor.copy(alpha = 0.14f))
-                            .clickable { userBrowsing = false },
+                            .clickable(onClick = resumeFollow),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -440,21 +451,13 @@ private fun LyricLineRow(
         label = "lyricDistanceBlur",
     )
     val blurPx = distanceBlur
-    // 0.1.13 第 6 项：当前行进出时的缩放过渡——当前行 1f、非当前行
-    // 约 0.8f，走 spatial spec（0.1.18 第 6 项：之前手写 tween(300)），锚点左中。
-    // 0.1.14 第 11 条：缩放只做视觉，行高（排版）两态必须一致——之前
-    // 非当前行用 22sp、当前行 28sp，行一激活整行行高变化，下面的行
-    // 全跟着上下跳（截图里的间距箭头）。现在两态都按 28sp 排版，
-    // 视觉大小差只由 graphicsLayer 的 0.8 缩放给，行距不再变。
-    // 焦点双档（Cirro 解析弹簧等值）：进入焦点 1147/0.18 慢而柔、
-    // 离开 200/0 快速退场；scale = 0.8 + 0.2×焦点进度，alpha 同
-    // 进度派生（0.85→1，非当前行文字色另有 dim 分级不叠乘过头）。
+    // Keep lyric typography and wrapping independent of focus. The focus effect
+    // changes alpha/blur, not measured line height or baseline spacing.
     val focusProgress by animateFloatAsState(
         targetValue = if (isActive) 1f else 0f,
         animationSpec = if (isActive) TokiMotion.lyricFocusIn() else TokiMotion.lyricFocusOut(),
         label = "lyricFocus",
     )
-    val rowScale = 0.8f + 0.2f * focusProgress
     val focusAlpha = 0.85f + 0.15f * focusProgress
     // 第三轮第 8 项：切页入场——窗口期内组成的行从透明 + 24px 下移
     // 逐行淡入；窗口期后才滚入的行直接以最终态出现（不重复入场）。
@@ -473,9 +476,6 @@ private fun LyricLineRow(
             .graphicsLayer {
                 alpha = enterAlpha.value * (springAlpha?.value ?: 1f) * focusAlpha
                 translationY = enterOffsetY.value + (springOffset?.value ?: 0f)
-                scaleX = rowScale
-                scaleY = rowScale
-                transformOrigin = TransformOrigin(0f, 0.5f)
                 renderEffect = if (blurPx > 0f) BlurEffect(blurPx, blurPx, if (distanceBlur > 0f) TileMode.Clamp else TileMode.Decal) else null
             },
     ) {
@@ -484,9 +484,7 @@ private fun LyricLineRow(
         // （28sp 主行）、译文小字在下（17sp）；无罗马音行时原文
         // 升为主行（28sp）、译文小字在下，缺失行不占位。当前句
         // 三行全亮、其余弱化（主行 0.85/已播 0.75，小行 0.4/0.3），
-        // 整句定位。主行恒 28sp 排版 + 外层 0.8 缩放（行高两态
-        // 一致防跳，0.1.14 第 11 条口径不变）；非当前行不折行
-        // （0128 第 21 条），当前行可折行。
+        // 所有状态等字号、等折行策略，避免切换当前句时挤动后面的行。
         val romajiShown = showRomaji && !line.romaji.isNullOrBlank()
         val translationShown = showTranslation && !line.translation.isNullOrBlank()
         val mainColor = if (isActive) textColor
@@ -504,8 +502,8 @@ private fun LyricLineRow(
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = if (isActive) textColor else smallColor,
-                    maxLines = if (isActive) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = Int.MAX_VALUE,
+                    overflow = TextOverflow.Clip,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
                 TokiText(
@@ -515,10 +513,12 @@ private fun LyricLineRow(
                     fontWeight = FontWeight.Bold,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.romaji!!, InterFamily),
                     color = mainColor,
-                    maxLines = if (isActive) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = Int.MAX_VALUE,
+                    overflow = TextOverflow.Clip,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    onTextLayout = { textWidthPx = it.size.width },
+                    onTextLayout = { result ->
+                        textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
+                    },
                 )
             } else {
                 TokiText(
@@ -528,10 +528,12 @@ private fun LyricLineRow(
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     color = mainColor,
-                    maxLines = if (isActive) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = Int.MAX_VALUE,
+                    overflow = TextOverflow.Clip,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = if (translationShown) 2.dp else 10.dp),
-                    onTextLayout = { textWidthPx = it.size.width },
+                    onTextLayout = { result ->
+                        textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
+                    },
                 )
             }
             if (translationShown) TokiText(
@@ -541,8 +543,8 @@ private fun LyricLineRow(
                 fontWeight = FontWeight.Bold,
                 fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.translation!!, InterFamily),
                 color = smallColor,
-                maxLines = if (isActive) Int.MAX_VALUE else 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
             )
         }

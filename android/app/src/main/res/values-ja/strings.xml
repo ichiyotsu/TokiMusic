@@ -10,7 +10,7 @@
     <string name="home_mix_frequent">よく聴く Mix</string>
     <string name="home_mix_recent">最近の Mix</string>
     <string name="home_mix_liked">お気に入り Mix</string>
-    <string name="home_mix_empty">再生履歴がまだ足りません。もう少し聴くと Mix が生成されます</string>
+    <string name="home_mix_preview">デザインプレビュー</string>
     <string name="home_music_memory">音楽の思い出</string>
     <string name="explore_no_recent">最近追加したプレイリストはありません</string>
 
@@ -297,8 +297,6 @@
     <string name="lt_syncing_song">同期中：%1$s</string>
     <string name="player_queue_label">再生キュー</string>
     <string name="player_added_next">次に再生に追加しました</string>
-    <string name="player_cast_failed">キャスト画面を開けませんでした。再試行してください</string>
-    <string name="player_cast_unavailable">キャスト機能はまだ利用できません</string>
     <string name="player_unlike">お気に入りを解除</string>
     <string name="player_like">お気に入り</string>
     <string name="player_more">その他</string>
@@ -308,7 +306,6 @@
     <string name="player_mode_loop">ループ再生</string>
     <string name="player_queue_title">続けて再生</string>
     <string name="player_from_source">%1$s から</string>
-    <string name="player_cast">キャスト</string>
     <string name="player_play_next">次に再生</string>
     <string name="player_lyric_translation">翻訳</string>
     <string name="player_lyric_romaji">ローマ字</string>
@@ -590,7 +587,15 @@
     <string name="onboarding_done">準備完了</string>
     <string name="onboarding_done_desc">ログインするとプレイリストとお気に入りが同期されます。</string>
     <string name="onboarding_skip">スキップ</string>
+    <string name="onboarding_previous">前へ</string>
     <string name="onboarding_next">次へ</string>
     <string name="onboarding_start">はじめる</string>
     <string name="msg_source_removed">この音源は削除されました</string>
+    <string name="search_options">オプション</string>
+    <string name="search_option_selected">選択済み</string>
+    <string name="search_history">検索履歴</string>
+    <string name="search_hint_songs">楽曲を検索</string>
+    <string name="search_hint_artists">アーティストを検索</string>
+    <string name="search_hint_lyrics">歌詞を検索</string>
+    <string name="search_hint_playlists">プレイリストを検索</string>
 </resources>

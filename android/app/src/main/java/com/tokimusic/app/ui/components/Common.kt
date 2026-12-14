@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.ContentScale
@@ -618,11 +619,23 @@ fun TokiPillGroup(options: List<String>, selectedIndex: Int, onSelect: (Int) -> 
         }
     }
 }
-@Composable fun Avatar(url: String, size: Int = 40) {
-    // 0.1.13 第 18 项：自定义头像是应用私有目录里的本地文件路径
-    // （以 "/" 开头），走 File 模型；其余（http 链接 / 空）走原字符串模型。
-    val model: Any = if (url.startsWith("/")) java.io.File(url) else url
-    AsyncImage(model, stringResource(R.string.common_avatar), Modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+@Composable
+fun Avatar(url: String, size: Int = 40, defaultImage: Painter? = null) {
+    // Local custom images use a File; an empty URL explicitly selects the default.
+    val model: Any? = when {
+        url.isBlank() -> null
+        url.startsWith("/") -> java.io.File(url)
+        else -> url
+    }
+    AsyncImage(
+        model = model,
+        contentDescription = stringResource(R.string.common_avatar),
+        modifier = Modifier.size(size.dp).clip(CircleShape),
+        placeholder = defaultImage,
+        error = defaultImage,
+        fallback = defaultImage,
+        contentScale = ContentScale.Crop,
+    )
 }
 fun formatDuration(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(java.util.Locale.US, s / 60, s % 60) }
 /** 歌单总时长：满 1 小时仍写“x 分 y 秒”（第二轮第 8 项，如 72分20秒），不用“x 小时 y 分”。 */

@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -43,10 +44,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.LocalReduceMotion
-import com.tokimusic.app.ui.theme.TokiDarkSheetTheme
+import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.TokiSheetGlassStyle
-import com.tokimusic.app.ui.theme.sheetButtonTheme
 import com.tokimusic.app.ui.theme.tokiSheetGlassModifier
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CoroutineStart
@@ -64,6 +64,7 @@ internal fun sheetSettleOffset(offset: Float, velocity: Float): Float = when {
 }
 
 /** Shared shell and glass palette for Mine, player More and Listen Together. */
+@Suppress("UNUSED_PARAMETER") // Existing callers still pass their cover; glass follows the app theme.
 @Composable
 fun TokiFloatingGlassSheet(
     onDismiss: () -> Unit,
@@ -73,14 +74,15 @@ fun TokiFloatingGlassSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val fallbackHaze = remember { HazeState() }
-    val sheetTheme = sheetButtonTheme(coverColors)
-    TokiDarkSheetTheme(
-        TokiSheetGlassStyle(
+    val scheme = MaterialTheme.colorScheme
+    CompositionLocalProvider(
+        LocalContentColor provides scheme.onSurface,
+        LocalTokiSheetGlass provides TokiSheetGlassStyle(
             hazeState = hazeState ?: fallbackHaze,
-            veilColor = sheetTheme.containerStrong,
-            accentColor = sheetTheme.accent,
-            accentOnColor = sheetTheme.accentOn,
-            contentColor = sheetTheme.onContainer,
+            veilColor = scheme.primaryContainer,
+            accentColor = scheme.primary,
+            accentOnColor = scheme.onPrimary,
+            contentColor = scheme.onPrimaryContainer,
         ),
     ) {
         TokiTwoDetentSheet(
@@ -211,9 +213,9 @@ private fun TokiTwoDetentSheet(
                 }
             }
         }
+        // Keep the dismiss area interactive without darkening the window.
         Box(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = TokiMotion.SCRIM_ALPHA * (1f - progress)))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

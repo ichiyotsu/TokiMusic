@@ -314,7 +314,7 @@ fun SettingsOverlay(
     // 第六轮第 19 项：开关 / 退出登录的二次确认（AlertDialog 弹窗，
     // Q12-2 定弹窗而非底部 sheet）。
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
-    val sheetBg = Color.Black.copy(alpha = 0.38f)
+    val sheetBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)
     TokiFloatingGlassSheet(
         onDismiss = onClose,
         hazeState = hazeState,
@@ -610,7 +610,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                                 Modifier
                             },
                         ) {
-                            Avatar(customAvatarPath.ifBlank { profile?.avatarUrl ?: "" }, 64)
+                            Avatar(
+                                url = customAvatarPath.ifBlank { profile?.avatarUrl.orEmpty() },
+                                size = 64,
+                                defaultImage = painterResource(R.drawable.toki_default_avatar),
+                            )
                         }
                     }
                     Box(

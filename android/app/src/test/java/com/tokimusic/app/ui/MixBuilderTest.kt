@@ -22,6 +22,20 @@ class MixBuilderTest {
     }
 
     @Test
+    fun previewKeepsEveryCardVisibleAtZeroHistory() {
+        val mixes = buildMixPreviews(emptyList(), emptyList(), emptyList())
+        assertEquals(MixKind.entries, mixes.map { it.kind })
+        assertTrue(mixes.all { it.songs.isEmpty() })
+    }
+
+    @Test
+    fun previewCanPlayOneRealSongWithoutInventingTracksForOtherMixes() {
+        val track = song(15)
+        val mixes = buildMixPreviews(emptyList(), listOf(track, track), emptyList())
+        assertEquals(listOf(emptyList<Song>(), listOf(track), emptyList()), mixes.map { it.songs })
+    }
+
+    @Test
     fun dedupeBySourceAndIdAndLimit() {
         val frequent = (1L..40L).map { song(it) } + song(1L) + song(1L, MusicSource.QQ)
         val mixes = buildMixes(frequent, emptyList(), emptyList())

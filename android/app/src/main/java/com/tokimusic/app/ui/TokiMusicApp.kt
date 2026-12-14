@@ -89,6 +89,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -118,10 +119,9 @@ import com.tokimusic.app.ui.library.LibrarySection
 import com.tokimusic.app.ui.stats.ListeningStatsScreen
 import com.tokimusic.app.ui.player.MiniPlayer
 import com.tokimusic.app.ui.player.MiniPlayerPro
+import com.tokimusic.app.ui.player.ListenTogetherPanel
+import com.tokimusic.app.ui.player.PlayerQueueSheet
 import com.tokimusic.app.ui.player.MoreSheet
-import com.tokimusic.app.player.rememberCastActive
-import com.tokimusic.app.player.showCastChooser
-import androidx.fragment.app.FragmentActivity
 import com.tokimusic.app.ui.player.PlayerScreen
 import com.tokimusic.app.ui.player.PlayerSheet
 import com.tokimusic.app.ui.playlists.PlaylistDetailScreen
@@ -240,6 +240,9 @@ fun TokiMusicApp(
         lightMode = theme.lightMode,
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
+        var showSearch by rememberSaveable { mutableStateOf(false) }
+        var submittedSearch by remember { mutableStateOf<com.tokimusic.app.ui.search.SearchHistoryEntry?>(null) }
+        var searchResultsOpen by remember { mutableStateOf(false) }
         var playlistId by remember { mutableStateOf<Long?>(null) }
         // 歌单详情进入来源（批次 D Pad 4 后不再决定几何，详情
         // 统一 4:6；来源仍记录备查，每个入口显式赋值防串源）。
@@ -248,7 +251,8 @@ fun TokiMusicApp(
         // （Pad 居右面板的遮罩要盖满含状态栏的全屏——播放器页自身被
         // 顶部 28dp 内边距 + 圆角裁切的面板 Box 包着，子层画不出去）。
         var playerShowMore by rememberSaveable { mutableStateOf(false) }
-        val playerCastActive = rememberCastActive()
+        var playerShowQueue by rememberSaveable { mutableStateOf(false) }
+        var playerShowListenTogether by rememberSaveable { mutableStateOf(false) }
         val defaultPlaylistTitle = stringResource(R.string.app_playlist)
         var playlistTitle by remember { mutableStateOf(defaultPlaylistTitle) }
         // Round 3 item 12: artist + album detail pages (same level as
@@ -301,8 +305,7 @@ fun TokiMusicApp(
             if (artistFromPlayer) { artistFromPlayer = false; showPlayer = true }
         }
         // 设置页：底部弹窗（第二轮第 4 项，TokiNote SheetContainer 配方），
-        // 不再是独立全屏页。搜索在 0.1.20 第 11 项改为独立一级页
-        // （Dest.Search），不再是弹窗。
+        // 不再是独立全屏页。搜索输入也在浮层，仅提交后进入结果页。
         var showSettings by remember { mutableStateOf(false) }
         // 本轮（0127）第 12 条：MiniPlayer Pro 面板（长按 MiniPlayer
         // 1.5 秒触发，顶部半屏展开；状态在根层，面板画在根 Box 上）。
@@ -456,13 +459,11 @@ fun TokiMusicApp(
             statsOpen -> stringResource(R.string.app_listening_time)
             levelOpen -> stringResource(R.string.app_music_level)
             librarySection != null -> stringResource(librarySection!!.titleRes)
+            searchResultsOpen -> stringResource(R.string.search_results)
             dest == Dest.Home -> defaultHomeSectionTitle
             dest == Dest.Explore -> stringResource(R.string.nav_explore)
             // 0.1.20 第 4 项：资料库一级页的悬浮标题跟随页内分区滚动。
             dest == Dest.Library -> defaultLibraryTitle
-            // 0.1.21 第 1 项：搜索已不在 navEntries 里（恢复独立圆钮），
-            // 标题显式给，否则 else 的 first{dest} 找不到会抛异常。
-            dest == Dest.Search -> stringResource(R.string.nav_search)
             else -> stringResource(navEntries.first { it.dest == dest }.label)
         }
         // The player is a second-level page: no top bar, no bottom bar, no
@@ -474,7 +475,7 @@ fun TokiMusicApp(
         // 第五轮第 9 项（用户确认）：底栏隐藏所有二级页都一样做——导航胶囊
         // 只在三个 tab 页显示；MiniPlayer 仍留在底边（见 BottomChrome）。
         val isSecondLevel = albumId != null || qqAlbumMid != null || artistId != null || qqArtistMid != null || playlistId != null ||
-            statsOpen || levelOpen || librarySection != null
+            statsOpen || levelOpen || librarySection != null || searchResultsOpen
         // 手机 sheet 化后底栏常驻（nav 随 progress 淡出/下沉、Mini
         // 由 sheet 承担、BottomChrome 只留占位）；Pad 仍整栏隐藏。
         val chromeVisible = if (pad) !showPlayer else true
@@ -503,6 +504,7 @@ fun TokiMusicApp(
             statsOpen -> ({ statsOpen = false })
             levelOpen -> ({ levelOpen = false })
             librarySection != null -> ({ librarySection = null })
+            searchResultsOpen -> ({ searchResultsOpen = false; vm.closeSearchResults() })
             else -> null
         }
         // 2026-12-13 第 13 项：原 9 个 BackHandler 链并入下方统一
@@ -542,11 +544,9 @@ fun TokiMusicApp(
         //   预测动画退到桌面。
         val predictiveState = rememberPredictiveBackState()
         val predictiveScope = rememberCoroutineScope()
-        val searchExitBack = dest == Dest.Search && !isSecondLevel && !showPlayer
-        val currentSearchExit by rememberUpdatedState(searchExitBack)
         val currentShowPlayer by rememberUpdatedState(showPlayer)
         PredictiveBackPreview(
-            enabled = onBack != null || searchExitBack,
+            enabled = onBack != null,
             state = predictiveState,
             onProgress = if (showPlayer && !pad) {
                 { p: Float, _: Int ->
@@ -571,7 +571,6 @@ fun TokiMusicApp(
                         swipePop = true
                         currentOnBack?.invoke()
                     }
-                    currentSearchExit -> dest = Dest.Home
                 }
             },
         )
@@ -609,6 +608,7 @@ fun TokiMusicApp(
             statsOpen -> "stats"
             levelOpen -> "level"
             librarySection != null -> "section:$librarySection"
+            searchResultsOpen -> "search-results"
             else -> dest
         }
 
@@ -710,39 +710,6 @@ fun TokiMusicApp(
                                                 )
                                             }
                                         }
-                                        // 0.1.20 第 11 项：搜索页顶栏右侧放源
-                                        // 选择器（≥2 个在线源开启时才出现；单源
-                                        // 时搜索自动钳制到该源，不需要选择器）。
-                                        // 切换按新源重跑最近一次查询。本轮
-                                        // （0124）第 19 项：扩到三源。
-                                        dest == Dest.Search && playlistId == null && artistId == null && albumId == null && librarySection == null && !statsOpen && listOf(neteaseEnabled, qqEnabled).count { it } >= 2 -> {
-                                            {
-                                                val searchSource by vm.searchSource.collectAsState()
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    if (neteaseEnabled) {
-                                                        com.tokimusic.app.ui.search.SearchSourceButton(
-                                                            MusicSource.NETEASE,
-                                                            searchSource == MusicSource.NETEASE,
-                                                        ) { vm.setSearchSource(MusicSource.NETEASE) }
-                                                    }
-                                                    if (qqEnabled) {
-                                                        com.tokimusic.app.ui.search.SearchSourceButton(
-                                                            MusicSource.QQ,
-                                                            searchSource == MusicSource.QQ,
-                                                        ) { vm.setSearchSource(MusicSource.QQ) }
-                                                    }
-                                                    // 五页一致：源选择器之后仍保留头像入口。
-                                                    TokiLongPressLabel(if (profile == null) stringResource(R.string.app_login) else stringResource(R.string.settings_my), below = true) {
-                                                        IconButton(onClick = { showSettings = true }) {
-                                                            Avatar(customAvatarPath.ifBlank { profile?.avatarUrl ?: "" }, 48)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
                                         // 本轮（0124）第 20 项：资料库分区
                                         // （收藏/歌单/歌手/专辑）顶栏右侧源
                                         // 切换器，与搜索页同组件同规则（≥2
@@ -787,7 +754,11 @@ fun TokiMusicApp(
                                                         // 五页一致的头像快捷入口：切到「我的」一级区
                                                         // （清二级页状态，与底栏切 tab 同口径）。
                                                         IconButton(onClick = { showSettings = true }) {
-                                                            Avatar(customAvatarPath.ifBlank { profile?.avatarUrl ?: "" }, 48)
+                                                            Avatar(
+                                                                url = customAvatarPath.ifBlank { profile?.avatarUrl.orEmpty() },
+                                                                size = 48,
+                                                                defaultImage = painterResource(R.drawable.toki_default_avatar),
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -950,7 +921,7 @@ fun TokiMusicApp(
                                             val s = key as? String ?: return false
                                             return s.startsWith("album:") || s.startsWith("qqalbum:") || s.startsWith("artist:") || s.startsWith("qqartist:") ||
                                                 s.startsWith("playlist:") || s.startsWith("section:") ||
-                                                s == "stats" || s == "level" || s == "netease-report"
+                                                s == "stats" || s == "level" || s == "netease-report" || s == "search-results"
                                         }
                                         val toDetail = isDetailKey(targetState) && !isDetailKey(initialState) && initialState != "player"
                                         val fromDetail = isDetailKey(initialState) && !isDetailKey(targetState) && targetState != "player"
@@ -1095,6 +1066,7 @@ fun TokiMusicApp(
                                                     // 本轮（0132）第 12 条：「更多」页提升到
                                                     // 根层渲染（状态在根层），这里只发请求。
                                                     onShowMore = { playerShowMore = true },
+                                                    onShowQueue = { playerShowQueue = true },
                                                 )
                                             }
                                         }
@@ -1257,19 +1229,15 @@ fun TokiMusicApp(
                                             onOpenQqArtist = { qqArtistMid = it },
                                             pad = pad,
                                         )
-                                        // 0.1.20 第 11 项：搜索独立页（一级页）。
-                                        key == Dest.Search -> com.tokimusic.app.ui.search.SearchPage(
-                                            vm,
-                                            topPadding = topPadding,
-                                            bottomPadding = bottomPadding,
-                                            // 第 15 项：底部悬浮胶囊走底栏同款玻璃；
-                                            // 圆形关闭钮退出搜索回主页。
-                                            glass = barGlass,
-                                            onClose = { dest = Dest.Home },
-                                            onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Other },
-                                            onOpenArtist = { artistId = it },
-                                            onOpenQqArtist = { qqArtistMid = it },
-                                        )
+                                        key == "search-results" -> submittedSearch?.let { request ->
+                                            com.tokimusic.app.ui.search.SearchResultsPage(
+                                                vm, request.query, request.filter, topPadding, bottomPadding,
+                                                onEdit = { showSearch = true },
+                                                onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Other },
+                                                onOpenArtist = { artistId = it },
+                                                onOpenQqArtist = { qqArtistMid = it },
+                                            )
+                                        }
                                         else -> Box(Modifier.fillMaxSize().background(tokiPageBackground())) {
                                         LibraryScreen(
                                             vm, topPadding, bottomPadding,
@@ -1340,17 +1308,21 @@ fun TokiMusicApp(
                                 sheetProgress = { playerSheetProgress.value },
                                 onNavHeight = { if (it.value > navHeightDp) navHeightDp = it.value },
                                 onSelect = {
-                                    dest = it
-                                    playlistId = null
-                                    artistId = null
-                                    artistFromPlayer = false
-                                    albumId = null
-                                    // 0.1.15 第 2 项：切 tab 时 QQ 歌手 / 专辑页同清。
-                                    qqArtistMid = null
-                                    qqAlbumMid = null
-                                    librarySection = null
-                                    statsOpen = false
-                                    showPlayer = false
+                                    if (it == Dest.Search) {
+                                        showSearch = true
+                                    } else {
+                                        dest = it
+                                        playlistId = null
+                                        artistId = null
+                                        artistFromPlayer = false
+                                        albumId = null
+                                        // 0.1.15 第 2 项：切 tab 时 QQ 歌手 / 专辑页同清。
+                                        qqArtistMid = null
+                                        qqAlbumMid = null
+                                        librarySection = null
+                                        statsOpen = false
+                                        showPlayer = false
+                                    }
                                 },
                                 onHeight = { if (chromeVisible) measuredChrome = it },
                             )
@@ -1386,6 +1358,7 @@ fun TokiMusicApp(
                 onOpenArtist = { artistId = it; showPlayer = false; artistFromPlayer = true },
                 onOpenQqArtist = { qqArtistMid = it; showPlayer = false; artistFromPlayer = true },
                 onShowMore = { playerShowMore = true },
+                onShowQueue = { playerShowQueue = true },
                 onProTrigger = { showMiniPro = true },
             )
         }
@@ -1403,34 +1376,30 @@ fun TokiMusicApp(
         ) {
             MiniPlayerPro(vm, coverColors = playerCoverColors, onClose = { showMiniPro = false }, pad = pad, hazeState = hazeState)
         }
-        // 本轮（0132）第 12 条：播放器「更多」页在根层渲染——Pad 居右
-        // 面板的遮罩/玻璃自此盖满含状态栏的全屏（原先画在播放器页内，
-        // 被其顶部 28dp 内边距 + 圆角裁切的面板 Box 挡住，状态栏区域
-        // 断掉）。手机形态是 Dialog 窗口的 ModalBottomSheet，提升无
-        // 行为变化。投屏逻辑与原 PlayerScreen 内实现一致（0.1.15）。
-        if (playerShowMore) {
-            val moreSong = playerState.current
-            if (moreSong != null) {
+        when {
+            playerShowListenTogether -> ListenTogetherPanel(vm, pad, hazeState, playerCoverColors) {
+                playerShowListenTogether = false
+            }
+            playerShowQueue -> PlayerQueueSheet(vm, playerState, hazeState, pad) {
+                playerShowQueue = false
+            }
+            playerShowMore -> playerState.current?.let { moreSong ->
                 MoreSheet(
                     song = moreSong,
                     vm = vm,
                     hazeState = hazeState,
                     coverColors = playerCoverColors,
-                    castActive = playerCastActive,
                     onPlayNext = {
                         vm.playNext(moreSong)
                         android.widget.Toast.makeText(context, context.getString(R.string.player_added_next), android.widget.Toast.LENGTH_SHORT).show()
                         playerShowMore = false
                     },
-                    onCast = {
-                        playerShowMore = false
-                        val activity = context as? FragmentActivity
-                        if (activity == null || !showCastChooser(activity)) {
-                            android.widget.Toast.makeText(
-                                context,
-                                context.getString(if (activity == null) R.string.player_cast_unavailable else R.string.player_cast_failed),
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
+                    onListenTogether = {
+                        if (!vm.listenTogetherState.value.inRoom && moreSong.source != MusicSource.NETEASE) {
+                            vm.showMessage(context.getString(R.string.msg_listen_together_netease_only))
+                        } else {
+                            playerShowMore = false
+                            playerShowListenTogether = true
                         }
                     },
                     onDismiss = { playerShowMore = false },
@@ -1514,6 +1483,20 @@ fun TokiMusicApp(
                 },
                 // 批次 D Pad 1：Pad 欢迎页全屏适配。
                 pad = pad,
+            )
+        }
+        if (showSearch) {
+            com.tokimusic.app.ui.search.SearchOverlay(
+                vm = vm,
+                hazeState = hazeState,
+                initialSearch = submittedSearch.takeIf { searchResultsOpen },
+                onDismiss = { showSearch = false },
+                onSubmit = { request ->
+                    vm.submitSearch(request)
+                    submittedSearch = request
+                    searchResultsOpen = true
+                    showSearch = false
+                },
             )
         }
         if (pendingUpdate != null) UpdatePrompt(pendingUpdate!!, currentVersion = vm.versionName, hazeState = hazeState) { pendingUpdate = null }
@@ -1678,7 +1661,7 @@ private fun BottomChrome(
  * 收缩，底锚定的 Column 收短，MiniPlayer 平滑滑下去贴底；进入时
  * 反向滑回来。0.1.13 第 26 项的固定槽已拆，不再需要 onNavHeightPx。
  * 0.1.21 第 1 项：恢复独立搜索圆钮（0.1.20 第 11 项曾把搜索并进
- * 胶囊第三 tab 并删掉圆钮）；圆钮打开 Dest.Search 独立页。
+ * 胶囊第三 tab 并删掉圆钮）；圆钮打开搜索浮层。
  */
 @Composable
 private fun NavBarSlot(
@@ -1737,7 +1720,7 @@ private fun NavCapsuleRow(
             contentDescription = stringResource(R.string.nav_search),
             onClick = { onSelect(Dest.Search) },
             glass = glass,
-            selected = dest == Dest.Search,
+            selected = false,
         )
     }
 }

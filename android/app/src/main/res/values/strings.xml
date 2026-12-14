@@ -13,7 +13,7 @@
     <string name="home_mix_frequent">常听 Mix</string>
     <string name="home_mix_recent">最近 Mix</string>
     <string name="home_mix_liked">喜欢 Mix</string>
-    <string name="home_mix_empty">播放记录还不够，多听几首后这里会生成你的 Mix</string>
+    <string name="home_mix_preview">设计预览</string>
     <string name="home_music_memory">音乐回忆</string>
     <string name="explore_no_recent">暂无最近添加的歌单</string>
 
@@ -300,8 +300,6 @@
     <string name="lt_syncing_song">正在同步：%1$s</string>
     <string name="player_queue_label">播放队列</string>
     <string name="player_added_next">已加入下一首播放</string>
-    <string name="player_cast_failed">投放窗打开失败，请重试</string>
-    <string name="player_cast_unavailable">投放功能尚未接入</string>
     <string name="player_unlike">取消喜欢</string>
     <string name="player_like">喜欢</string>
     <string name="player_more">更多</string>
@@ -311,7 +309,6 @@
     <string name="player_mode_loop">循环播放</string>
     <string name="player_queue_title">继续播放</string>
     <string name="player_from_source">来自 %1$s</string>
-    <string name="player_cast">投放</string>
     <string name="player_play_next">下一首播放</string>
     <string name="player_lyric_translation">翻译</string>
     <string name="player_lyric_romaji">罗马音</string>
@@ -594,7 +591,15 @@
     <string name="onboarding_done">一切就绪</string>
     <string name="onboarding_done_desc">登录后即可同步歌单与喜欢，开始听歌吧。</string>
     <string name="onboarding_skip">跳过</string>
+    <string name="onboarding_previous">上一步</string>
     <string name="onboarding_next">下一步</string>
     <string name="onboarding_start">开始使用</string>
     <string name="msg_source_removed">该来源已移除，无法播放</string>
+    <string name="search_options">选项</string>
+    <string name="search_option_selected">已选中</string>
+    <string name="search_history">搜索历史</string>
+    <string name="search_hint_songs">搜索歌曲</string>
+    <string name="search_hint_artists">搜索歌手</string>
+    <string name="search_hint_lyrics">搜索歌词</string>
+    <string name="search_hint_playlists">搜索歌单</string>
 </resources>

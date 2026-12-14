@@ -53,8 +53,8 @@ android {
         minSdk = 36
         targetSdk = 36
         // Test 代号 = YYMMNN（年后两位 + 月份 + 本月第 NN 个测试版）。
-        versionCode = 261205
-        versionName = "261205"
+        versionCode = 261206
+        versionName = "261206"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
@@ -107,11 +107,6 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.play.services.auth)
     implementation(libs.media3.exoplayer); implementation(libs.media3.session)
-    implementation(libs.androidx.mediarouter)
-    // mediarouter 把 fragment 标为 runtime 依赖，不进编译 classpath；
-    // 原生投放窗（DialogFragment）与 FragmentActivity 需要它显式引入。
-    implementation(libs.androidx.fragment.ktx)
-    implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
     testImplementation(libs.okhttp.mockwebserver)
