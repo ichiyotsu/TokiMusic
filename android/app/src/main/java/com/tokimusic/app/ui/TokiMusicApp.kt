@@ -298,6 +298,7 @@ fun TokiMusicApp(
         // 本轮（0127）第 12 条：MiniPlayer Pro 面板（长按 MiniPlayer
         // 1.5 秒触发，顶部半屏展开；状态在根层，面板画在根 Box 上）。
         var showMiniPro by remember { mutableStateOf(false) }
+        var padMiniBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         val density = LocalDensity.current
         // Compute this once for all pages and chrome. A wide portrait tablet or a
         // phone held sideways should use the existing phone layout.
@@ -1340,6 +1341,7 @@ fun TokiMusicApp(
                                 miniShadow = currentDetailKey != null,
                                 onOpenPlayer = { showPlayer = true; showMiniPro = false },
                                 onMiniProTrigger = { showMiniPro = true },
+                                onMiniSurfaceBounds = { padMiniBounds = it },
                                 sheetProgress = { playerSheetProgress.value },
                                 onNavHeight = { if (it.value > navHeightDp) navHeightDp = it.value },
                                 onSelect = {
@@ -1411,12 +1413,12 @@ fun TokiMusicApp(
         AnimatedVisibility(
             visible = showMiniPro,
             enter = if (theme.reduceMotion) EnterTransition.None else
-                slideInVertically(TokiMotion.surfaceEnter()) { if (pad) it else -it } + fadeIn(TokiMotion.scrimTween()),
+                slideInVertically(TokiMotion.surfaceEnter()) { -it } + fadeIn(TokiMotion.scrimTween()),
             exit = if (theme.reduceMotion) ExitTransition.None else
-                slideOutVertically(TokiMotion.exitTween()) { if (pad) it else -it } + fadeOut(TokiMotion.exitTween()),
+                slideOutVertically(TokiMotion.exitTween()) { -it } + fadeOut(TokiMotion.exitTween()),
             label = "miniPlayerPro",
         ) {
-            MiniPlayerPro(vm, coverColors = playerCoverColors, onClose = { showMiniPro = false }, pad = pad, hazeState = hazeState)
+            MiniPlayerPro(vm, coverColors = playerCoverColors, onClose = { showMiniPro = false }, pad = pad, hazeState = hazeState, miniBounds = padMiniBounds)
         }
         when {
             playerShowListenTogether -> ListenTogetherPanel(vm, pad, playerModalHaze, playerCoverColors) {
@@ -1560,6 +1562,7 @@ private fun BottomChrome(
     miniShadow: Boolean = false,
     onOpenPlayer: () -> Unit,
     onMiniProTrigger: () -> Unit,
+    onMiniSurfaceBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
     onSelect: (Dest) -> Unit,
     onHeight: (Dp) -> Unit,
     // Phase C 第 2 步：sheet progress 读取口（绘制期读，nav 随
@@ -1611,7 +1614,7 @@ private fun BottomChrome(
                     }
                     if (showMiniPlayer) {
                         Box(Modifier.weight(if (navVisible) 4f else 1f)) {
-                            MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger, theme = miniTheme, faintShadow = miniShadow)
+                            MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger, theme = miniTheme, faintShadow = miniShadow, onSurfaceBounds = onMiniSurfaceBounds)
                         }
                     }
                 }

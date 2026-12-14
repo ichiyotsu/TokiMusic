@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -30,10 +31,14 @@ internal const val DETAIL_CONTENT_START_FRACTION = 1f / 3f
 @Composable
 fun CollapsingCover(coverUrl: String, name: String, height: Dp, fadeTo: Color,
     artwork: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
+    imageAlignment: Alignment = Alignment.Center,
 ) {
     Box(Modifier.fillMaxWidth().height(height).clipToBounds().background(fadeTo)) {
         if (artwork != null) artwork()
-        else AsyncImage(coverUrl, name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        else AsyncImage(
+            coverUrl, name, Modifier.matchParentSize(),
+            alignment = imageAlignment, contentScale = ContentScale.Crop,
+        )
         // Sample a smoothstep-style transition only at the bottom of the artwork.
         // End before the layout edge so the last rows are exactly the same color
         // as the next list item, including while the artwork is scrolling.

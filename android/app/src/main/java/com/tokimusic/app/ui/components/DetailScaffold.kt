@@ -168,6 +168,7 @@ fun DetailScaffold(
         // Use the measured viewport, not a LazyColumn item's unbounded height.
         // Fallback keeps preview/embedded use finite too.
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight else LocalConfiguration.current.screenHeightDp.dp
+        val landscapeArtwork = maxWidth > viewportHeight
         val coverHeight = viewportHeight * COLLAPSING_COVER_FRACTION
         val contentStart = viewportHeight * DETAIL_CONTENT_START_FRACTION
         Box(
@@ -231,7 +232,10 @@ fun DetailScaffold(
                     Modifier.fillMaxWidth().height(coverHeight)
                         .hazeSource(detailHaze),
                 ) {
-                    CollapsingCover(coverUrl, coverName, coverHeight, pageBackground, coverArtwork)
+                    CollapsingCover(
+                        coverUrl, coverName, coverHeight, pageBackground, coverArtwork,
+                        imageAlignment = if (landscapeArtwork) Alignment.TopCenter else Alignment.Center,
+                    )
                 }
                 // 封面下 4:6：左标题按钮区固定，右 6 仅占位
                 // （列表浮层在上方同宽对齐）。
