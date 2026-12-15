@@ -4,7 +4,8 @@ These monochrome title images identify the corresponding recording artist; their
 use does not indicate sponsorship or endorsement. The cited source pages mark the
 wordmarks as public-domain text logos (some also carry a trademark notice).
 The app's transparent PNGs were rasterized from those SVGs, trimmed, and tinted
-to match the title ink, with their outlines unchanged. Artwork is bundled and
+to match the title ink, without altering the lettering. The light knockout portions of the Oasis artwork
+are transparent so that its wordmark stays legible when tinted. Artwork is bundled and
 requires no network request. The ordinary artist name is always available to
 accessibility services and stays in the floating header.
 
@@ -20,6 +21,19 @@ accessibility services and stays in the floating header.
 | Radiohead | [Radiohead wordmark; Commons record](https://commons.wikimedia.org/wiki/File:Radiohead_wordmark.svg) |
 | Linkin Park | [Artist site's 2024 wordmark; Commons record](https://commons.wikimedia.org/wiki/File:Linkin_Park_wordmark_2024.svg) |
 | aespa | [SM Entertainment; Commons record](https://commons.wikimedia.org/wiki/File:Logo_of_Aespa_(black).svg) |
+| Ariana Grande | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Ariana_Grande_2016_logo.svg) |
+| BTS | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:BTS_Wordmark.svg) |
+| Daft Punk | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Daft_Punk_logo.svg) |
+| ITZY | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Itzy_logo.svg) |
+| IVE | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Ive_logo_%28Black%29.svg) |
+| LE SSERAFIM | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:LE_SSERAFIM_logo.svg) |
+| Muse | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Muse_logo.svg) |
+| Oasis | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Oasis_Logo.svg) |
+| ONE OK ROCK | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:ONE_OK_ROCK_logo.svg) |
+| Perfume | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Perfume_logo_vector.svg) |
+| Queen | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Queen_logo.svg) |
+| The Killers | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Killerslogo.svg) |
+| Twenty One Pilots | [Wordmark and copyright-status record](https://commons.wikimedia.org/wiki/File:Twenty_One_Pilots_wordmark.svg) |
 
 Matching is by normalized **exact** artist name and, where recorded, by that
 provider's artist ID. Do not add logos recreated from screenshots, titles from

@@ -101,10 +101,6 @@ import com.tokimusic.app.ui.components.SourceBadge
 import com.tokimusic.app.ui.components.formatHours
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.tokiPageColor
-import com.tokimusic.app.ui.theme.LocalListGradientBlur
-import com.tokimusic.app.ui.theme.tokiListGradientBlur
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import com.tokimusic.app.ui.components.TokiText
 
 // Round 3 item 2: lifted to TokiMusicApp (with playlistId) so second-level
@@ -293,9 +289,7 @@ fun LibraryScreen(
         LibraryStatsSource.LOCAL -> true
     }
     // 第三轮第 14 项：列表上下边缘 32dp 淡出（与主页、歌单详情同款）。
-    val listBlur = if (LocalListGradientBlur.current && section != LibrarySection.Local) remember { HazeState() } else null
     Box(Modifier.fillMaxSize()) {
-      Box(Modifier.fillMaxSize().then(if (listBlur == null) Modifier else Modifier.hazeSource(listBlur))) {
     if (pad && section != null) {
         // Pad 分区过渡保留双栏；一级页不再为听歌排行留空栏。
         // 本轮（0136）第 8 条：Pad 主从布局——左栏（4）恒为一级页
@@ -353,10 +347,6 @@ fun LibraryScreen(
             librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
         }
     }
-      }
-        if (listBlur != null) {
-            Box(Modifier.fillMaxWidth().height(topPadding + 32.dp).align(Alignment.TopCenter).tokiListGradientBlur(listBlur))
-        }
         Box(
             Modifier.fillMaxWidth().height(32.dp).align(Alignment.TopCenter).background(
                 Brush.verticalGradient(listOf(tokiPageColor(), Color.Transparent)),

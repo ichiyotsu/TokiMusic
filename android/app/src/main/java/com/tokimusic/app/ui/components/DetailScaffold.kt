@@ -475,11 +475,25 @@ fun DetailTitle(text: String, color: Color) {
 /** Grouped list silhouette shared by details, Mine and the Media Library. */
 internal fun detailListRowShape(position: SegmentPosition) = segmentedCorners(position, 20.dp, small = 8.dp)
 
+internal fun songRowSelectionLargeCorner(progress: Float): Dp =
+    (20f - 3f * progress.coerceIn(0f, 1f)).dp
+
+/** Detail and recommendation rows follow the same selection motion. */
+@Composable
+internal fun animateSongRowSelection(isCurrent: Boolean): Float {
+    val progress by animateFloatAsState(
+        targetValue = if (isCurrent) 1f else 0f,
+        animationSpec = if (LocalReduceMotion.current) snap() else TokiMotion.colorTween(),
+        label = "songRowSelection",
+    )
+    return progress
+}
+
 /** Match the playlist detail row's outer margin, segment gap and corners. */
 internal fun Modifier.detailListRowFrame(position: SegmentPosition, selectedProgress: Float = 0f): Modifier {
     val progress = selectedProgress.coerceIn(0f, 1f)
     val corners = if (progress == 0f) detailListRowShape(position) else segmentedCorners(
-        position, large = (20f - 3f * progress).dp, small = (8f + 9f * progress).dp,
+        position, large = songRowSelectionLargeCorner(progress), small = (8f + 9f * progress).dp,
     )
     return fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(corners)
 }
@@ -524,11 +538,7 @@ fun DetailSongRow(
     // （α0.26，低于全局 chrome 的 0.45），采样详情渐变真模糊；
     // 无主题/不在模板内时回退调用方实色。
     val detailHaze = com.tokimusic.app.ui.theme.LocalDetailHazeState.current
-    val selectionProgress by animateFloatAsState(
-        targetValue = if (isCurrent) 1f else 0f,
-        animationSpec = if (LocalReduceMotion.current) snap() else TokiMotion.colorTween(),
-        label = "detailSongRowSelection",
-    )
+    val selectionProgress = animateSongRowSelection(isCurrent)
     Box(
         Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize), selectionProgress)
             .then(

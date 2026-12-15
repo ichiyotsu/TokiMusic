@@ -5,10 +5,8 @@
     <string name="design_wallpaper_color">ダイナミックカラー</string>
     <string name="design_wallpaper_color_hint">オンにすると壁紙の配色に合わせます。オフにすると手動で選んだ色に戻ります。</string>
     <string name="design_effects_group">画面エフェクト</string>
-    <string name="design_list_gradient">リストのグラデーションぼかし</string>
-    <string name="design_list_gradient_hint">見つける画面とライブラリのリスト上部を徐々にぼかします。</string>
     <string name="design_shared_transition">シームレスなアニメーション</string>
-    <string name="design_shared_transition_hint">プレイリストカードから詳細画面へ滑らかにつなぎます。動きを減らす設定がオンの場合は再生しません。</string>
+    <string name="design_shared_transition_hint">スマートフォンの「見つける」でおすすめプレイリストを開くと、カードが詳細画面に広がります。動きを減らす設定がオンの場合は再生しません。</string>
     <string name="design_accent_hex">HEX（#RRGGBB）</string>
     <string name="design_accent_default">既定のアクセントに戻す</string>
 </resources>

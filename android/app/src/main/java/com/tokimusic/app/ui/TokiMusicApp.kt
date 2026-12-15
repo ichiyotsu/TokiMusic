@@ -215,7 +215,6 @@ fun TokiMusicApp(
                 lightMode = vm.store.lightMode,
                 accentArgb = vm.store.designAccentArgb,
                 dynamicColor = vm.store.designDynamicColor,
-                listGradientBlur = vm.store.designListBlur,
                 sharedPageMotion = vm.store.designSharedMotion,
             ),
         )
@@ -226,7 +225,6 @@ fun TokiMusicApp(
         vm.store.lightMode = next.lightMode
         vm.store.designAccentArgb = next.accentArgb
         vm.store.designDynamicColor = next.dynamicColor
-        vm.store.designListBlur = next.listGradientBlur
         vm.store.designSharedMotion = next.sharedPageMotion
     }
     // 0.1.21 第 4 项：玻璃模糊开关与玻璃关的实色预设（原 TokiUI 莫奈
@@ -241,7 +239,6 @@ fun TokiMusicApp(
         lightMode = theme.lightMode,
         accentArgb = theme.accentArgb,
         dynamicColor = theme.dynamicColor,
-        listGradientBlur = theme.listGradientBlur,
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
         var showSearch by rememberSaveable { mutableStateOf(false) }
@@ -986,12 +983,14 @@ fun TokiMusicApp(
                                         val tabDir = if (isTabSwitch) {
                                             if ((targetState as Dest).ordinal > (initialState as Dest).ordinal) 1 else -1
                                         } else 0
-                                        // 本轮（0144）：歌单详情的 hero 路径（手机）——整页
-                                        // 由 sharedBounds 从卡片边界扩张（见详情分支与
-                                        // PlaylistCard），页面本体只淡入淡出，避免与
-                                        // 边界动画双重位移；Pad 不启用、仍走下方原分支。
-                                        val toPlaylistHero = !pad && sharedPageMotion && (targetState as? String)?.startsWith("playlist:") == true
-                                        val fromPlaylistHero = !pad && sharedPageMotion && (initialState as? String)?.startsWith("playlist:") == true
+                                        // Only Explore's recommended cards provide a shared source.
+                                        // Other playlist routes should keep normal detail navigation.
+                                        val toPlaylistHero = !pad && sharedPageMotion &&
+                                            playlistOrigin == PlaylistOrigin.Home && initialState == Dest.Explore &&
+                                            (targetState as? String)?.startsWith("playlist:") == true
+                                        val fromPlaylistHero = !pad && sharedPageMotion &&
+                                            playlistOrigin == PlaylistOrigin.Home && targetState == Dest.Explore &&
+                                            (initialState as? String)?.startsWith("playlist:") == true
                                         when {
                                             reduceMotion -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
                                             // 第六轮第 13 项：播放器面板从 MiniPlayer 处弹出——
@@ -1201,14 +1200,9 @@ fun TokiMusicApp(
                                         // 不再改变详情几何；手机走 hero 分支。
                                         (key as? String)?.startsWith("playlist:") == true -> {
                                             val pid = (key as String).removePrefix("playlist:").toLong()
-                                            if (!pad && sharedPageMotion) {
+                                            if (!pad && sharedPageMotion && dest == Dest.Explore && playlistOrigin == PlaylistOrigin.Home) {
 
-                                                // 本轮（0144）T3：手机版详情页根 = sharedBounds
-                                                // 目标（与主页推荐歌单卡同键 HeroMotion.
-                                                // playlistCoverKey），整页从卡片边界扩张到
-                                                // 全屏 / 返回时收回（scaleToBounds）；无对侧
-                                                // 卡片在场时（资料库/搜索来源）不飞行、照常
-                                                // 显示。Pad 走下方原分支、不启用。
+                                                // Matches the same playlist ID on Explore's recommended card.
                                                 Box(
                                                     with(this@SharedTransitionLayout) {
                                                         Modifier.sharedBounds(
@@ -1287,10 +1281,6 @@ fun TokiMusicApp(
                                                 mixesOpen = true
                                             },
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
-                                            // 本轮（0144）T3：共享转场作用域（仅手机
-                                            // 形态下传给推荐歌单卡；Pad 传 null）。
-                                            heroSharedScope = if (pad || !sharedPageMotion) null else this@SharedTransitionLayout,
-                                            heroVisibilityScope = if (pad || !sharedPageMotion) null else pageAnimScope,
                                             onOpenArtist = { artistId = it },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
                                             onOpenQqArtist = { qqArtistMid = it },

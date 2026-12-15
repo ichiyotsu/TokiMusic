@@ -200,27 +200,6 @@ object TokiGlassFade {
     val topFadeExtra: Dp = 56.dp
 }
 
-/** Optional progressive blur for lists, provided by the sibling content capture. */
-@Composable
-internal fun Modifier.tokiListGradientBlur(state: HazeState): Modifier {
-    val progressive = HazeProgressive.LinearGradient(
-        start = Offset(0f, 0f),
-        end = Offset(0f, 1f),
-        startIntensity = 1f,
-        endIntensity = 0f,
-    )
-    return hazeBlur(
-        input = HazeInput.Sources(state),
-        style = HazeBlurStyle {
-            blurEnabled(true)
-            blurRadius(20.dp)
-            colorEffects(emptyList<HazeColorEffect>())
-            progressive(progressive)
-        },
-        performanceMode = HazePerformanceMode.Quality,
-    )
-}
-
 @Composable
 fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean): Modifier {
     val dark = LocalDarkTheme.current

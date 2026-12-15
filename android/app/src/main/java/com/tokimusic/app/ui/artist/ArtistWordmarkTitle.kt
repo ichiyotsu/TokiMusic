@@ -40,6 +40,19 @@ private val artistWordmarks = listOf(
     ArtistWordmark(R.drawable.artist_wordmark_radiohead, setOf("Radiohead", "电台司令", "電台司令")),
     ArtistWordmark(R.drawable.artist_wordmark_linkin_park, setOf("Linkin Park", "林肯公园", "聯合公園")),
     ArtistWordmark(R.drawable.artist_wordmark_aespa, setOf("aespa", "에스파")),
+    ArtistWordmark(R.drawable.artist_wordmark_ariana_grande, setOf("Ariana Grande", "爱莉安娜·格兰德", "亞莉安娜·格蘭德")),
+    ArtistWordmark(R.drawable.artist_wordmark_bts, setOf("BTS", "防弹少年团", "防彈少年團", "방탄소년단")),
+    ArtistWordmark(R.drawable.artist_wordmark_daft_punk, setOf("Daft Punk", "蠢朋克")),
+    ArtistWordmark(R.drawable.artist_wordmark_itzy, setOf("ITZY", "있지")),
+    ArtistWordmark(R.drawable.artist_wordmark_ive, setOf("IVE", "아이브")),
+    ArtistWordmark(R.drawable.artist_wordmark_le_sserafim, setOf("LE SSERAFIM", "르세라핌")),
+    ArtistWordmark(R.drawable.artist_wordmark_muse, setOf("Muse", "缪斯乐队", "謬思合唱團")),
+    ArtistWordmark(R.drawable.artist_wordmark_oasis, setOf("Oasis", "绿洲乐队", "綠洲合唱團")),
+    ArtistWordmark(R.drawable.artist_wordmark_one_ok_rock, setOf("ONE OK ROCK")),
+    ArtistWordmark(R.drawable.artist_wordmark_perfume, setOf("Perfume", "パフューム")),
+    ArtistWordmark(R.drawable.artist_wordmark_queen, setOf("Queen", "皇后乐队", "皇后合唱團")),
+    ArtistWordmark(R.drawable.artist_wordmark_the_killers, setOf("The Killers", "杀手乐队", "殺手樂團")),
+    ArtistWordmark(R.drawable.artist_wordmark_twenty_one_pilots, setOf("Twenty One Pilots")),
 ).flatMap { entry -> entry.names.map { wordmarkName(it) to entry } }.toMap()
 
 /** Exact names only; where a provider ID has been checked, it must also match. */

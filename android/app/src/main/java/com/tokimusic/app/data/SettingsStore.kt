@@ -37,8 +37,6 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         set(value) { prefs.edit().apply { if (value == null) remove("design_accent_argb") else putInt("design_accent_argb", value) }.apply() }
     var designDynamicColor: Boolean get() = prefs.getBoolean("design_dynamic_color", false)
         set(value) { prefs.edit().putBoolean("design_dynamic_color", value).apply() }
-    var designListBlur: Boolean get() = prefs.getBoolean("design_list_blur", false)
-        set(value) { prefs.edit().putBoolean("design_list_blur", value).apply() }
     var designSharedMotion: Boolean get() = prefs.getBoolean("design_shared_motion", true)
         set(value) { prefs.edit().putBoolean("design_shared_motion", value).apply() }
     // 0.1.21 第 4 项：backdropBlur 已删（玻璃固定开启，见

@@ -5,9 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
@@ -112,6 +110,11 @@ import com.tokimusic.app.ui.components.PlaylistCard
 import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SmallRoundPlayButton
 import com.tokimusic.app.ui.components.SongRow
+import com.tokimusic.app.ui.components.animateSongRowSelection
+import com.tokimusic.app.ui.components.songRowSelectionLargeCorner
+import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
+import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.SourceBadge
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.tokiPageColor
@@ -150,9 +153,6 @@ fun HomeScreen(
     onOpenExplore: () -> Unit,
     onOpenLocalLibrary: () -> Unit,
     // 本轮（0144）T3：根层共享转场作用域（TokiMusicApp 传入）——推荐
-    // 歌单网格的卡片以此为 sharedBounds 起点；为空时卡片无共享转场。
-    heroSharedScope: SharedTransitionScope? = null,
-    heroVisibilityScope: AnimatedVisibilityScope? = null,
     // Round 3 item 12: song-row artist names open the artist page.
     onOpenArtist: (Long) -> Unit = {},
     // 0.1.15 第 2 项：QQ 歌曲的歌手按 mid 进 QQ 歌手页。
@@ -663,14 +663,32 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
         // 单源列表内 id 唯一（网易云真实 id / QQ 合成 id 各自不重复），key 用下标保险。
         items(count = songs.size, key = { it }) { index ->
             val song = songs[index]
-            Box(Modifier.width(rowWidthDp.dp)) {
+            val isCurrent = song.isCurrentOf(playerState.current)
+            val selectionProgress = animateSongRowSelection(isCurrent)
+            val selectedTheme = if (isCurrent) {
+                detailCoverThemeFor(
+                    rememberCoverColors(song.id, song.picUrl),
+                    lightMode = !LocalDarkTheme.current,
+                )
+            } else null
+            Box(
+                Modifier.width(rowWidthDp.dp).then(
+                    if (selectionProgress > 0f) {
+                        Modifier.clip(RoundedCornerShape(songRowSelectionLargeCorner(selectionProgress)))
+                    } else Modifier,
+                ),
+            ) {
                 SongRow(
                     song,
                     onOpenArtist = openArtistForRows,
                     onLongPress = { vm.openSongActions(it) },
                     horizontalPadding = 0.dp,
-                    isCurrent = song.isCurrentOf(playerState.current),
+                    isCurrent = isCurrent,
                     isPlaying = playerState.isPlaying,
+                    selectedColor = selectedTheme?.containerStrong,
+                    titleColor = selectedTheme?.onContainer,
+                    subtitleColor = selectedTheme?.onContainer?.copy(alpha = 0.66f),
+                    roundedSelectionProgress = selectionProgress,
                     trailingAction = { SmallRoundPlayButton { vm.play(songs, index, recommendPlayContext) } },
                 ) { vm.play(songs, index, recommendPlayContext) }
             }

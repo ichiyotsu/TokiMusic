@@ -1307,12 +1307,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item { DesignHint(stringResource(R.string.design_wallpaper_color_hint)) }
     item { DesignHeading(stringResource(R.string.design_effects_group)) }
     item {
-        DesignSwitchRow(stringResource(R.string.design_list_gradient), theme.listGradientBlur) {
-            onTheme(theme.copy(listGradientBlur = it))
-        }
-    }
-    item { DesignHint(stringResource(R.string.design_list_gradient_hint)) }
-    item {
         DesignSwitchRow(stringResource(R.string.design_shared_transition), theme.sharedPageMotion) {
             onTheme(theme.copy(sharedPageMotion = it))
         }

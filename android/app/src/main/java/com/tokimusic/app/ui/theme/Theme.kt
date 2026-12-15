@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 val LocalDarkTheme = staticCompositionLocalOf { false }
 // Custom navigation and modal transitions do not read Material's MotionScheme.
 internal val LocalReduceMotion = staticCompositionLocalOf { false }
-internal val LocalListGradientBlur = staticCompositionLocalOf { false }
 internal val LocalCustomAccent = staticCompositionLocalOf { false }
 
 data class ThemePreferences(
@@ -51,7 +50,6 @@ data class ThemePreferences(
     val lightMode: Boolean = false,
     val accentArgb: Int? = null,
     val dynamicColor: Boolean = false,
-    val listGradientBlur: Boolean = false,
     val sharedPageMotion: Boolean = true,
     // 0.1.21 第 4 项：backdropBlur 字段已删——玻璃模糊开关与实色
     // 预设一并删除，外观固定玻璃，TokiMusicApp 统一传固定值 true。
@@ -101,7 +99,6 @@ fun TokiMusicTheme(
     lightMode: Boolean = false,
     accentArgb: Int? = null,
     dynamicColor: Boolean = false,
-    listGradientBlur: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // 深色默认；lightMode 时整套换浅色方案（LocalDarkTheme 供 Glass.kt
@@ -127,7 +124,6 @@ fun TokiMusicTheme(
     CompositionLocalProvider(
         LocalDarkTheme provides dark,
         LocalReduceMotion provides reduceMotion,
-        LocalListGradientBlur provides listGradientBlur,
         LocalCustomAccent provides (dynamicColor || accentArgb != null),
         LocalContentColor provides colorScheme.onBackground,
     ) {
