@@ -125,7 +125,7 @@ import com.tokimusic.app.ui.components.TokiText
     // 无数据不显示；罗马音行不参与逐字高亮，只跟当前行的亮暗走）。
     showRomaji: Boolean = false,
     // 本轮（0124）第 17 项：歌词距离模糊开关（「更多」面板歌词设定组）。
-    // 关时只关距离模糊，alpha 淡化/逐字扫光/平滑滚动不受影响。
+    // 关闭时用已播放 50% / 待播放 75% 的透明度区分歌词。
     distanceBlurEnabled: Boolean = true,
     coverColors: CoverColors? = null,
     // 2026-12-13 第 14 项：歌词面板底色按深浅模式分系后，浅色
@@ -317,9 +317,9 @@ import com.tokimusic.app.ui.components.TokiText
                         // 以当前行为中心向外辐射，每行间隔 0.05s（Cirro stagger，最多 6 行）。
                         entranceDelayMs = minOf(distance, 6) * TokiMotion.LYRIC_STAGGER_MS,
                         // 手动翻看期间距离模糊整体关（恢复跟随后才回来）；
-                        // 本轮（0124）第 17 项：歌词模糊开关关时同样整体关
-                        // （只关模糊，alpha 淡化等其余效果不受影响）。
+                        // 临时手动翻看只停用模糊；主动关设置才切换文字透明度。
                         suppressDistanceBlur = userBrowsing || !distanceBlurEnabled,
+                        distanceBlurEnabled = distanceBlurEnabled,
                         reduceMotion = reduceMotion,
                         karaokeHighlight = karaokeHighlight,
                         onSeek = seekLine,
@@ -449,6 +449,7 @@ private fun LyricLineRow(
     // 本轮：用户手动翻看歌词时为 true——距离模糊目标恒 0（滑动是为了
     // 看词，糊住就没有意义）；恢复跟随（点「回到当前行」）后才恢复。
     suppressDistanceBlur: Boolean = false,
+    distanceBlurEnabled: Boolean = true,
     karaokeHighlight: Boolean = true,
     onSeek: (Long) -> Unit = {},
 ) {
@@ -499,7 +500,8 @@ private fun LyricLineRow(
         },
         label = "lyricFocus",
     )
-    val focusAlpha = 0.85f + 0.15f * focusProgress
+    val unfocusedOpacity = if (distanceBlurEnabled) 0.85f else if (isPlayed) 0.50f else 0.75f
+    val focusAlpha = unfocusedOpacity + (1f - unfocusedOpacity) * focusProgress
     // Lyric entrance is opacity only; line positions stay still until scrolling.
     val enterAlpha = remember { Animatable(if (entranceWindow) 0f else 1f) }
     LaunchedEffect(reduceMotion) {
@@ -518,9 +520,11 @@ private fun LyricLineRow(
             },
     ) {
         val translationShown = showTranslation && !line.translation.isNullOrBlank()
-        val mainColor = if (isActive) textColor
+        // Blur-off opacity is applied once to the whole row by graphicsLayer.
+        // Keep the original/translation hierarchy without dimming the main line twice.
+        val mainColor = if (isActive || !distanceBlurEnabled) textColor
             else textColor.copy(alpha = if (isPlayed) 0.75f else 0.85f)
-        val smallColor = if (isActive) dimColor
+        val smallColor = if (isActive || !distanceBlurEnabled) dimColor
             else textColor.copy(alpha = if (isPlayed) 0.3f else 0.4f)
         Column(
             Modifier.fillMaxWidth().padding(vertical = 10.dp),
