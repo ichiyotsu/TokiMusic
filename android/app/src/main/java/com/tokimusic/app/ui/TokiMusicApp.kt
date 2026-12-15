@@ -98,11 +98,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.MusicSource
+import com.tokimusic.app.data.model.Playlist
 import com.tokimusic.app.data.model.PlaylistGroup
 import com.tokimusic.app.data.model.groupPlaylists
 import com.tokimusic.app.ui.albums.AlbumDetailScreen
 import com.tokimusic.app.ui.artist.ArtistScreen
 import com.tokimusic.app.ui.components.LocalPopupBackdrop
+import com.tokimusic.app.ui.components.PlaylistDownloadStatusSheet
 import com.tokimusic.app.ui.components.Avatar
 import com.tokimusic.app.ui.components.PredictiveBackPreview
 import com.tokimusic.app.ui.components.predictiveBackCornerDp
@@ -659,6 +661,9 @@ fun TokiMusicApp(
             mixesOpen -> MIX_PLAYLIST_ROUTE
             else -> dest
         }
+
+        // Status is hosted above the page chrome, outside the page backdrop capture.
+        var downloadStatus by remember(pageKey) { mutableStateOf<Pair<Playlist, Int>?>(null) }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(tokiPageBackground())) {
             // 本轮（0144）：根层 SharedTransitionLayout——T3（首页歌单
@@ -1224,6 +1229,7 @@ fun TokiMusicApp(
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
                                                             onScrolledChange = { detailScrolled = it },
                                                         pad = false,
+                                                        onShowDownloadStatus = { playlist, count -> downloadStatus = playlist to count },
                                                     )
                                                 }
                                             } else {
@@ -1239,6 +1245,7 @@ fun TokiMusicApp(
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
                                                             onScrolledChange = { detailScrolled = it },
                                                     pad = pad,
+                                                    onShowDownloadStatus = { playlist, count -> downloadStatus = playlist to count },
                                                 )
                                             }
                                         }
@@ -1501,6 +1508,15 @@ fun TokiMusicApp(
                 )
             }
         }
+        downloadStatus?.let { (playlist, trackCount) ->
+            PlaylistDownloadStatusSheet(
+                vm = vm,
+                playlist = playlist,
+                trackCount = trackCount,
+                onDismiss = { downloadStatus = null },
+            )
+        }
+
         // 第 6 项：长按歌曲的底部弹窗；“添加”只列我创建的歌单。
         val songActions by vm.songActions.collectAsState()
         val likedIds by vm.likedIds.collectAsState()

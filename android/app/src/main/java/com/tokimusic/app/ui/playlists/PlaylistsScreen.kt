@@ -85,6 +85,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
     // 批次 A 第 4 项：列表离顶状态上报（顶栏悬浮件淡阴影）。
     onScrolledChange: (Boolean) -> Unit = {},
+    onShowDownloadStatus: (Playlist, Int) -> Unit,
 ) {
     var detail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -173,10 +174,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     }
     // 2026-12-11 第 2 项：长按行内展开（单开一首；滚动/点行收起）。
     var expandedIndex by remember(tracks) { mutableStateOf<Int?>(null) }
-    // 2026-12-13 第 6 项：下载状态查看弹窗开关。
-    var showDownloadStatus by remember { mutableStateOf(false) }
     val downloadProgressMap by vm.downloadProgress.collectAsState()
-    val downloadResultMap by vm.downloadResults.collectAsState()
     val downloadedEntries by vm.downloadedPlaylists.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val totalMs = tracks.sumOf { it.durationMs }
@@ -283,7 +281,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                                     ) {
                                         vm.downloadPlaylist(pl, tracks)
                                     }
-                                    showDownloadStatus = true
+                                    onShowDownloadStatus(pl, tracks.size)
                                 }
                             } else {
                                 null
@@ -369,23 +367,4 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
             }
         },
     )
-
-    // 2026-12-13 第 6 项：下载状态查看（实时进度/终局结果/已有首数）。
-    if (showDownloadStatus) {
-        @Suppress("UNUSED_EXPRESSION")
-        downloadedEntries
-        val key = vm.downloadProgressKey(pl)
-        val progress = downloadProgressMap[key]
-        val result = downloadResultMap[key]
-        val entry = vm.downloadedEntryFor(pl)
-        com.tokimusic.app.ui.components.DownloadStatusDialog(
-            playlistName = pl.name,
-            downloading = progress != null,
-            done = progress?.done ?: result?.done ?: 0,
-            total = progress?.total ?: result?.total ?: tracks.size,
-            failed = progress?.failed ?: result?.failed ?: 0,
-            downloadedCount = entry?.trackUris?.size ?: 0,
-            onDismiss = { showDownloadStatus = false },
-        )
-    }
 }

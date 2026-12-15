@@ -149,6 +149,7 @@ import com.tokimusic.app.ui.components.Avatar
 import com.tokimusic.app.ui.components.TokiSlider
 import com.tokimusic.app.ui.components.TokiSwitch
 import com.tokimusic.app.ui.components.TokiDialog
+import com.tokimusic.app.ui.components.TokiStatusSheet
 import com.tokimusic.app.ui.components.SegmentPosition
 import com.tokimusic.app.ui.components.SettingsRow
 import com.tokimusic.app.ui.components.TokiLongPressLabel
@@ -474,11 +475,6 @@ fun SettingsPage(
                 // 0.1.16 第 2 条：登录弹窗移出 LazyColumn——之前是零高度的
                 // list item，spacedBy(12.dp) 下会在列表底多出空隙；
                 // AlertDialog 是独立窗口，放哪里渲染都一样。
-                if (sub == SettingsSub.Achievements) {
-                    achievementDetailEntry?.let { entry ->
-                        AchievementDetailDialog(entry) { achievementDetailEntry = null }
-                    }
-                }
                 if (showLogin) LoginDialog(vm) { showLogin = false }
                 if (showQqLogin) QqSmsLoginDialog(vm, onDismiss = { showQqLogin = false })
                 // 第六轮第 19 项：开关 / 退出登录的二次确认弹窗（AlertDialog，
@@ -503,6 +499,11 @@ fun SettingsPage(
                     )
                 }
             }
+        }
+    }
+    if (active && sub == SettingsSub.Achievements) {
+        achievementDetailEntry?.let { entry ->
+            AchievementDetailSheet(entry, hazeState) { achievementDetailEntry = null }
         }
     }
     if (sub == SettingsSub.About) {
@@ -1079,7 +1080,7 @@ private fun AchievementSourceRow(entry: JoinedDayEntry, selected: Boolean, onCli
 }
 
 @Composable
-private fun AchievementDetailDialog(entry: JoinedDayEntry, onDismiss: () -> Unit) {
+private fun AchievementDetailSheet(entry: JoinedDayEntry, hazeState: HazeState, onDismiss: () -> Unit) {
     val detail = achievementDetail(
         entry,
         AchievementLabels(
@@ -1091,14 +1092,13 @@ private fun AchievementDetailDialog(entry: JoinedDayEntry, onDismiss: () -> Unit
             achievedDaysUnknown = stringResource(R.string.settings_achieved_days_unknown),
         ),
     )
-    TokiDialog(
+    TokiStatusSheet(
         icon = Icons.Rounded.EmojiEvents,
         title = detail.title,
         subtitle = detail.description.takeIf { it.isNotBlank() },
         onDismiss = onDismiss,
-        dismissText = null,
-        confirmText = stringResource(android.R.string.ok),
-        onConfirm = onDismiss,
+        hazeState = hazeState,
+        closeLabel = stringResource(android.R.string.ok),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TokiText(stringResource(R.string.settings_achievement_status, detail.statusText))
