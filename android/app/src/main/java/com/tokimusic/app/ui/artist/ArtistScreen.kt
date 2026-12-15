@@ -113,6 +113,7 @@ fun ArtistScreen(
     onScrolledChange: (Boolean) -> Unit = {},
 ) {
     var artist by remember { mutableStateOf<Artist?>(null) }
+    var qqWordmarkUrl by remember(qqMid) { mutableStateOf<String?>(null) }
     var allSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loadError by remember { mutableStateOf(false) }
@@ -141,6 +142,7 @@ fun ArtistScreen(
                     albumSize = detail.albums.size,
                     mid = qqMid!!,
                 )
+                qqWordmarkUrl = detail.wordmarkUrl
                 allSongs = detail.songs
                 albums = detail.albums
                 songsLoaded = true
@@ -278,7 +280,7 @@ fun ArtistScreen(
                 wide = pad,
                 info = {
                     if (a != null) {
-                        ArtistWordmarkTitle(a.name, artistId, qqMid, detailTheme.title)
+                        ArtistWordmarkTitle(a.name, artistId, qqMid, detailTheme.title, qqWordmarkUrl)
                     } else {
                         DetailTitle(stringResource(R.string.common_loading), detailTheme.title)
                     }

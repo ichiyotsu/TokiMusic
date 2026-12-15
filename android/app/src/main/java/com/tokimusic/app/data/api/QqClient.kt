@@ -953,6 +953,7 @@ class QqClient(
         val songs: List<Song>,
         val totalSongs: Int,
         val albums: List<Album>,
+        val wordmarkUrl: String? = null,
     )
 
     /**
@@ -1346,7 +1347,7 @@ class QqClient(
             ?.optJSONArray("albumList")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i -> parseQqAlbum(arr.optJSONObject(i) ?: return@mapNotNull null) }
             }.orEmpty()
-        return QqSingerDetail(name, picUrl, fans, songs, totalSongs, albums)
+        return QqSingerDetail(name, picUrl, fans, songs, totalSongs, albums, qqSingerWordmarkUrl(singer, mid))
     }
 
     /**

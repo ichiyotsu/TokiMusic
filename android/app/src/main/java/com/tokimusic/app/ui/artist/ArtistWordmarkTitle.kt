@@ -7,13 +7,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
+import coil.size.Scale
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.components.DetailTitle
 import java.text.Normalizer
@@ -64,17 +71,34 @@ internal fun artistWordmarkResource(name: String, neteaseId: Long, qqMid: String
     return match.image
 }
 
+private fun Painter.wordmarkAspect(): Float? {
+    val size = intrinsicSize
+    return (size.width / size.height).takeIf { it.isFinite() && it > 0f }
+}
+
 @Composable
-internal fun ArtistWordmarkTitle(name: String, neteaseId: Long, qqMid: String?, color: Color) {
-    val resource = artistWordmarkResource(name, neteaseId, qqMid)
-    if (resource == null) {
-        DetailTitle(name, color)
-        return
-    }
-    val painter = painterResource(resource)
-    val intrinsic = painter.intrinsicSize
-    val aspect = intrinsic.width / intrinsic.height
-    if (!aspect.isFinite() || aspect <= 0f) {
+internal fun ArtistWordmarkTitle(
+    name: String,
+    neteaseId: Long,
+    qqMid: String?,
+    color: Color,
+    qqWordmarkUrl: String? = null,
+) {
+    // One small request only for the currently open QQ performer. Keep the
+    // offline title visible until Coil actually decodes the remote artwork.
+    val remote = if (qqMid != null && qqWordmarkUrl != null) {
+        val context = LocalContext.current
+        val request = remember(context, qqWordmarkUrl) {
+            ImageRequest.Builder(context).data(qqWordmarkUrl).size(864, 168).scale(Scale.FIT).build()
+        }
+        rememberAsyncImagePainter(request).let {
+            if (it.state is AsyncImagePainter.State.Success && it.wordmarkAspect() != null) it else null
+        }
+    } else null
+    val resource = if (remote == null) artistWordmarkResource(name, neteaseId, qqMid) else null
+    val painter = remote ?: resource?.let { painterResource(it) }
+    val aspect = painter?.wordmarkAspect()
+    if (painter == null || aspect == null) {
         DetailTitle(name, color)
         return
     }

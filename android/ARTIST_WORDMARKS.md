@@ -39,3 +39,14 @@ Matching is by normalized **exact** artist name and, where recorded, by that
 provider's artist ID. Do not add logos recreated from screenshots, titles from
 album/tour covers, or artwork with unverified permissions; the default title
 remains in place when there is no match.
+
+
+## QQ Music provider artwork
+
+Artist pages for QQ Music first try the verified standalone name artwork
+(`SingerNameSpecialDisplay`, type 2) returned by the existing artist-header
+request for that exact artist MID. It is loaded on demand from QQ Music's
+HTTPS configuration CDN, not rehosted or bundled; it is not the portrait,
+header background, or a screenshot crop. The bundled artwork and then the
+regular accessible name are fallbacks. No global index or artist whitelist
+is needed for QQ names, and opening a non-QQ artist never triggers this fetch.
