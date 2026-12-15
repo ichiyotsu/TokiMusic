@@ -547,4 +547,6 @@
     <string name="home_legacy_migration_title">與舊版分開安裝</string>
     <string name="home_legacy_migration_body">舊版的本機資料不會自動搬到新版。請先保留舊版，確認需要的內容都已保留，再決定是否移除。網易雲和 QQ 的雲端歌單可重新登入查看。</string>
     <string name="home_legacy_migration_open">開啟舊版</string>
+    <string name="action_enable_status_lyrics">開啟狀態列歌詞</string>
+    <string name="action_disable_status_lyrics">關閉狀態列歌詞</string>
 </resources>

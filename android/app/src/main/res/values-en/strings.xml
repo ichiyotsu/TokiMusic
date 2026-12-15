@@ -598,4 +598,6 @@
     <string name="home_legacy_migration_title">Installed alongside the old version</string>
     <string name="home_legacy_migration_body">Local data is not transferred automatically. Keep the old app until you have saved what you need. Sign back into NetEase or QQ to see your cloud playlists.</string>
     <string name="home_legacy_migration_open">Open the old app</string>
+    <string name="action_enable_status_lyrics">Show live lyrics</string>
+    <string name="action_disable_status_lyrics">Hide live lyrics</string>
 </resources>

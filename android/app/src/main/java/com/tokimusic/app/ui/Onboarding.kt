@@ -274,8 +274,8 @@ fun OnboardingOverlay(
                             if (currentPage >= 3) onFinish()
                             else scope.launch { pagerState.animateScrollToPage(currentPage + 1) }
                         },
-                        modifier = Modifier.size(56.dp),
-                        shape = CircleShape,
+                        modifier = Modifier.size(width = 92.dp, height = 56.dp),
+                        shape = RoundedCornerShape(18.dp),
                     ) {
                         Icon(
                             if (currentPage >= 3) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.ArrowForward,
@@ -294,8 +294,7 @@ fun OnboardingOverlay(
 private fun OnboardingStepLogo(page: Int, small: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Box(
-        Modifier.size(if (small) 48.dp else 68.dp)
-            .background(scheme.surfaceContainerHigh, RoundedCornerShape(if (small) 14.dp else 20.dp)),
+        Modifier.size(if (small) 48.dp else 68.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (page == 0) {

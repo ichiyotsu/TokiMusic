@@ -76,11 +76,8 @@ fun floatingLyricsXOffsetPx(fraction: Float, screenWidthPx: Int): Int =
  *
  * - 窗口带 FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE：点击全穿透，不可
  *   选中、不可拖动，绝不拦截底下应用的操作（用户叮嘱的「占用控制」）。
- * - 内容来源与实时歌词通知（0.1.17 第 12 项）共用 [LiveLyricLine]：
- *   AppViewModel 的 500ms 循环算好当前行推过来；本控制器 300ms 轮询
- *   读取（LiveLyricLine.observe 是单槽、已被 PlaybackService 占用，
- *   不抢）。暂停时保留上一行（与 LiveLyricLine 语义一致），切歌/无
- *   歌词/队列清空时推 null → 窗口移除，不留空窗。
+ * - 内容来源与实时歌词通知共用播放服务发布的 [LiveLyricLine]。
+ *   用服务的歌曲键对齐当前歌曲，切歌/无歌词/队列清空不会显示旧行。
  * - 开关关、权限被撤、无当前歌曲、无当前行，任一成立即 removeView，
  *   不留后台残留。颜色/大小/位置只从 SettingsStore 读，只能在
  *   设置 > 歌词里调，本体没有任何交互入口。
@@ -89,7 +86,7 @@ fun floatingLyricsXOffsetPx(fraction: Float, screenWidthPx: Int): Int =
  *   FLOATING_LYRICS_WINDOW_WIDTH）；改 WRAP_CONTENT 后水平与
  *   竖向走同一套机制（设置预览拖动 → 比例落盘 → 窗口参数生效）。
  * - 承载：Application 级（TokiMusicApplication 创建并 start），不依赖
- *   Activity 存活；播放服务在跑、AppViewModel 还在推行时才有内容。
+ *   Activity 存活；随播放服务与当前歌曲的歌词更新。
  */
 class FloatingLyricsController(
     context: Context,
@@ -119,9 +116,8 @@ class FloatingLyricsController(
     }
 
     private fun tick() {
-        val line = LiveLyricLine.current?.takeIf { it.isNotBlank() }
-        val hasSong = player.state.value.current != null
-        if (!store.floatingLyricsEnabled || !hasSong || line == null ||
+        val line = LiveLyricLine.forSong(player.state.value.current?.let(::lyricDocumentKey))
+        if (!store.floatingLyricsEnabled || line == null ||
             !Settings.canDrawOverlays(appContext)
         ) {
             hide()
@@ -162,6 +158,9 @@ class FloatingLyricsController(
         }
         if (appliedBlack != black) {
             tv.setTextColor(floatingLyricsTextArgb(black))
+            val density = appContext.resources.displayMetrics.density
+            tv.setShadowLayer(2f * density, 0f, density,
+                if (black) 0x99FFFFFF.toInt() else 0xAA000000.toInt())
             appliedBlack = black
         }
         if (appliedSizeSp != sizeSp) {
@@ -224,7 +223,9 @@ class FloatingLyricsController(
             isClickable = false
             isFocusable = false
             setTextIsSelectable(false)
-            setBackgroundColor(0) // 无背景：只有文字本身
+            // 一行、无底板，保留状态栏歌词的轻量感。这里是独立悬浮窗，
+            // 不覆盖或替换 Android 自己的状态栏。
+            setBackgroundColor(0)
         }
         params = WindowManager.LayoutParams(
             // 本轮（0127）第 13 条：宽 WRAP_CONTENT（见
@@ -240,6 +241,10 @@ class FloatingLyricsController(
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = 0
+            // Android 12+ treats high-opacity overlays as obscuring touches,
+            // even when marked not touchable. Respect the platform threshold.
+            alpha = (appContext.getSystemService(android.hardware.input.InputManager::class.java)
+                ?.maximumObscuringOpacityForTouch ?: 0.8f).coerceIn(0f, 1f)
         }
         return tv
     }

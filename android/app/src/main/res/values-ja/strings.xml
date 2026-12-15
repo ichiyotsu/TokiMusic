@@ -598,4 +598,6 @@
     <string name="home_legacy_migration_title">旧バージョンと別にインストールされました</string>
     <string name="home_legacy_migration_body">端末内のデータは自動で移行されません。必要なデータを確認するまでは旧アプリを残してください。NetEase や QQ のクラウドプレイリストは再ログインすると確認できます。</string>
     <string name="home_legacy_migration_open">旧アプリを開く</string>
+    <string name="action_enable_status_lyrics">ステータスバーに歌詞を表示</string>
+    <string name="action_disable_status_lyrics">ステータスバーの歌詞を非表示</string>
 </resources>

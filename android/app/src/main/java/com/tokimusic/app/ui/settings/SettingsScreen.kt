@@ -1667,6 +1667,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
     // 通用页原来的排版同款。
     item {
         var liveLyrics by remember { mutableStateOf(vm.store.liveLyricsEnabled) }
+        DisposableEffect(vm.store) {
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == com.tokimusic.app.data.SettingsStore.LIVE_LYRICS_KEY) liveLyrics = vm.store.liveLyricsEnabled
+            }
+            vm.store.registerLiveLyricsListener(listener)
+            onDispose { vm.store.unregisterLiveLyricsListener(listener) }
+        }
         SettingsSubCard(onClick = { val nv = !liveLyrics; liveLyrics = nv; vm.store.liveLyricsEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_live_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

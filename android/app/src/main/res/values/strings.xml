@@ -602,4 +602,6 @@
     <string name="home_legacy_migration_title">和旧版分开安装</string>
     <string name="home_legacy_migration_body">旧版里的本地数据不会自动搬过来。请先保留旧版，确认需要的内容都已保留，再决定是否卸载。网易云和 QQ 的云端歌单可重新登录查看。</string>
     <string name="home_legacy_migration_open">打开旧版</string>
+    <string name="action_enable_status_lyrics">开启状态栏歌词</string>
+    <string name="action_disable_status_lyrics">关闭状态栏歌词</string>
 </resources>

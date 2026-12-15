@@ -153,6 +153,7 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         /** 锁屏歌词开关的偏好 key（本轮 0128 第 18 条）。 */
         const val LOCK_SCREEN_LYRICS_KEY = "lock_screen_lyrics_enabled"
         /** 实时歌词开关的偏好 key（0.1.17 第 12 项）。 */
+        const val NETEASE_ENABLED_KEY = "netease_enabled"
         const val LIVE_LYRICS_KEY = "live_lyrics_enabled"
         /** 听歌记录上报开关的偏好 key（0.1.17 第 13 项）。 */
         const val SCROBBLE_KEY = "scrobble_enabled"
@@ -257,8 +258,8 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         set(v) { prefs.edit().putString("qq_android_id", v).apply() }
     /** 源启用开关（第六轮第 19 项）：网易云默认开，QQ 默认关；QQ 登录成功
      * 时自动打开 QQ。设置里的开关与主页/资料库下拉菜单翻同一个标志。 */
-    override var neteaseEnabled: Boolean get() = prefs.getBoolean("netease_enabled", true)
-        set(v) { prefs.edit().putBoolean("netease_enabled", v).apply() }
+    override var neteaseEnabled: Boolean get() = prefs.getBoolean(NETEASE_ENABLED_KEY, true)
+        set(v) { prefs.edit().putBoolean(NETEASE_ENABLED_KEY, v).apply() }
     override var qqEnabled: Boolean get() = prefs.getBoolean("qq_enabled", false)
         set(v) { prefs.edit().putBoolean("qq_enabled", v).apply() }
     /** 上次播放队列（第六轮第二批第 2 项）：JSON 数组，元素 {id,name,artist,album,pic,duration,source,sourceId}；冷启动恢复队列不自动播放，MiniPlayer 显示最后一首。 */

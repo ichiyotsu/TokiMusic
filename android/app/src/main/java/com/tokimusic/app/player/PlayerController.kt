@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -27,8 +28,14 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import com.tokimusic.app.MainActivity
 import com.tokimusic.app.R
+import com.tokimusic.app.TokiMusicApplication
+import com.tokimusic.app.data.lyric.LyricLine
+import com.tokimusic.app.data.lyric.QrcParser
+import com.tokimusic.app.data.lyric.YrcParser
+import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.SettingsStore
 import com.tokimusic.app.data.model.Song
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -207,6 +214,11 @@ fun mediaItemForSong(song: Song, url: String?): MediaItem {
                 .setArtist(meta.artist)
                 .setArtworkUri(if (meta.artworkUrl.isBlank()) null else Uri.parse(meta.artworkUrl))
                 .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .setExtras(Bundle().apply {
+                    putString(SESSION_SONG_SOURCE, song.source.name)
+                    putString(SESSION_SOURCE_ID, song.sourceId)
+                    putString(SESSION_LYRIC_KEY, lyricDocumentKey(song))
+                })
                 .build(),
         )
         .build()
@@ -771,18 +783,18 @@ class PlayerController(context: Context) {
  * 只在行文本变化时通知观察者（服务据此重发一次通知），不逐 tick 推。
  */
 object LiveLyricLine {
-    @Volatile var current: String? = null
+    private var songKey: String? = null
+    var current: String? = null
         private set
-    private var onChange: (() -> Unit)? = null
 
-    fun update(line: String?) {
-        if (current == line) return
+    fun forSong(key: String?): String? = mediaCardLyricTitle(true, key, songKey, current)
+
+    /** Returns true only when the line or its associated song changes. */
+    fun update(key: String?, line: String?): Boolean {
+        if (songKey == key && current == line) return false
+        songKey = key
         current = line
-        onChange?.invoke()
-    }
-
-    fun observe(onChange: (() -> Unit)?) {
-        this.onChange = onChange
+        return true
     }
 }
 
@@ -823,7 +835,7 @@ private class LiveLyricsNotificationProvider(
 ) : DefaultMediaNotificationProvider(context) {
     override fun getNotificationContentTitle(metadata: MediaMetadata): CharSequence? {
         if (store.liveLyricsEnabled) {
-            LiveLyricLine.current?.takeIf { it.isNotBlank() }?.let { return it }
+            LiveLyricLine.forSong(metadata.extras?.getString(SESSION_LYRIC_KEY))?.let { return it }
         }
         return super.getNotificationContentTitle(metadata)
     }
@@ -844,11 +856,23 @@ private class LiveLyricsNotificationProvider(
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var store: SettingsStore
+    private lateinit var mediaCard: SystemMediaCard
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var lyricLoad: Job? = null
+    private var lyricKey: String? = null
+    private var fallbackLines: List<LyricLine> = emptyList()
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        // 本轮（0128）第 19 条：实时通知开关删除后只剩实时歌词键。
-        if (key == SettingsStore.LIVE_LYRICS_KEY) {
-            mainHandler.post { session?.let { refreshNotification(it) } }
+        mainHandler.post {
+            session?.let { active ->
+                when (key) {
+                    SettingsStore.LIVE_LYRICS_KEY -> {
+                        mediaCard.refresh(active)
+                        refreshNotification(active)
+                    }
+                    SettingsStore.NETEASE_ENABLED_KEY -> mediaCard.refresh(active)
+                }
+            }
         }
     }
 
@@ -872,18 +896,86 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).apply { putExtra(MainActivity.EXTRA_OPEN_PLAYER, true) },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val app = application as TokiMusicApplication
+        mediaCard = SystemMediaCard(this, store, app.playbackFavorites, serviceScope)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
+            .setCallback(mediaCard)
             .build()
         // 媒体通知的小图标用用户指定的 Remix Icon netease-cloud-music-line。
         // 0.1.17 第 12 项：实时歌词提供方（标题可换成当前歌词行）。
         setMediaNotificationProvider(
             LiveLyricsNotificationProvider(this, store).apply { setSmallIcon(R.drawable.ic_notification_small) },
         )
-        // 0.1.17 第 12 项：歌词行一变就重发通知（行变化不是 MediaSession
-        // 事件，不会自动重发）；开关翻动走上面的 prefListener。
-        LiveLyricLine.observe { mainHandler.post { session?.let { refreshNotification(it) } } }
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                session?.let(mediaCard::refresh)
+            }
+        })
+        serviceScope.launch {
+            app.playbackFavorites.ids.collect { session?.let(mediaCard::refresh) }
+        }
+        serviceScope.launch {
+            app.playbackFavorites.ready.collect { session?.let(mediaCard::refresh) }
+        }
+        serviceScope.launch {
+            while (true) {
+                session?.let { updateLiveLyric(it, app) }
+                delay(if (store.liveLyricsEnabled || store.floatingLyricsEnabled) 300 else 750)
+            }
+        }
         store.registerLiveLyricsListener(prefListener)
+    }
+
+    private fun updateLiveLyric(session: MediaSession, app: TokiMusicApplication) {
+        val player = session.player
+        val item = player.currentMediaItem
+        val metadata = item?.mediaMetadata
+        val trackKey = metadata?.extras?.getString(SESSION_LYRIC_KEY)
+        val enabled = store.liveLyricsEnabled || store.floatingLyricsEnabled
+        val key = trackKey.takeIf { enabled }
+        if (key != lyricKey) {
+            lyricKey = key
+            lyricLoad?.cancel()
+            fallbackLines = emptyList()
+            if (key != null && item != null) {
+                // Prefer the app's richer parsed document (including local files and borrowed lyrics).
+                // With no Activity, native NetEase/QQ documents can be loaded by the service itself.
+                lyricLoad = serviceScope.launch {
+                    delay(700)
+                    if (LiveLyricsDocument.songKey == key) return@launch
+                    val lyrics = loadBackgroundLyrics(app, item)
+                    if (lyricKey == key) fallbackLines = lyrics
+                }
+            }
+        }
+        val document = if (LiveLyricsDocument.songKey == key) LiveLyricsDocument.lines else fallbackLines
+        val line = if (key != null) document.getOrNull(YrcParser.activeLineIndex(document, player.currentPosition))?.text
+            ?.trim()?.takeIf(String::isNotEmpty) else null
+        if (LiveLyricLine.update(key, line) && store.liveLyricsEnabled) refreshNotification(session)
+    }
+
+    private suspend fun loadBackgroundLyrics(app: TokiMusicApplication, item: MediaItem): List<LyricLine> {
+        return try {
+            val extras = item.mediaMetadata.extras ?: return emptyList()
+            val payload = when (extras.getString(SESSION_SONG_SOURCE)) {
+                MusicSource.NETEASE.name -> {
+                    if (!store.neteaseEnabled) return emptyList()
+                    app.api.lyric(item.mediaId.toLongOrNull() ?: return emptyList())
+                }
+                MusicSource.QQ.name -> {
+                    if (!store.qqEnabled) return emptyList()
+                    app.qqClient.lyric(extras.getString(SESSION_SOURCE_ID)?.takeIf(String::isNotBlank) ?: return emptyList())
+                }
+                else -> return emptyList()
+            }
+            if (payload.qrc != null) QrcParser.parse(payload.qrc, payload.tlyric, payload.romalrc)
+            else YrcParser.parse(payload.yrc, payload.lrc, payload.tlyric, payload.romalrc)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     override fun onGetSession(info: MediaSession.ControllerInfo): MediaSession? = session
@@ -900,7 +992,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        LiveLyricLine.observe(null)
+        serviceScope.cancel()
+        LiveLyricLine.update(null, null)
         store.unregisterLiveLyricsListener(prefListener)
         session?.run { player.release(); release() }
         session = null

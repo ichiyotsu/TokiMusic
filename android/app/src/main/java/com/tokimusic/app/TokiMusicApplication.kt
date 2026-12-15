@@ -9,6 +9,8 @@ import com.tokimusic.app.player.PlayerController
 import com.tokimusic.app.ui.theme.TokiUiHolder
 class TokiMusicApplication : Application() {
     lateinit var store: SettingsStore; lateinit var api: NeteaseClient; lateinit var qqClient: QqClient; lateinit var player: PlayerController
+    internal lateinit var playbackFavorites: com.tokimusic.app.player.PlaybackFavorites
+        private set
     lateinit var floatingLyrics: FloatingLyricsController
     lateinit var lockScreenLyrics: LockScreenLyricsController
     override fun onCreate() {
@@ -19,6 +21,7 @@ class TokiMusicApplication : Application() {
         com.tokimusic.app.data.AppStrings.init(this)
         TokiUiHolder.load(this)
         store = SettingsStore(this); api = NeteaseClient(store); qqClient = QqClient(store); player = PlayerController(this)
+        playbackFavorites = com.tokimusic.app.player.PlaybackFavorites(store, api)
         // 悬浮歌词（0.1.21 追加）：Application 级控制器，开关关时轮询
         // 只读设置、不建窗；见 player/FloatingLyrics.kt。
         floatingLyrics = FloatingLyricsController(this, store, player).also { it.start() }

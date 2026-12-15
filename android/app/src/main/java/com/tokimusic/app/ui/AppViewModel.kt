@@ -30,7 +30,6 @@ import com.tokimusic.app.data.lyric.LyricLine
 import com.tokimusic.app.data.model.*
 import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.data.playlistFavoriteKey
-import com.tokimusic.app.player.LiveLyricLine
 import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.player.shuffleStartIndex
 import com.tokimusic.app.ui.components.SongActionsContext
@@ -1171,7 +1170,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList()); val lyrics: StateFlow<List<LyricLine>> = _lyrics
-    private val _likedIds = MutableStateFlow<Set<Long>>(emptySet()); val likedIds: StateFlow<Set<Long>> = _likedIds
+    private val playbackFavorites = container.playbackFavorites
+    val likedIds: StateFlow<Set<Long>> = playbackFavorites.ids
     /** 0.1.12 歌单页收藏星星：本地收藏态（SettingsStore 持久化），初值从 store 读。 */
     private val _favoritePlaylistIds = MutableStateFlow(store.favoritePlaylistIds); val favoritePlaylistIds: StateFlow<Set<String>> = _favoritePlaylistIds
     /**
@@ -1404,24 +1404,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 refreshMixes()
             }
         }
+        viewModelScope.launch {
+            likedIds.collect { ids ->
+                _mine.update { it.copy(likeCount = ids.size) }
+                likedSongsLoaded = false
+            }
+        }
         // 0.1.17 第 12 / 13 项：实时歌词推送 + 听歌上报累计（同一 500ms 循环）。
         startPlaybackSideEffects()
     }
 
     /**
      * 0.1.17 第 12 / 13 项：播放副作用循环（500ms 一 tick，只在播放时累计）。
-     * - 实时歌词：当前歌词行文本变化时推给 LiveLyricLine，播放服务据此改
-     *   通知标题；切歌 / 无歌词时推 null（标题恢复歌名）；暂停时保留上一行。
-     *   悬浮歌词（0.1.21 追加）共用同一推送：任一功能开着就推，通知侧
-     *   自行按 liveLyricsEnabled 门控，悬浮窗控制器读 LiveLyricLine。
+     * 实时歌词现在由播放服务按实际播放条目更新，不依赖这个 ViewModel。
      * - 听歌上报：只报网易云源、只在登录网易云且开关开时报；累计播放时长
      *   首次达到 min(歌曲时长, 240 秒) 即报，切歌时上一首累计 ≥ 30 秒未报
      *   也补报（与上游 playend 语义一致：手动切歌后累计 ≥ 30 秒同样算一次
      *   有效收听）。失败静默，不影响播放。
      */
     private fun startPlaybackSideEffects() = viewModelScope.launch {
-        var liveLastLine: String? = null
-        var liveLastSongId: Long = -1L
         var scrSong: Song? = null
         var scrPlayedMs: Long = 0L
         var scrReported: Boolean = false
@@ -1429,27 +1430,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             delay(500)
             val st = player.state.value
             val song = st.queue.getOrNull(st.index)
-            // --- 实时歌词（第 12 项）---
-            if (song == null || song.id != liveLastSongId) {
-                liveLastSongId = song?.id ?: -1L
-                if (liveLastLine != null) {
-                    liveLastLine = null
-                    LiveLyricLine.update(null)
-                }
-            }
-            if ((store.liveLyricsEnabled || store.floatingLyricsEnabled) && song != null && st.isPlaying) {
-                val lines = _lyrics.value
-                val idx = YrcParser.activeLineIndex(lines, player.currentPosition())
-                val text = if (idx >= 0) {
-                    lines[idx].words.joinToString("") { it.text }.trim().takeIf { it.isNotEmpty() }
-                } else {
-                    null
-                }
-                if (text != liveLastLine) {
-                    liveLastLine = text
-                    LiveLyricLine.update(text)
-                }
-            }
             // --- 听歌上报（第 13 项）---
             val neteaseLoggedIn = _profile.value != null
             if (song?.id != scrSong?.id) {
@@ -1558,9 +1538,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val p = api.loginStatus()
             if (p == null) {
                 _profile.value = null; _authState.value = AuthState.LoggedOut
-                _mine.value = MineUiState(); _myPlaylists.value = emptyList(); _likedIds.value = emptySet(); _subscribedPlaylistIds.value = emptySet()
+                _mine.value = MineUiState(); _myPlaylists.value = emptyList(); playbackFavorites.setAccount(null); _subscribedPlaylistIds.value = emptySet()
             } else {
                 _profile.value = p; _authState.value = AuthState.LoggedIn
+                playbackFavorites.setAccount(p.uid)
                 // 第五轮第 24 项：首次登录时间只记一次——扫码登录成功与已登录
                 // 用户升级后首次启动都走这里（loadSession）；老用户从本轮
                 // 版本起算，之前无法回补；退出登录不清除。
@@ -1578,7 +1559,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // user with no cookie at all is simply logged out.
                     val hadCookie = store.cookie.isNotBlank()
                     api.clearSession()
-                    _profile.value = null; _mine.value = MineUiState(); _myPlaylists.value = emptyList(); _likedIds.value = emptySet(); _subscribedPlaylistIds.value = emptySet()
+                    _profile.value = null; _mine.value = MineUiState(); _myPlaylists.value = emptyList(); playbackFavorites.setAccount(null); _subscribedPlaylistIds.value = emptySet()
                     _authState.value = if (hadCookie) AuthState.Expired else AuthState.LoggedOut
                     if (hadCookie) _userMessage.value = AppStrings.getOrFallback(R.string.err_login_expired, "登录已过期，请重新扫码登录")
                 }
@@ -1597,16 +1578,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun loadSessionLibrary(p: UserProfile) {
+        val favoriteRevision = playbackFavorites.snapshotRevision()
+        // Favorites must not wait for playlists, listening history or profile details.
+        launchFavoriteRefresh(p.uid, favoriteRevision)
         try {
             coroutineScope {
                 val detailD = async { api.userDetail(p.uid) }
                 val plsD = async { api.userPlaylists(p.uid) }
-                val likesD = async { api.likeList(p.uid) }
                 val recordD = async { api.userRecord(p.uid, weekly = false) }
                 val recentD = async { resolveLocalRecent() }
                 val detail = detailD.await()
                 val pls = plsD.await()
-                val likes = likesD.await()
                 val record = recordD.await()
                 val recent = recentD.await()
                 // Session may have changed while this background load was running.
@@ -1614,13 +1596,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _profile.value = detail
                 _myPlaylists.value = pls
                 refreshSubscribedPlaylistIds()
-                _likedIds.value = likes.toSet()
-                _mine.value = MineUiState(detail, likes.size, pls.size, record, recent)
+                _mine.value = MineUiState(detail, likedIds.value.size, pls.size, record, recent)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // A Library error must not prevent the Home feed or alter login state.
+        }
+    }
+
+    private fun launchFavoriteRefresh(uid: Long, revision: Long) = viewModelScope.launch {
+        try {
+            playbackFavorites.replaceIfCurrent(uid, revision, api.likeList(uid).toSet())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Missing favorite state must not break playback or incorrectly remove an existing favorite.
         }
     }
 
@@ -2384,12 +2375,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.playNext(song, songUrlQuiet(song))
     }
     fun toggleLike(songId: Long) = viewModelScope.launch {
-        val liked = songId in _likedIds.value
-        runCatching { api.like(songId, !liked) }.onSuccess {
-            _likedIds.value = if (liked) _likedIds.value - songId else _likedIds.value + songId
-            _mine.value = _mine.value.copy(likeCount = _likedIds.value.size)
-            likedSongsLoaded = false // 下次打开喜爱歌曲时重新拉取详情
-        }.onFailure { e ->
+        runCatching { playbackFavorites.toggle(songId) }.onFailure { e ->
+            if (e is CancellationException) throw e
             _userMessage.value = if (e is ApiException && e.kind == ApiErrorKind.NotLoggedIn) AppStrings.getOrFallback(R.string.err_login_expired, "登录已过期，请重新扫码登录") else AppStrings.getOrFallback(R.string.msg_like_failed, "喜欢失败，请重试")
         }
     }
@@ -2702,7 +2689,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun logout() {
         api.clearSession(); _profile.value = null; _authState.value = AuthState.LoggedOut
-        _mine.value = MineUiState(); _myPlaylists.value = emptyList(); _likedIds.value = emptySet(); _subscribedPlaylistIds.value = emptySet(); viewModelScope.launch { loadHome() }
+        _mine.value = MineUiState(); _myPlaylists.value = emptyList(); playbackFavorites.setAccount(null); _subscribedPlaylistIds.value = emptySet(); viewModelScope.launch { loadHome() }
         _likedSongs.value = emptyList(); likedSongsLoaded = false
         _artists.value = emptyList(); artistsLoaded = false
         _albums.value = emptyList(); albumsLoaded = false
@@ -2717,7 +2704,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (isSourceDisabled(MusicSource.NETEASE)) return
         if (likedSongsLoaded) return
         viewModelScope.launch {
-            val ids = _likedIds.value.toList()
+            val ids = likedIds.value.toList()
             if (ids.isEmpty()) { _likedSongs.value = emptyList(); likedSongsLoaded = true; return@launch }
             // 大排查 B6：同 loadQqLibrary——分块里任何一块失败都不记
             // loaded（已拿到手的块照常显示），下次进本区再试。
