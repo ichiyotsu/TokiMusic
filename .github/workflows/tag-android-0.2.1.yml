@@ -1,0 +1,28 @@
+name: Tag verified Android 0.2.1 source
+on:
+  push:
+    branches: [release/android-0.2.1-tag]
+    paths: [.github/workflows/tag-android-0.2.1.yml]
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Create exact release tag
+        env:
+          VERIFIED_SOURCE: 218a1ba54a70e28ea2e035dba431a760f5e13111
+        run: |
+          set -euo pipefail
+          ref=refs/tags/0.2.1
+          test "$(git rev-parse HEAD^)" = "$VERIFIED_SOURCE"
+          old=$(git ls-remote origin "$ref" | cut -f1)
+          if [ -z "$old" ]; then
+            git push --force-with-lease="$ref:" origin "$VERIFIED_SOURCE:$ref"
+          else
+            test "$old" = "$VERIFIED_SOURCE"
+          fi
+          test "$(git ls-remote origin "$ref" | cut -f1)" = "$VERIFIED_SOURCE"
