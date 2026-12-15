@@ -1,0 +1,30 @@
+name: Correct Test261015 source tag
+on:
+  push:
+    branches: [akiho/repair-test-261015-source-tag]
+    paths: [.github/workflows/repair-test-261015-source.yml]
+jobs:
+  repair:
+    if: github.repository == 'ichiyotsu/tokimusic' && github.ref == 'refs/heads/akiho/repair-test-261015-source-tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ichiyotsu/tokimusic
+      VERIFIED: fb1e4ea7f121b179c595dcc64c413f2b323a01b5
+      WRONG: 7b8bff6c2d595355d35b1e915d2a97b297b05228
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Correct only the just-created Android Test tag, with an exact lease
+        run: |
+          set -euo pipefail
+          ref=refs/tags/test-261015
+          test "$(git rev-parse HEAD^)" = "$VERIFIED"
+          test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$WRONG"
+          gh api "repos/$GH_REPO/releases/tags/test-261015" --jq 'select(.prerelease == true and .draft == false and .immutable != true) | .assets[].name' > assets.txt
+          test "$(cat assets.txt)" = "TokiMusicTest-261015.apk"
+          git push "--force-with-lease=$ref:$WRONG" origin "$VERIFIED:$ref"
+          test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$VERIFIED"
