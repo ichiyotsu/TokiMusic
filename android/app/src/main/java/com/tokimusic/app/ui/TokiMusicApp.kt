@@ -76,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -473,7 +474,7 @@ fun TokiMusicApp(
         // 页直接复用 barGlass（深/浅一致）；详情页内换封面主题色
         // veil（强度仍全局 45%，模糊同为 32dp 全局配方）。
         val miniPlayerGlass = if (detailTheme != null) {
-            Modifier.tokiContentGlassMiniPlayer(hazeState, detailTheme.container)
+            Modifier.tokiContentGlassMiniPlayer(hazeState, detailTheme.container, detailChrome = true)
         } else {
             barGlass
         }
@@ -1350,6 +1351,24 @@ fun TokiMusicApp(
                                         val p = playerSheetProgress.value
                                         if (p > 0f) drawRect(Color.Black, alpha = 0.6f * p)
                                     },
+                                )
+                            }
+                            if (headerVisible && currentDetailKey != null && currentDetailKey != MIX_PLAYLIST_ROUTE) {
+                                val veil = detailTheme?.container ?: MaterialTheme.colorScheme.surface
+                                Box(
+                                    Modifier.align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(statusBarHeight + 104.dp)
+                                        .graphicsLayer {
+                                            alpha = detailShadowAlpha * (if (pad) 1f else 1f - playerSheetProgress.value)
+                                        }
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to veil.copy(alpha = 0.72f),
+                                                0.54f to veil.copy(alpha = 0.42f),
+                                                1f to veil.copy(alpha = 0f),
+                                            ),
+                                        ),
                                 )
                             }
                             if (headerVisible && TokiBlurCapability.canSampleInWindow) {

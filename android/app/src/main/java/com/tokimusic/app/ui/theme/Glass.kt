@@ -3,6 +3,7 @@ package com.tokimusic.app.ui.theme
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -170,13 +171,25 @@ fun Modifier.tokiContentGlassStrong(state: HazeState): Modifier {
  * 关的实色回退已删，MiniPlayer 恒套这个 modifier。
  */
 @Composable
-fun Modifier.tokiContentGlassMiniPlayer(state: HazeState, veil: Color): Modifier {
+fun Modifier.tokiContentGlassMiniPlayer(
+    state: HazeState,
+    veil: Color,
+    detailChrome: Boolean = false,
+): Modifier {
     val dark = LocalDarkTheme.current
+    val tint = if (detailChrome) lerp(veil, Color.Black, if (dark) 0.15f else 0.07f) else veil
     return hazeBlur(
         input = HazeInput.Sources(state),
         style = tokiBlurStyle(dark),
         performanceMode = HazePerformanceMode.Quality,
-    ).background(veil.copy(alpha = TokiGlassParams.veilAlpha))
+    ).background(tint.copy(alpha = if (detailChrome) 0.84f else TokiGlassParams.veilAlpha))
+        .then(
+            // Black shadows disappear on charcoal; a fine inward highlight also
+            // separates the player on dark detail pages without another blur.
+            if (detailChrome && dark) Modifier.border(
+                0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(percent = 50),
+            ) else Modifier,
+        )
 }
 
 /**
@@ -246,8 +259,10 @@ fun TokiScrollChipBackdrop(
     val scheme = MaterialTheme.colorScheme
     val frosted = TokiBlurCapability.canSampleInWindow
     val veilColor = overrideColor ?: scheme.surfaceContainer
-    val edgeWidth = if (detailEdgeColor != null) Dp.Hairline else 1.dp
-    val edgeColor = detailEdgeColor ?: scheme.outlineVariant.copy(alpha = 0.45f)
+    val edgeWidth = if (detailEdgeColor != null) 0.75.dp else 1.dp
+    val edgeColor = if (detailEdgeColor != null && LocalDarkTheme.current) {
+        lerp(detailEdgeColor, Color.White, 0.18f)
+    } else detailEdgeColor ?: scheme.outlineVariant.copy(alpha = 0.45f)
     Box(
         modifier
             .clip(shape)
@@ -262,9 +277,9 @@ fun TokiScrollChipBackdrop(
     )
 }
 
-internal const val DETAIL_CHROME_SHADOW_DP = 4f
-internal const val DETAIL_CHROME_SHADOW_AMBIENT = 0.14f
-internal const val DETAIL_CHROME_SHADOW_SPOT = 0.22f
+internal const val DETAIL_CHROME_SHADOW_DP = 6f
+internal const val DETAIL_CHROME_SHADOW_AMBIENT = 0.24f
+internal const val DETAIL_CHROME_SHADOW_SPOT = 0.38f
 
 /** Apply before the clipping modifier so the soft edge can extend beyond the shape. */
 fun Modifier.tokiFaintShadow(alpha: Float, shape: Shape, detailChrome: Boolean = false): Modifier {
