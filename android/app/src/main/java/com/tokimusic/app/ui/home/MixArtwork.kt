@@ -192,7 +192,18 @@ internal fun MixPlaylistScreen(
             titleBlock = {
                 DetailInfoHeader(
                     wide = pad,
-                    info = { DetailTitle(title, controls.title) },
+                    info = {
+                        // Use the same title-block slot as regular playlist creators.
+                        TokiText(
+                            "TokiMusic",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = controls.titleDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        DetailTitle(title, controls.title)
+                    },
                     controls = if (playable.isNotEmpty()) {
                         {
                             DetailPlayControls(
@@ -215,13 +226,6 @@ internal fun MixPlaylistScreen(
                         }
                     } else null,
                     metadata = {
-                        TokiText(
-                            "TokiMusic",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = controls.titleDim,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(4.dp))
                         TokiText(
                             stringResource(R.string.playlist_count_duration, songs.size, formatTotalDurationMs(songs.sumOf { it.durationMs })),
                             style = MaterialTheme.typography.bodyMedium,
