@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.MusicNote
@@ -50,11 +51,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tokimusic.app.ui.components.ExpressiveActionHeight
-import com.tokimusic.app.ui.components.ExpressiveActionShape
 import com.tokimusic.app.ui.components.ExpressiveActionWidth
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
+
+private val HeroActionShape = RoundedCornerShape(24.dp)
+private val HeroActionGutter = 6.dp
 
 internal enum class HomeHeroMode { Resume, GrantAudio, ScanLocal, OpenLibrary, Search }
 
@@ -209,9 +212,9 @@ internal fun HomeHero(
             }
             if (hasPlay && playIcon != null && onPlayClick != null) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 1.dp)
+                    Modifier.align(Alignment.BottomEnd).padding(end = HeroActionGutter, bottom = HeroActionGutter)
                         .size(width = ExpressiveActionWidth, height = ExpressiveActionHeight)
-                        .clip(ExpressiveActionShape)
+                        .clip(HeroActionShape)
                         .clickable(
                             interactionSource = playSource,
                             indication = null,
@@ -226,7 +229,7 @@ internal fun HomeHero(
                             val scale = 1f - .10f * press.coerceIn(0f, 1f)
                             scaleX = scale
                             scaleY = scale
-                        }.background(colors.primary, ExpressiveActionShape),
+                        }.background(colors.primary, HeroActionShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(playIcon, playLabel, Modifier.size(27.dp), tint = colors.onPrimary)
@@ -244,8 +247,10 @@ private fun heroSilhouette(px: Float, rtl: Boolean, notch: Boolean, press: Float
         val h = size.height
         val sm = minOf(24f * px, w * .10f, h * .18f)
         val lg = minOf((58f - 5f * press) * px, w * .24f, h * .40f)
-        val indent = if (notch) (ExpressiveActionHeight.value + 20f - 5f * press) * px else sm
-        val notchWidth = (ExpressiveActionWidth.value + 3f) * px
+        // One gutter beside the action and another between it and the artwork.
+        val clearance = 2f * HeroActionGutter.value
+        val indent = if (notch) (ExpressiveActionHeight.value + clearance + 16f) * px else sm
+        val notchWidth = (ExpressiveActionWidth.value + clearance) * px
         val direction = if (rtl) -1f else 1f
         val origin = if (rtl) w else 0f
         fun x(value: Float) = origin + direction * value
