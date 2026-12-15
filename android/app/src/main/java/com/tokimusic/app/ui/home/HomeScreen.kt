@@ -108,13 +108,7 @@ import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.fontFamilyForText
 import com.tokimusic.app.ui.components.PlaylistCard
 import com.tokimusic.app.ui.components.isCurrentOf
-import com.tokimusic.app.ui.components.SmallRoundPlayButton
 import com.tokimusic.app.ui.components.SongRow
-import com.tokimusic.app.ui.components.animateSongRowSelection
-import com.tokimusic.app.ui.components.songRowSelectionLargeCorner
-import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.detailCoverThemeFor
-import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.SourceBadge
 import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.tokiPageColor
@@ -639,7 +633,6 @@ internal fun NewSongsSourceLabel(text: String) {
 internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Long) -> Unit, onOpenQqArtist: (String) -> Unit = {}) {
     // 0.1.15 第 2 项：QQ 新歌的歌手名按 mid 进 QQ 歌手页（按行所在
     // 列表分流——0.1.19 起每块是单源列表，逻辑不变）。
-    val playerState by vm.player.state.collectAsState()
     // 0127 第 9 条：播放上下文文案在组合作用域先解析（点击 lambda 里不能调 stringResource）。
     val recommendPlayContext = stringResource(R.string.home_recommend_songs)
     // 本轮（0132）第 10 条：行宽走全局行格钳制（280–520dp）——手机
@@ -662,33 +655,12 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
         // 单源列表内 id 唯一（网易云真实 id / QQ 合成 id 各自不重复），key 用下标保险。
         items(count = songs.size, key = { it }) { index ->
             val song = songs[index]
-            val isCurrent = song.isCurrentOf(playerState.current)
-            val selectionProgress = animateSongRowSelection(isCurrent)
-            val selectedTheme = if (isCurrent) {
-                detailCoverThemeFor(
-                    rememberCoverColors(song.id, song.picUrl),
-                    lightMode = !LocalDarkTheme.current,
-                )
-            } else null
-            Box(
-                Modifier.width(rowWidthDp.dp).then(
-                    if (selectionProgress > 0f) {
-                        Modifier.clip(RoundedCornerShape(songRowSelectionLargeCorner(selectionProgress)))
-                    } else Modifier,
-                ),
-            ) {
+            Box(Modifier.width(rowWidthDp.dp)) {
                 SongRow(
                     song,
-                    onOpenArtistAt = { index -> resolveArtistTapAt(song, index, onOpenArtist, onOpenQqArtist) },
+                    onOpenArtistAt = { artistIndex -> resolveArtistTapAt(song, artistIndex, onOpenArtist, onOpenQqArtist) },
                     onLongPress = { vm.openSongActions(it) },
                     horizontalPadding = 0.dp,
-                    isCurrent = isCurrent,
-                    isPlaying = playerState.isPlaying,
-                    selectedColor = selectedTheme?.selectedRowContainer,
-                    titleColor = selectedTheme?.onContainer,
-                    selectedSubtitleColor = selectedTheme?.selectedRowSubtitle,
-                    roundedSelectionProgress = selectionProgress,
-                    trailingAction = { SmallRoundPlayButton { vm.play(songs, index, recommendPlayContext) } },
                 ) { vm.play(songs, index, recommendPlayContext) }
             }
         }

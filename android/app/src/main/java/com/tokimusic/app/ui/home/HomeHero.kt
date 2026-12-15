@@ -212,7 +212,7 @@ internal fun HomeHero(
             }
             if (hasPlay && playIcon != null && onPlayClick != null) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(end = HeroActionGutter, bottom = HeroActionGutter)
+                    Modifier.align(Alignment.BottomEnd)
                         .size(width = ExpressiveActionWidth, height = ExpressiveActionHeight)
                         .clip(HeroActionShape)
                         .clickable(
@@ -247,8 +247,8 @@ private fun heroSilhouette(px: Float, rtl: Boolean, notch: Boolean, press: Float
         val h = size.height
         val sm = minOf(24f * px, w * .10f, h * .18f)
         val lg = minOf((58f - 5f * press) * px, w * .24f, h * .40f)
-        // One gutter beside the action and another between it and the artwork.
-        val clearance = 2f * HeroActionGutter.value
+        // The action is flush with the outer edges; retain only the inner gutter.
+        val clearance = HeroActionGutter.value
         val indent = if (notch) (ExpressiveActionHeight.value + clearance + 16f) * px else sm
         val notchWidth = (ExpressiveActionWidth.value + clearance) * px
         val direction = if (rtl) -1f else 1f

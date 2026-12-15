@@ -531,18 +531,6 @@ private fun LyricLineRow(
             val measurePrimary: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { result ->
                 textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
             }
-            if (romaji != null) TokiText(
-                romaji,
-                textAlign = TextAlign.Start,
-                style = primaryStyle,
-                fontWeight = FontWeight.Bold,
-                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(romaji, InterFamily),
-                color = mainColor,
-                maxLines = Int.MAX_VALUE,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier.fillMaxWidth(),
-                onTextLayout = measurePrimary,
-            )
             TokiText(
                 lyricText,
                 textAlign = TextAlign.Start,
@@ -554,6 +542,18 @@ private fun LyricLineRow(
                 overflow = TextOverflow.Clip,
                 modifier = Modifier.fillMaxWidth(),
                 onTextLayout = if (romaji == null) measurePrimary else null,
+            )
+            if (romaji != null) TokiText(
+                romaji,
+                textAlign = TextAlign.Start,
+                style = primaryStyle,
+                fontWeight = FontWeight.Bold,
+                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(romaji, InterFamily),
+                color = mainColor,
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.fillMaxWidth(),
+                onTextLayout = measurePrimary,
             )
             if (translationShown) TokiText(
                 line.translation!!,
