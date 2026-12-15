@@ -1,0 +1,28 @@
+name: Tag verified Android Test261018
+on:
+  push:
+    branches: [release/test-261018-tag]
+    paths: ['.github/workflows/tag-test-261018.yml']
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Tag exact release source
+        env:
+          VERIFIED_SOURCE: 0a3124693944c9c0d5f71b1d6831766edc3ab7ab
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$VERIFIED_SOURCE"
+          ref=refs/tags/test-261018
+          existing="$(git ls-remote --refs origin "$ref" | cut -f1)"
+          if [ -z "$existing" ]; then
+            git push "--force-with-lease=$ref:" origin "$VERIFIED_SOURCE:$ref"
+          else
+            test "$existing" = "$VERIFIED_SOURCE"
+          fi
+          test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$VERIFIED_SOURCE"
