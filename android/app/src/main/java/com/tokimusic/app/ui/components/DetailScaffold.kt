@@ -479,7 +479,7 @@ internal fun detailListRowShape(position: SegmentPosition) = segmentedCorners(po
 internal fun Modifier.detailListRowFrame(position: SegmentPosition, selectedProgress: Float = 0f): Modifier {
     val progress = selectedProgress.coerceIn(0f, 1f)
     val corners = if (progress == 0f) detailListRowShape(position) else segmentedCorners(
-        position, large = (20f + 14f * progress).dp, small = (8f + 26f * progress).dp,
+        position, large = (20f - 3f * progress).dp, small = (8f + 9f * progress).dp,
     )
     return fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(corners)
 }
