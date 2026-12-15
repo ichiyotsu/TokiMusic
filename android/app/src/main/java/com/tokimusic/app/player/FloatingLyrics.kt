@@ -10,6 +10,7 @@ import android.text.TextUtils
 import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
@@ -39,6 +40,14 @@ const val FLOATING_LYRICS_MAX_HORIZONTAL_FRACTION = 1f
 /** 字号钳制（纯函数，JVM 单测覆盖）：越界值收进 [FLOATING_LYRICS_MIN_TEXT_SP, FLOATING_LYRICS_MAX_TEXT_SP]。 */
 fun clampFloatingTextSizeSp(v: Float): Float =
     v.coerceIn(FLOATING_LYRICS_MIN_TEXT_SP, FLOATING_LYRICS_MAX_TEXT_SP)
+
+const val FLOATING_LYRICS_MIN_OPACITY = 0.1f
+
+fun clampFloatingOpacity(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(FLOATING_LYRICS_MIN_OPACITY, 1f) else 1f
+
+fun floatingLyricsWindowAlpha(opacity: Float, touchLimit: Float): Float =
+    clampFloatingOpacity(opacity) * touchLimit.coerceIn(0f, 1f)
 
 /** 顶部位置钳制（纯函数，JVM 单测覆盖）：0..[FLOATING_LYRICS_MAX_TOP_FRACTION]。 */
 fun clampFloatingTopFraction(v: Float): Float = v.coerceIn(0f, FLOATING_LYRICS_MAX_TOP_FRACTION)
@@ -95,6 +104,10 @@ class FloatingLyricsController(
 ) {
     private val appContext = context.applicationContext
     private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val keyguard = appContext.getSystemService(android.app.KeyguardManager::class.java)
+    private val power = appContext.getSystemService(android.os.PowerManager::class.java)
+    private val touchOpacityLimit = appContext.getSystemService(android.hardware.input.InputManager::class.java)
+        ?.maximumObscuringOpacityForTouch ?: 0.8f
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var textView: TextView? = null
@@ -118,6 +131,7 @@ class FloatingLyricsController(
     private fun tick() {
         val line = LiveLyricLine.forSong(player.state.value.current?.let(::lyricDocumentKey))
         if (!store.floatingLyricsEnabled || line == null ||
+            power?.isInteractive != true || keyguard?.isKeyguardLocked != false ||
             !Settings.canDrawOverlays(appContext)
         ) {
             hide()
@@ -168,7 +182,9 @@ class FloatingLyricsController(
             appliedSizeSp = sizeSp
         }
         val p = params ?: return
-        var layoutDirty = false
+        val alpha = floatingLyricsWindowAlpha(store.floatingLyricsOpacity, touchOpacityLimit)
+        var layoutDirty = p.alpha != alpha
+        if (layoutDirty) p.alpha = alpha
         if (appliedTopPx != topPx) {
             p.y = topPx
             appliedTopPx = topPx
@@ -243,8 +259,9 @@ class FloatingLyricsController(
             y = 0
             // Android 12+ treats high-opacity overlays as obscuring touches,
             // even when marked not touchable. Respect the platform threshold.
-            alpha = (appContext.getSystemService(android.hardware.input.InputManager::class.java)
-                ?.maximumObscuringOpacityForTouch ?: 0.8f).coerceIn(0f, 1f)
+            alpha = floatingLyricsWindowAlpha(store.floatingLyricsOpacity, touchOpacityLimit)
+            setFitInsetsTypes(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())
+            setFitInsetsIgnoringVisibility(true)
         }
         return tv
     }

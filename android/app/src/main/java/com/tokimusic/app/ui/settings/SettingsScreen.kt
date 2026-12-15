@@ -29,6 +29,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -80,6 +82,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -138,6 +141,8 @@ import com.tokimusic.app.data.local.displayName
 import com.tokimusic.app.data.local.formatFileSize
 import com.tokimusic.app.player.FLOATING_LYRICS_MAX_TEXT_SP
 import com.tokimusic.app.player.FLOATING_LYRICS_MIN_TEXT_SP
+import com.tokimusic.app.player.FLOATING_LYRICS_MIN_OPACITY
+import com.tokimusic.app.player.clampFloatingOpacity
 import com.tokimusic.app.player.clampFloatingHorizontalFraction
 import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
@@ -159,7 +164,6 @@ import com.tokimusic.app.ui.components.positionOf
 import com.tokimusic.app.ui.components.segmentedCorners
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalDarkTheme
-import com.tokimusic.app.ui.theme.TokiLogoutRed
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import dev.chrisbanes.haze.HazeState
@@ -167,6 +171,7 @@ import dev.chrisbanes.haze.hazeSource
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.components.detailListRowShape
+import com.tokimusic.app.ui.components.MusicSourceCard
 import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.theme.ThemePreferences
@@ -190,7 +195,7 @@ import com.tokimusic.app.ui.components.TokiText
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
 // 见一级页入口行与二级页标题行的 BetaBadge）。
-private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), Achievements(R.string.settings_achievements), Account(R.string.settings_account), About(R.string.settings_about_page) }
+private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Achievements(R.string.settings_achievements), Account(R.string.settings_account), About(R.string.settings_about_page) }
 
 
 /**
@@ -214,7 +219,11 @@ private fun SettingsSubCard(
 ) {
     val shape = detailListRowShape(position)
     val modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    val scheme = MaterialTheme.colorScheme
+    val colors = CardDefaults.cardColors(
+        containerColor = scheme.surfaceContainer,
+        contentColor = scheme.onSurface,
+    )
     val rowContent: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), content = content)
     }
@@ -290,6 +299,7 @@ fun SettingsPage(
     val listStates = remember { mutableMapOf<SettingsSub?, LazyListState>() }
     val backToParent = {
         if (sub == SettingsSub.Achievements && achievementDetailEntry != null) achievementDetailEntry = null
+        else if (sub == SettingsSub.StatusBarLyrics) sub = SettingsSub.Playback
         else sub = null
     }
     val profile by vm.profile.collectAsState()
@@ -300,6 +310,7 @@ fun SettingsPage(
     val qqEnabled by vm.qqEnabled.collectAsState()
     // 0.1.13 第 4 项：QQ 是否登录只看凭证（见 AppViewModel.qqLoggedIn）。
     val qqLoggedIn by vm.qqLoggedIn.collectAsState()
+    val qqAuthState by vm.qqAuthState.collectAsState()
     // 0.1.13 第 18 项：自定义头像 / 显示名 / ID。
     val customAvatarPath by vm.customAvatarPath.collectAsState()
     val customDisplayName by vm.customDisplayName.collectAsState()
@@ -330,7 +341,11 @@ fun SettingsPage(
     val navigateBack = if (activeSub != null) backToParent else onClose
     BackHandler(enabled = active, onBack = navigateBack)
 
-    Box(Modifier.fillMaxSize().background(pageColor)) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = pageColor,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+    ) {
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             OverlayTitleHeader(
                 title = stringResource(activeSub?.titleRes ?: R.string.settings_my),
@@ -360,7 +375,9 @@ fun SettingsPage(
                         if (theme.reduceMotion) {
                             (androidx.compose.animation.EnterTransition.None togetherWith
                                 androidx.compose.animation.ExitTransition.None).using(null)
-                        } else if (targetState != null) {
+                        } else if (targetState != null &&
+                            !(initialState == SettingsSub.StatusBarLyrics && targetState == SettingsSub.Playback)
+                        ) {
                             (slideInHorizontally(TokiMotion.push()) { it } + fadeIn(TokiMotion.fade())) togetherWith
                                 (slideOutHorizontally(TokiMotion.push()) { -it } + fadeOut(TokiMotion.fade()))
                         } else {
@@ -399,7 +416,7 @@ fun SettingsPage(
                         ) { sub = it }
                         SettingsSub.General -> generalSection(vm)
                         SettingsSub.Sources -> sourceSections(
-                            vm, profile, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn,
+                            vm, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, qqAuthState,
                             onShowLogin = { showLogin = true },
                             onShowQqLogin = { showQqLogin = true },
                             onRequestConfirm = { sourceConfirm = it },
@@ -415,7 +432,10 @@ fun SettingsPage(
                                     style = MaterialTheme.typography.titleLarge,
                                 )
                             }
-                            lyricsSection(vm)
+                            lyricsSection(vm) { sub = SettingsSub.StatusBarLyrics }
+                        }
+                        SettingsSub.StatusBarLyrics -> item {
+                            StatusBarLyricsControls(vm) { sub = SettingsSub.Playback }
                         }
                         SettingsSub.About -> aboutSection(vm) {
                             if (!checkingForUpdate) {
@@ -763,57 +783,46 @@ private fun LazyListScope.mainAccountSections(
 private fun LazyListScope.sourceSections(
     vm: AppViewModel,
     profile: com.tokimusic.app.data.model.UserProfile?,
+    authState: AuthState,
     qqProfile: com.tokimusic.app.data.api.QqProfile?,
     neteaseEnabled: Boolean,
     qqEnabled: Boolean,
     qqLoggedIn: Boolean,
+    qqAuthState: AuthState,
     onShowLogin: () -> Unit,
     onShowQqLogin: () -> Unit,
     onRequestConfirm: (SourceConfirm) -> Unit,
 ) {
-    item {
-        Column(
-            Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            SourceRow(
-                name = "NeteaseMusic",
-                iconRes = R.drawable.ic_source_netease,
-                // 0.1.16 第 1 项：源图标底色改用户指定的 #ff5757（圆底
-                // 仍 15% 淡色、图标用新色全色，设计语言不变，只换色相）。
-                iconTint = NeteaseBadgeBackground,
-                accountText = profile?.let { "UID ${it.uid}" },
-                // Offline startup deliberately skips account lookups. A saved QR
-                // credential still lets the user re-enable the source without logging in twice.
-                loggedIn = profile != null || (!neteaseEnabled && !qqEnabled && vm.store.cookie.isNotBlank()),
-                enabled = neteaseEnabled,
-                onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.NETEASE, it)) },
-                onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.NETEASE)) },
-                onLogin = onShowLogin,
-                // 0.1.15 第 21 项：两源行同组（首项）。
-                position = SegmentPosition.First,
-            )
-            SourceRow(
-                name = "QQMusic",
-                iconRes = R.drawable.ic_source_qq,
-                // 0.1.16 第 1 项：源图标底色改用户指定的 #879101。
-                iconTint = QqBadgeBackground,
-                // 0.1.21（用户追加）：QQ 有真实 ID 就显示——musicId 是
-                // 登录凭证绑定的真实账号 ID（QqProfile 登录时带回），
-                // 与网易云行同款在账号行呈现；为空时只显示昵称（维持
-                // 现状），不编造、不占位。
-                accountText = qqProfile?.let { p ->
-                    if (p.musicId.isNotBlank()) "${p.nickname} · ID ${p.musicId}" else p.nickname
-                } ?: if (qqLoggedIn) stringResource(R.string.settings_logged_in) else null,
-                loggedIn = qqLoggedIn,
-                enabled = qqEnabled,
-                onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
-                onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
-                onLogin = onShowQqLogin,
-                // 0.1.15 第 21 项：同组分段（本轮三源：QQ 改中项）。
-                position = SegmentPosition.Last,
-            )
-        }
+    item(key = "netease-source") {
+        SourceRow(
+            name = "NeteaseMusic",
+            iconRes = R.drawable.ic_source_netease,
+            iconTint = NeteaseBadgeBackground,
+            accountText = profile?.let { "UID ${it.uid}" },
+            // Offline startup may skip account lookups; keep saved credentials usable.
+            loggedIn = profile != null || (!neteaseEnabled && !qqEnabled && vm.store.cookie.isNotBlank()),
+            expired = authState == AuthState.Expired,
+            enabled = neteaseEnabled,
+            onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.NETEASE, it)) },
+            onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.NETEASE)) },
+            onLogin = onShowLogin,
+        )
+    }
+    item(key = "qq-music-source") {
+        SourceRow(
+            name = "QQMusic",
+            iconRes = R.drawable.ic_source_qq,
+            iconTint = QqBadgeBackground,
+            accountText = qqProfile?.let { p ->
+                if (p.musicId.isNotBlank()) "${p.nickname} · ID ${p.musicId}" else p.nickname
+            },
+            loggedIn = qqLoggedIn,
+            expired = qqAuthState == AuthState.Expired,
+            enabled = qqEnabled,
+            onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
+            onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
+            onLogin = onShowQqLogin,
+        )
     }
     item(key = "lx-custom-source") { com.tokimusic.app.lx.LxSourceSettingsRow(vm.lxSources) }
 }
@@ -837,7 +846,16 @@ private fun LazyListScope.mainEntrySections(
             SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle)
             SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.Middle)
             // 0.1.13 第 12 项：成就页入口（加入天数搬进成就页）。
-            SubRow(stringResource(R.string.settings_achievements), onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle)
+            val achievementsContext = LocalContext.current
+            SubRow(
+                title = stringResource(R.string.settings_achievements),
+                onClick = {
+                    Toast.makeText(achievementsContext, R.string.settings_achievements_rebuilding, Toast.LENGTH_SHORT).show()
+                },
+                position = SegmentPosition.Middle,
+                badge = "beta",
+                showChevron = false,
+            )
             // 本轮（0124）第 18 项：「Toki 账号」二级页（Google 绑定 +
             // Drive 同步）——替换 0.1.21 的「管理你的 Toki 账号」占位
             // 入口（原为只弹提示的假入口）。
@@ -866,6 +884,7 @@ private fun SubRow(
     // 标题与 chevron 换 onPrimaryContainer（M3 选中卡口径，与
     // 歌手页 SectionPill 选中 = 主色系的既有做法同族）。手机不传。
     selected: Boolean = false,
+    showChevron: Boolean = true,
 ) {
     // 批次 B 第 8 项：入口卡底走面板主题玻璃（模糊 + 封面主题
     // 色）；选中态（Pad 主从）改 accent 填充 + 成对字色。
@@ -909,7 +928,7 @@ private fun SubRow(
                 )
                 if (badge != null) BetaBadge(Modifier.padding(start = 8.dp))
             }
-            Icon(
+            if (showChevron) Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = if (selected) sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1137,8 +1156,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
     // 与 ApiHealth 类型一并删除（见 NOTES 第 8 条）。
     // 本轮（0128）第 19 条：原「实时通知」开关整行删除——媒体通知
     // 恒开（PlayerController 的 onUpdateNotification 门控已拆），
-    // 通用页此处不补任何行。「锁屏歌词」开关按用户最终口径放在
-    // 设置 > 歌词（见 lyricsSection，第 18 条）。
+    // 通用页此处不补任何行。
     // 本轮（0127）第 7 条：实时歌词开关已移到设置 > 歌词（见
     // lyricsSection），通用页不再有这一行；偏好 key 不变。
     // 0.1.17 第 13 项：听歌记录上报开关（默认开，用户 2026-11-25 定）。
@@ -1619,7 +1637,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: AppViewModel) {
+private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: AppViewModel, onOpenStatusBarLyrics: () -> Unit) {
     // 逐字高亮开关已删（第二轮第 15 项）：逐字显示固定开启，无开关。
     // 大排查 S4：翻译 / 罗马音两个开关直接读 SharedPreferences 直值
     // 当 checked，点按只写偏好不触发重组——开关看起来没动（与音频页
@@ -1655,12 +1673,24 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             }
         }
     }
-    // 本轮（0127）第 7 条：实时歌词开关（0.1.17 第 12 项，默认关）从
-    // 设置 > 通用移入歌词页；偏好 key（live_lyrics_enabled）与行为
-    // 不变，只是位置搬家。开关一张 Single 卡 + 一条栏外备注，与
-    // 通用页原来的排版同款。
+    // Media playback itself needs no permission prompt; ask only when enabling lyric notifications.
     item {
+        val context = LocalContext.current
         var liveLyrics by remember { mutableStateOf(vm.store.liveLyricsEnabled) }
+        val requestNotifications = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { }
+        val setLiveLyrics: (Boolean) -> Unit = { enable ->
+            liveLyrics = enable
+            vm.store.liveLyricsEnabled = enable
+            if (enable && android.os.Build.VERSION.SDK_INT >= 33 &&
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.POST_NOTIFICATIONS,
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
         DisposableEffect(vm.store) {
             val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                 if (key == com.tokimusic.app.data.SettingsStore.LIVE_LYRICS_KEY) liveLyrics = vm.store.liveLyricsEnabled
@@ -1668,12 +1698,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             vm.store.registerLiveLyricsListener(listener)
             onDispose { vm.store.unregisterLiveLyricsListener(listener) }
         }
-        SettingsSubCard(onClick = { val nv = !liveLyrics; liveLyrics = nv; vm.store.liveLyricsEnabled = nv }) {
+        SettingsSubCard(onClick = { setLiveLyrics(!liveLyrics) }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_live_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TokiSwitch(
                     checked = liveLyrics,
-                    onCheckedChange = { liveLyrics = it; vm.store.liveLyricsEnabled = it },
+                    onCheckedChange = setLiveLyrics,
                 )
             }
         }
@@ -1686,57 +1716,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    // 本轮（0128）第 18 条：锁屏歌词开关（默认关；位置几经调整，
-    // 用户最终定在歌词页）——开启后播放中锁屏显示专用歌词页
-    // （LockScreenLyricsActivity：锁屏壁纸背景 + 时间 + 歌词 +
-    // 播放控制），解锁仍走系统锁屏。
+    // 状态栏歌词开启后才显示设置入口。
     item {
-        var lockScreenLyrics by remember { mutableStateOf(vm.store.lockScreenLyricsEnabled) }
-        SettingsSubCard(onClick = { val nv = !lockScreenLyrics; lockScreenLyrics = nv; vm.store.lockScreenLyricsEnabled = nv }) {
-            Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                TokiText(stringResource(R.string.settings_lock_screen_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                TokiSwitch(
-                    checked = lockScreenLyrics,
-                    onCheckedChange = { lockScreenLyrics = it; vm.store.lockScreenLyricsEnabled = it },
-                )
-            }
-        }
-    }
-    item {
-        TokiText(
-            stringResource(R.string.settings_lock_screen_lyrics_desc),
-            Modifier.padding(horizontal = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    // 0.1.21 追加：悬浮歌词——开关与全部设置（颜色/大小/位置）都在歌词页。
-    item {
-        FloatingLyricsSettingsCard(vm)
+        StatusBarLyricsEntry(vm, onOpenStatusBarLyrics)
     }
 }
 
-/**
- * 悬浮歌词设置（0.1.21 追加）：开关在设置 > 歌词。打开时若没有悬浮窗
- * 权限，先跳系统设置授权，回来授权成功才真正落开；未授权则开关保持
- * 关闭并给一行提示，不反复弹。颜色只有白/黑两档；大小用滑杆；位置
- * 只能在这里调——在预览框里拖动歌词行定上下与左右，悬浮窗本体不可
- * 触摸、不可拖动（见 player/FloatingLyrics.kt 的窗口 flag）。
- * 本轮视觉：开启时开关栏与控制栏连成一个分组板块（开关卡 First、
- * 控制卡 Last，接缝 4dp 小圆角，与设置页其他分组同款 segmentedCorners
- * 规格）；关闭时只剩开关栏、Single 独立圆角。
- */
 @Composable
-private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
+private fun StatusBarLyricsEntry(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var enabled by remember { mutableStateOf(vm.store.floatingLyricsEnabled) }
-    var black by remember { mutableStateOf(vm.store.floatingLyricsBlack) }
-    var sizeSp by remember { mutableStateOf(clampFloatingTextSizeSp(vm.store.floatingLyricsTextSizeSp)) }
-    var topFraction by remember { mutableStateOf(clampFloatingTopFraction(vm.store.floatingLyricsTopFraction)) }
-    var horizontalFraction by remember { mutableStateOf(clampFloatingHorizontalFraction(vm.store.floatingLyricsHorizontalFraction)) }
     var permHint by remember { mutableStateOf(false) }
-    var pendingEnable by remember { mutableStateOf(false) }
+    var pendingEnable by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     fun canDraw() = android.provider.Settings.canDrawOverlays(context)
 
@@ -1785,6 +1777,9 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
                         Uri.parse("package:" + context.packageName),
                     ),
                 )
+            }.onFailure {
+                pendingEnable = false
+                permHint = true
             }
         }
     }
@@ -1812,77 +1807,134 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
             )
         }
         if (enabled) {
-            SettingsSubCard(SegmentPosition.Last) {
-                // 颜色：白 / 黑两档。
-                Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(stringResource(R.string.settings_floating_color), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    FilterChip(
-                        selected = !black,
-                        onClick = { black = false; vm.store.floatingLyricsBlack = false },
-                        label = { TokiText(stringResource(R.string.settings_color_white)) },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FilterChip(
-                        selected = black,
-                        onClick = { black = true; vm.store.floatingLyricsBlack = true },
-                        label = { TokiText(stringResource(R.string.settings_color_black)) },
-                    )
-                }
-                // 大小：滑杆 12–28sp，松手落盘（预览实时跟随本地状态）。
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(stringResource(R.string.settings_floating_size), style = MaterialTheme.typography.bodyLarge)
-                    TokiSlider(
-                        value = sizeSp,
-                        onValueChange = { sizeSp = it },
-                        onValueChangeFinished = { vm.store.floatingLyricsTextSizeSp = clampFloatingTextSizeSp(sizeSp) },
-                        valueRange = FLOATING_LYRICS_MIN_TEXT_SP..FLOATING_LYRICS_MAX_TEXT_SP,
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                    )
-                    TokiText(
-                        "${sizeSp.toInt()}sp",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TokiText(
-                    stringResource(R.string.settings_floating_position_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                // 预览画布：灰阶渐变（白/黑字都看得清），歌词行按位置
-                // 比例摆放；在画布上拖动即改上下/左右位置并落盘——
-                // 横向与真实窗口同几何：文字以画布中心为原点，按
-                // 比例 × 画布宽 / 2 偏移。
-                BoxWithConstraints(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF4A4A4E), Color(0xFF9A9AA0))))
-                        .pointerInput(Unit) {
-                            detectDragGestures { change, _ ->
-                                change.consume()
-                                val f = clampFloatingTopFraction(change.position.y / size.height)
-                                topFraction = f
-                                vm.store.floatingLyricsTopFraction = f
-                                val hf = clampFloatingHorizontalFraction((change.position.x / size.width) * 2f - 1f)
-                                horizontalFraction = hf
-                                vm.store.floatingLyricsHorizontalFraction = hf
-                            }
-                        },
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    TokiText(
-                        stringResource(R.string.settings_floating_preview),
-                        Modifier.offset(x = maxWidth / 2 * horizontalFraction, y = 140.dp * topFraction),
-                        color = if (black) Color.Black else Color.White,
-                        fontSize = sizeSp.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            SubRow(
+                stringResource(R.string.settings_floating_customize),
+                onClick = { if (canDraw() && vm.store.floatingLyricsEnabled) onOpenSettings() },
+                position = SegmentPosition.Last,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusBarLyricsControls(vm: AppViewModel, onUnavailable: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val onUnavailableLatest by androidx.compose.runtime.rememberUpdatedState(onUnavailable)
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
+                (!vm.store.floatingLyricsEnabled || !android.provider.Settings.canDrawOverlays(context))
+            ) {
+                vm.store.floatingLyricsEnabled = false
+                onUnavailableLatest()
             }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    var black by remember { mutableStateOf(vm.store.floatingLyricsBlack) }
+    var sizeSp by remember { mutableStateOf(clampFloatingTextSizeSp(vm.store.floatingLyricsTextSizeSp)) }
+    var topFraction by remember { mutableStateOf(clampFloatingTopFraction(vm.store.floatingLyricsTopFraction)) }
+    var horizontalFraction by remember { mutableStateOf(clampFloatingHorizontalFraction(vm.store.floatingLyricsHorizontalFraction)) }
+    var opacity by remember { mutableStateOf(clampFloatingOpacity(vm.store.floatingLyricsOpacity)) }
+
+    SettingsSubCard {
+        TokiText(
+            stringResource(R.string.settings_floating_status_bar_desc),
+            Modifier.padding(top = 12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // 颜色：白 / 黑两档。
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            TokiText(stringResource(R.string.settings_floating_color), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            FilterChip(
+                selected = !black,
+                onClick = { black = false; vm.store.floatingLyricsBlack = false },
+                label = { TokiText(stringResource(R.string.settings_color_white)) },
+            )
+            Spacer(Modifier.width(8.dp))
+            FilterChip(
+                selected = black,
+                onClick = { black = true; vm.store.floatingLyricsBlack = true },
+                label = { TokiText(stringResource(R.string.settings_color_black)) },
+            )
+        }
+        // 大小：滑杆 12–28sp，松手落盘（预览实时跟随本地状态）。
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TokiText(stringResource(R.string.settings_floating_size), style = MaterialTheme.typography.bodyLarge)
+            TokiSlider(
+                value = sizeSp,
+                onValueChange = { sizeSp = it },
+                onValueChangeFinished = { vm.store.floatingLyricsTextSizeSp = clampFloatingTextSizeSp(sizeSp) },
+                valueRange = FLOATING_LYRICS_MIN_TEXT_SP..FLOATING_LYRICS_MAX_TEXT_SP,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            TokiText(
+                "${sizeSp.toInt()}sp",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TokiText(stringResource(R.string.settings_floating_opacity), style = MaterialTheme.typography.bodyLarge)
+            TokiSlider(
+                value = opacity,
+                onValueChange = { opacity = it },
+                onValueChangeFinished = { vm.store.floatingLyricsOpacity = clampFloatingOpacity(opacity) },
+                valueRange = FLOATING_LYRICS_MIN_OPACITY..1f,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            TokiText(
+                "${kotlin.math.round(opacity * 100f).toInt()}%",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TokiText(
+            stringResource(R.string.settings_floating_position_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        // Pair the grayscale preview backdrop with its chosen lyric ink.
+        val previewBackdrop = if (black) {
+            listOf(Color(0xFFC6C6CA), Color(0xFFE4E4E8))
+        } else {
+            listOf(Color(0xFF36363B), Color(0xFF65656B))
+        }
+        // 歌词行按位置
+        // 比例摆放；在画布上拖动即改上下/左右位置并落盘——
+        // 横向与真实窗口同几何：文字以画布中心为原点，按
+        // 比例 × 画布宽 / 2 偏移。
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Brush.verticalGradient(previewBackdrop))
+                .pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val f = clampFloatingTopFraction(change.position.y / size.height)
+                        topFraction = f
+                        vm.store.floatingLyricsTopFraction = f
+                        val hf = clampFloatingHorizontalFraction((change.position.x / size.width) * 2f - 1f)
+                        horizontalFraction = hf
+                        vm.store.floatingLyricsHorizontalFraction = hf
+                    }
+                },
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            TokiText(
+                stringResource(R.string.settings_floating_preview),
+                Modifier.offset(x = maxWidth / 2 * horizontalFraction, y = 140.dp * topFraction),
+                color = (if (black) Color.Black else Color.White).copy(alpha = opacity),
+                fontSize = sizeSp.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1925,6 +1977,7 @@ fun LoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
  * （0.1.13 第 1 / 2 项的 mingcute 矢量，品牌色 tint），中间源名 + 账号
  * （未登录显示“未登录”），右侧开关 + 登录/退出按钮；未登录时开关置灰不可点。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceRow(
     name: String,
@@ -1932,70 +1985,43 @@ private fun SourceRow(
     iconTint: Color,
     accountText: String?,
     loggedIn: Boolean,
+    expired: Boolean,
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onLogout: () -> Unit,
-    // A null action is only needed for sources that do not need credentials.
-    onLogin: (() -> Unit)?,
-    // 0.1.15 第 21 项：源行同组分段圆角（NeteaseMusic 首项、QQMusic 中项、YouTubeMusic 末项）。
-    position: SegmentPosition = SegmentPosition.Single,
-    // 本轮（0124）第 19 项：无账号的源（YouTubeMusic）为 false——不显示
-    // 登录/退出，开关恒可用，账号行文案由调用方给（如「无需登录」）。
-    requiresLogin: Boolean = true,
+    onLogin: () -> Unit,
 ) {
-    val canToggle = loggedIn || !requiresLogin
-    val sheetGlass = LocalTokiSheetGlass.current
-    val cardShape = segmentedCorners(position, 28.dp)
-    Card(
-        onClick = { if (canToggle) onToggle(!enabled) else onLogin?.invoke() },
-        enabled = canToggle || onLogin != null,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-            .then(
-                if (sheetGlass != null) {
-                    Modifier.tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor, cardShape)
-                } else {
-                    Modifier
-                },
-            ),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (sheetGlass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = sheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    MusicSourceCard(
+        title = name,
+        enabled = enabled,
+        canToggle = loggedIn && !expired,
+        onToggle = onToggle,
+        icon = {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(iconTint.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(iconRes), contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
             }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                TokiText(name, style = MaterialTheme.typography.titleMedium)
-                TokiText(
-                    accountText ?: stringResource(if (loggedIn) R.string.settings_logged_in else R.string.settings_not_logged_in),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+        },
+    ) {
+        TokiText(
+            stringResource(when {
+                expired -> R.string.settings_source_login_expired
+                loggedIn -> R.string.settings_logged_in
+                else -> R.string.settings_not_logged_in
+            }),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (!expired) accountText?.takeIf(String::isNotBlank)?.let {
+            TokiText(it, style = MaterialTheme.typography.bodySmall)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!loggedIn || expired) TextButton(onClick = onLogin) {
+                TokiText(stringResource(R.string.settings_login))
             }
-            if (loggedIn && requiresLogin) {
-                // 0.1.21：退出改图标钮（登出语义图标，无障碍标签保留
-                // 「退出登录」），并与开关左右对调——退出在左、开关在
-                // 最右。退出仍走 SourceConfirmDialog 二次确认。
-                IconButton(onClick = onLogout) {
-                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = stringResource(R.string.settings_logout), tint = TokiLogoutRed)
-                }
-            }
-            if (canToggle) {
-                TokiSwitch(checked = enabled, onCheckedChange = onToggle)
-            } else if (onLogin != null) {
-                IconButton(onClick = onLogin) {
-                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = stringResource(R.string.settings_login))
-                }
+            if (loggedIn) TextButton(onClick = onLogout) {
+                TokiText(stringResource(R.string.settings_logout))
             }
         }
     }

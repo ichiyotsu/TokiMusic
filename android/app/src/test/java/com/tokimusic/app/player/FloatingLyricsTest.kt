@@ -7,6 +7,14 @@ import org.junit.Test
 class FloatingLyricsTest {
 
     @Test
+    fun opacityRespectsTouchPassthroughLimit() {
+        assertEquals(0.8f, floatingLyricsWindowAlpha(1f, 0.8f), 0.001f)
+        assertEquals(0.4f, floatingLyricsWindowAlpha(0.5f, 0.8f), 0.001f)
+        assertEquals(0.08f, floatingLyricsWindowAlpha(-1f, 0.8f), 0.001f)
+        assertEquals(0.8f, floatingLyricsWindowAlpha(Float.NaN, 0.8f), 0.001f)
+    }
+
+    @Test
     fun textSizeClampsIntoRange() {
         assertEquals(FLOATING_LYRICS_MIN_TEXT_SP, clampFloatingTextSizeSp(1f), 0.001f)
         assertEquals(FLOATING_LYRICS_MAX_TEXT_SP, clampFloatingTextSizeSp(99f), 0.001f)

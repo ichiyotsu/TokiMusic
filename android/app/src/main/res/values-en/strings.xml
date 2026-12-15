@@ -126,10 +126,11 @@
     <string name="settings_lyric_translation">Show translation</string>
     <string name="settings_lyric_romaji">Show romaji</string>
     <string name="settings_live_lyrics">Live lyrics</string>
-    <string name="settings_live_lyrics_desc">When on, the notification title shows the lyric line currently being sung while playing; the song title is shown when there are no lyrics.</string>
-    <string name="settings_lock_screen_lyrics">Lock screen lyrics</string>
-    <string name="settings_lock_screen_lyrics_desc">Shows a lyrics page over the lock screen while playing: your lock-screen wallpaper as the background, with the time, lyrics and playback controls. Unlocking still goes through the system lock screen.</string>
-    <string name="settings_floating_lyrics">Floating lyrics</string>
+    <string name="settings_live_lyrics_desc">Silently shows the current lyric line in the notification shade during playback. Requires notifications to be allowed. Hidden on the lock screen, when paused, or when no lyrics are available.</string>
+    <string name="settings_floating_lyrics">Status bar lyrics</string>
+    <string name="settings_floating_customize">Customize status bar lyrics</string>
+    <string name="settings_floating_status_bar_desc">Lyrics appear below the Android status bar without covering it or blocking touches.</string>
+    <string name="settings_floating_opacity">Opacity</string>
     <string name="settings_floating_no_permission">Overlay permission not granted; floating lyrics cannot be turned on</string>
     <string name="settings_floating_color">Color</string>
     <string name="settings_color_white">White</string>

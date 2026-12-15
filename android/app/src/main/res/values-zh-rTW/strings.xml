@@ -110,10 +110,11 @@
     <string name="settings_lyric_translation">翻譯顯示</string>
     <string name="settings_lyric_romaji">羅馬音顯示</string>
     <string name="settings_live_lyrics">實時歌詞</string>
-    <string name="settings_live_lyrics_desc">開啟後，播放時通知標題實時顯示當前唱到的歌詞行；沒有歌詞時顯示歌名。</string>
-    <string name="settings_lock_screen_lyrics">鎖屏歌詞</string>
-    <string name="settings_lock_screen_lyrics_desc">播放中鎖屏時顯示歌詞頁：以鎖屏壁紙為背景，顯示時間、歌詞與播放控制；解鎖仍走系統鎖屏。</string>
-    <string name="settings_floating_lyrics">懸浮歌詞</string>
+    <string name="settings_live_lyrics_desc">播放時在通知欄靜默顯示目前的歌詞，需要允許通知。鎖定、暫停或無歌詞時不顯示；系統播放器仍顯示歌名。</string>
+    <string name="settings_floating_lyrics">狀態列歌詞</string>
+    <string name="settings_floating_customize">調整狀態列歌詞</string>
+    <string name="settings_floating_status_bar_desc">歌詞顯示在 Android 狀態列下方，不會遮住狀態列，也不會攔截觸控。</string>
+    <string name="settings_floating_opacity">不透明度</string>
     <string name="settings_floating_no_permission">未獲得懸浮窗許可權，懸浮歌詞無法開啟</string>
     <string name="settings_floating_color">顏色</string>
     <string name="settings_color_white">白色</string>

@@ -1,6 +1,5 @@
 package com.tokimusic.app.ui
 
-import android.app.Activity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
@@ -86,11 +85,9 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -150,6 +147,7 @@ import com.tokimusic.app.ui.theme.detailCoverTheme
 import com.tokimusic.app.ui.theme.miniPlayerGlassVeil
 import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.AdaptiveStatusBarIcons
 import com.tokimusic.app.ui.theme.tokiPageBackground
 import com.tokimusic.app.ui.theme.tokiSpace
 import com.tokimusic.app.BuildConfig
@@ -479,15 +477,14 @@ fun TokiMusicApp(
         } else {
             barGlass
         }
-        val playerView = LocalView.current
-        LaunchedEffect(showPlayer, playerCoverColors, theme.lightMode) {
-            val window = (playerView.context as? Activity)?.window ?: return@LaunchedEffect
-            // 播放器打开时按封面亮度切图标深浅（亮封面深色图标）；
-            // 关闭后跟随应用明暗：深色 → 浅色图标、浅色（0.1.21 第 7
-            // 项）→ 深色图标。
-            WindowInsetsControllerCompat(window, playerView).isAppearanceLightStatusBars =
-                if (showPlayer) (playerSong != null && playerCoverColors.isLight()) else theme.lightMode
+        val statusBarFallback = when {
+            showSettings -> tokiPageColor()
+            showPlayer && playerSong != null -> playerCoverColors.top
+            !topDetailHeaderVisible -> detailCoverReport?.takeIf { it.first == currentDetailKey }?.second?.top
+                ?: tokiPageColor()
+            else -> tokiPageColor()
         }
+        AdaptiveStatusBarIcons(statusBarFallback)
         val pageTitle = when {
             showPlayer && pad -> stringResource(R.string.app_now_playing)
             albumId != null -> albumTitle

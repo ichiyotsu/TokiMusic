@@ -4,13 +4,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,16 +17,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tokimusic.app.R
+import com.tokimusic.app.ui.components.MusicSourceCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LxSourceSettingsRow(store: LxSourceStore) {
     val installed by store.installed.collectAsStateWithLifecycle()
@@ -56,38 +53,37 @@ internal fun LxSourceSettingsRow(store: LxSourceStore) {
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.lx_title), style = MaterialTheme.typography.titleMedium)
-            val source = installed
-            if (source != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text(source.script.name, maxLines = 1)
-                        val capabilities = source.sources.keys.joinToString(" / ") {
-                            if (it == "wy") "NetEase" else "QQMusic"
-                        }
-                        Text(capabilities, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(checked = source.enabled, enabled = !busy, onCheckedChange = { active ->
-                        scope.launch {
-                            busy = true
-                            try { status = if (store.setEnabled(active)) null else R.string.lx_save_failed }
-                            finally { busy = false }
-                        }
-                    })
-                }
-            } else Text(stringResource(R.string.lx_description), style = MaterialTheme.typography.bodySmall)
-            if (busy) Text(stringResource(R.string.lx_checking), style = MaterialTheme.typography.bodySmall)
-            status?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !busy, onClick = { open.launch(arrayOf("*/*")) }) {
-                    Text(stringResource(if (source == null) R.string.lx_import else R.string.lx_replace))
-                }
-                if (source != null) TextButton(enabled = !busy, onClick = { deleting = true }) {
-                    Text(stringResource(R.string.lx_delete))
-                }
+    val source = installed
+    MusicSourceCard(
+        title = stringResource(R.string.lx_title),
+        enabled = source?.enabled == true,
+        canToggle = source != null && !busy,
+        onToggle = { active ->
+            busy = true
+            scope.launch {
+                try { status = if (store.setEnabled(active)) null else R.string.lx_save_failed }
+                finally { busy = false }
+            }
+        },
+    ) {
+        if (source != null) {
+            Text(source.script.name, style = MaterialTheme.typography.bodyMedium)
+            val capabilities = source.sources.keys.joinToString(" / ") {
+                if (it == "wy") "NetEase" else "QQMusic"
+            }
+            Text(capabilities, style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text(stringResource(R.string.settings_source_no_import), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.lx_description), style = MaterialTheme.typography.bodySmall)
+        }
+        if (busy) Text(stringResource(R.string.lx_checking), style = MaterialTheme.typography.bodySmall)
+        status?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(enabled = !busy, onClick = { open.launch(arrayOf("*/*")) }) {
+                Text(stringResource(if (source == null) R.string.lx_import else R.string.lx_replace))
+            }
+            if (source != null) TextButton(enabled = !busy, onClick = { deleting = true }) {
+                Text(stringResource(R.string.lx_delete))
             }
         }
     }

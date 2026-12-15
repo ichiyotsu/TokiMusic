@@ -2418,8 +2418,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }.getOrDefault(emptyList())
         _lyrics.value = parsedLyrics
-        // 本轮（0128）第 18 条：同步发布到应用级共享，锁屏歌词页
-        // （独立 Activity）按歌取用。
+        // Share the parsed lyrics with the playback service and floating lyrics.
         com.tokimusic.app.player.LiveLyricsDocument.update(
             com.tokimusic.app.player.lyricDocumentKey(song), parsedLyrics,
         )

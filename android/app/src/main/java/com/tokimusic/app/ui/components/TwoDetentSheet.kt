@@ -1,6 +1,8 @@
 package com.tokimusic.app.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -62,6 +64,16 @@ internal const val PartialSheetOffset = 1f / 3f
 private val SheetGripHeight = 28.dp
 private val SheetShape = RoundedCornerShape(PopupCornerRadius)
 
+/** A quick, linear rise with a short velocity taper and no bounce. */
+internal fun quickSheetEntranceFraction(fraction: Float): Float {
+    val t = fraction.coerceIn(0f, 1f)
+    val linearEnd = 0.72f
+    val tail = 1f - linearEnd
+    if (t <= linearEnd) return t / (linearEnd + tail / 2f)
+    val remaining = 1f - t
+    return 1f - remaining * remaining / (tail * (1f + linearEnd))
+}
+
 /** The maximum detent is additionally clamped to measured content height during layout. */
 internal fun sheetOpeningOffset(initiallyExpanded: Boolean): Float =
     if (initiallyExpanded) 0f else PartialSheetOffset
@@ -106,6 +118,7 @@ fun TokiFloatingGlassSheet(
     onBackToParent: (() -> Unit)? = null,
     pageTint: Color? = null,
     initiallyExpanded: Boolean = false,
+    quickEntrance: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val popupHaze = hazeState ?: LocalPopupBackdrop.current
@@ -125,6 +138,7 @@ fun TokiFloatingGlassSheet(
             onDismiss = onDismiss,
             onBackToParent = onBackToParent,
             initiallyExpanded = initiallyExpanded,
+            quickEntrance = quickEntrance,
             background = if (popupHaze == null) Modifier.background(MaterialTheme.colorScheme.surface)
                 else tokiSheetGlassModifier(popupHaze, pageTint),
             content = content,
@@ -142,6 +156,7 @@ private fun TokiTwoDetentSheet(
     onDismiss: () -> Unit,
     onBackToParent: (() -> Unit)?,
     initiallyExpanded: Boolean,
+    quickEntrance: Boolean,
     background: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -164,7 +179,12 @@ private fun TokiTwoDetentSheet(
     LaunchedEffect(reduceMotion, openingOffset) {
         if (!closing) {
             if (reduceMotion) offset.snapTo(openingOffset)
-            else if (offset.value == 1f) offset.animateTo(openingOffset, TokiMotion.surfaceEnter())
+            else if (offset.value == 1f) {
+                val entrance = if (quickEntrance) {
+                    tween<Float>(durationMillis = 150, easing = Easing(::quickSheetEntranceFraction))
+                } else TokiMotion.surfaceEnter()
+                offset.animateTo(openingOffset, entrance)
+            }
         }
     }
     val dismissAnimated: () -> Unit = {

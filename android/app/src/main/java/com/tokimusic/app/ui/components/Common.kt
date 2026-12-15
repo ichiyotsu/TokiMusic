@@ -551,6 +551,10 @@ fun sourceBadgeBackground(source: MusicSource): Color = when (source) {
     MusicSource.LOCAL -> LocalBadgeBackground
 }
 
+/** Keep brand badges white; a dark glyph has much stronger contrast on the pale device badge. */
+internal fun sourceBadgeIconColor(source: MusicSource): Color =
+    if (source == MusicSource.LOCAL) Color.Black else Color.White
+
 @Composable
 fun SourceBadge(source: MusicSource, size: Int = 20, modifier: Modifier = Modifier) {
     val iconRes = when (source) {
@@ -571,7 +575,7 @@ fun SourceBadge(source: MusicSource, size: Int = 20, modifier: Modifier = Modifi
                 MusicSource.YOUTUBEMUSIC -> "YouTubeMusic"
                 MusicSource.LOCAL -> "Device"
             },
-            tint = Color.White,
+            tint = sourceBadgeIconColor(source),
             modifier = Modifier.size((size * 0.6).dp),
         )
     }

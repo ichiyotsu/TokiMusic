@@ -2751,6 +2751,7 @@ internal fun MoreSheet(
             hazeState = hazeState,
             pageTint = palette.container,
             initiallyExpanded = true,
+            quickEntrance = true,
         ) {
             Box(
                 Modifier.weight(1f).fillMaxWidth(),

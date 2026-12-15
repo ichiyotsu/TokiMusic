@@ -1,17 +1,12 @@
 package com.tokimusic.app
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import com.tokimusic.app.ui.TokiMusicApp
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -25,21 +20,12 @@ class MainActivity : ComponentActivity() {
     // 的请求发给已在运行的 Compose 界面（冷启动走 onCreate 的初始参数）。
     private val openPlayerRequests = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
 
-    // 第二轮第 5 项：实时通知需要通知权限，首次启动时申请一次；拒绝也不影响播放。
-    private val requestNotificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
         val openPlayerInitially = intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true
         setContent { TokiMusicApp(openPlayerInitially = openPlayerInitially, openPlayerRequests = openPlayerRequests) }
     }

@@ -94,10 +94,6 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     // liveUpdatesEnabled 属性与 LIVE_UPDATES_KEY 常量一并删除；设备
     // 上已存的 live_updates_enabled 值从此无人读（无害残留，与以往
     // 退役键同例）；同步清单 SYNC_BOOLEAN_KEYS 同步摘除该键。
-    /** 锁屏歌词开关（本轮 0128 第 18 条，默认关）：开启后播放中锁屏
-     * 显示专用歌词页（LockScreenLyricsActivity）。 */
-    var lockScreenLyricsEnabled: Boolean get() = prefs.getBoolean(LOCK_SCREEN_LYRICS_KEY, false)
-        set(v) { prefs.edit().putBoolean(LOCK_SCREEN_LYRICS_KEY, v).apply() }
     /** 实时歌词开关（0.1.17 第 12 项，默认关）：开启后通知标题实时
      * 显示当前唱到的歌词行；关闭后恢复歌名。 */
     var liveLyricsEnabled: Boolean get() = prefs.getBoolean(LIVE_LYRICS_KEY, false)
@@ -115,6 +111,9 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     var floatingLyricsTextSizeSp: Float get() = prefs.getFloat("floating_lyrics_text_size_sp", 16f)
         set(v) { prefs.edit().putFloat("floating_lyrics_text_size_sp", v).apply() }
     /** 悬浮歌词顶部位置（占屏幕高度的比例，0 = 贴顶；钳制见 FloatingLyrics.kt）。 */
+    var floatingLyricsOpacity: Float get() = prefs.getFloat("floating_lyrics_opacity", 1f)
+        set(v) { prefs.edit().putFloat("floating_lyrics_opacity", v).apply() }
+
     var floatingLyricsTopFraction: Float get() = prefs.getFloat("floating_lyrics_top_fraction", 0f)
         set(v) { prefs.edit().putFloat("floating_lyrics_top_fraction", v).apply() }
     /** 悬浮歌词水平偏移（本轮追加，-1 = 最左 / 0 = 居中 / 1 = 最右；钳制见 FloatingLyrics.kt）。 */
@@ -148,8 +147,6 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     }
 
     companion object {
-        /** 锁屏歌词开关的偏好 key（本轮 0128 第 18 条）。 */
-        const val LOCK_SCREEN_LYRICS_KEY = "lock_screen_lyrics_enabled"
         /** 实时歌词开关的偏好 key（0.1.17 第 12 项）。 */
         const val NETEASE_ENABLED_KEY = "netease_enabled"
         const val LIVE_LYRICS_KEY = "live_lyrics_enabled"
@@ -347,7 +344,7 @@ fun playlistFavoriteKey(source: com.tokimusic.app.data.model.MusicSource, id: Lo
 // 条 18 同步偏好键清单（SettingsStore.syncSettingsSnapshot 用）。
 private val SYNC_BOOLEAN_KEYS = listOf(
     "reduce_motion", "light_mode", "karaoke_highlight", "show_translation", "show_romaji",
-    "lyric_distance_blur", "lock_screen_lyrics_enabled", "live_lyrics_enabled",
+    "lyric_distance_blur", "live_lyrics_enabled",
     "floating_lyrics_enabled", "floating_lyrics_black", "algorithm_recommend_enabled",
     "scrobble_enabled", "spatial_audio_enabled", "check_update_on_launch",
     "netease_enabled", "qq_enabled",
@@ -355,7 +352,7 @@ private val SYNC_BOOLEAN_KEYS = listOf(
 private val SYNC_STRING_KEYS = listOf("audio_quality", "last_search_source", "home_block_order")
 private val SYNC_INT_KEYS = listOf("lyric_timing_offset_ms")
 private val SYNC_FLOAT_KEYS = listOf(
-    "floating_lyrics_text_size_sp", "floating_lyrics_top_fraction", "floating_lyrics_horizontal_fraction",
+    "floating_lyrics_opacity", "floating_lyrics_text_size_sp", "floating_lyrics_top_fraction", "floating_lyrics_horizontal_fraction",
         )
 private val SYNC_LONG_KEYS = emptyList<String>()
 

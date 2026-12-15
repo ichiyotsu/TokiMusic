@@ -43,6 +43,12 @@ val TokiPillLight: Color = Color(0xFFD9D6E2)
 /** 浅色模式次级文本：深色 #8E8E93 在白底上太浅，压深一档。 */
 val TokiSecondaryLight: Color = Color(0xFF6E6E73)
 
+// Readable not just on the page, but also on the highest-emphasis neutral cards.
+private val TokiMutedOnDarkSurface = Color(0xFFADADB1)
+private val TokiMutedOnLightSurface = Color(0xFF5D5D63)
+private val TokiErrorOnDarkSurface = Color(0xFFFF8A80)
+private val TokiErrorOnLightSurface = Color(0xFFB3261E)
+
 /** 底栏选中 pill 色（按当前明暗取）：深色 #54545F / 浅色 #D9D6E2。 */
 @Composable
 fun tokiPillColor(): Color = if (LocalCustomAccent.current) MaterialTheme.colorScheme.primaryContainer
@@ -63,13 +69,13 @@ fun tokiMusicColorScheme() = darkColorScheme(
     tertiaryContainer = TokiMiniPlayer, onTertiaryContainer = Color.White,
     background = TokiBlack, onBackground = Color.White,
     surface = TokiBlack, onSurface = Color.White,
-    surfaceVariant = TokiCard, onSurfaceVariant = TokiSecondary,
+    surfaceVariant = TokiCard, onSurfaceVariant = TokiMutedOnDarkSurface,
     surfaceDim = TokiBlack, surfaceBright = TokiMiniPlayer,
     surfaceContainerLowest = TokiBlack, surfaceContainerLow = Color(0xFF0E0E10),
     surfaceContainer = TokiCard, surfaceContainerHigh = TokiMiniPlayer,
     surfaceContainerHighest = Color(0xFF3D3D4E),
     inverseSurface = Color.White, inverseOnSurface = Color.Black,
-    error = TokiLogoutRed, onError = Color.White,
+    error = TokiErrorOnDarkSurface, onError = Color(0xFF5A1A18),
     errorContainer = Color(0xFF5A1A18), onErrorContainer = Color(0xFFFFDAD6),
     outline = Color(0xFF55555E), outlineVariant = TokiMiniPlayer, scrim = Color.Black,
     surfaceTint = TokiPlayKey,
@@ -87,7 +93,7 @@ fun tokiMusicColorScheme() = darkColorScheme(
  * （Lowest 白 → Low #F7F7F9 → Container #F2F2F4 → High #E9E9ED →
  * Highest #DEDEE5），正文墨色 #1C1C1E，次级文本压深到 #6E6E73；
  * 播放键仍是浅米色 + 深棕图标（两模式同值，米色键在白底上成立）；
- * 错误色仍为退出红。深色方案 [tokiMusicColorScheme] 一字未动。
+ * 深浅模式分别使用与中性背景有足够对比度的提示文字。
  */
 fun tokiMusicLightColorScheme() = lightColorScheme(
     primary = TokiPlayKey, onPrimary = TokiPlayKeyIcon,
@@ -99,13 +105,13 @@ fun tokiMusicLightColorScheme() = lightColorScheme(
     tertiaryContainer = TokiSurfaceHighLight, onTertiaryContainer = TokiInk,
     background = Color.White, onBackground = TokiInk,
     surface = Color.White, onSurface = TokiInk,
-    surfaceVariant = TokiCardLight, onSurfaceVariant = TokiSecondaryLight,
+    surfaceVariant = TokiCardLight, onSurfaceVariant = TokiMutedOnLightSurface,
     surfaceDim = Color(0xFFDDDDE2), surfaceBright = Color.White,
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F7F9),
     surfaceContainer = TokiCardLight, surfaceContainerHigh = TokiSurfaceHighLight,
     surfaceContainerHighest = Color(0xFFDEDEE5),
     inverseSurface = TokiInk, inverseOnSurface = Color.White,
-    error = TokiLogoutRed, onError = Color.White,
+    error = TokiErrorOnLightSurface, onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF5A1A18),
     outline = Color(0xFFC6C6C8), outlineVariant = Color(0xFFE3E3E8), scrim = Color.Black,
     surfaceTint = TokiPlayKey,

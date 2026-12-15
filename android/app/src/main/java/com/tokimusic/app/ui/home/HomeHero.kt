@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -50,6 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.tokimusic.app.ui.components.ExpressiveActionHeight
+import com.tokimusic.app.ui.components.ExpressiveActionShape
+import com.tokimusic.app.ui.components.ExpressiveActionWidth
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
@@ -174,7 +176,7 @@ internal fun HomeHero(
                 }
                 Column(
                     Modifier.align(Alignment.CenterStart)
-                        .fillMaxWidth(if (pad) .61f else .75f)
+                        .fillMaxWidth(if (pad) .61f else if (hasPlay) .68f else .75f)
                         .padding(start = 22.dp, end = 8.dp, top = 22.dp, bottom = 32.dp),
                 ) {
                     TokiText(
@@ -208,8 +210,8 @@ internal fun HomeHero(
             if (hasPlay && playIcon != null && onPlayClick != null) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 1.dp)
-                        .size(54.dp)
-                        .clip(CircleShape)
+                        .size(width = ExpressiveActionWidth, height = ExpressiveActionHeight)
+                        .clip(ExpressiveActionShape)
                         .clickable(
                             interactionSource = playSource,
                             indication = null,
@@ -224,7 +226,7 @@ internal fun HomeHero(
                             val scale = 1f - .10f * press.coerceIn(0f, 1f)
                             scaleX = scale
                             scaleY = scale
-                        }.background(colors.primary, CircleShape),
+                        }.background(colors.primary, ExpressiveActionShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(playIcon, playLabel, Modifier.size(27.dp), tint = colors.onPrimary)
@@ -242,18 +244,19 @@ private fun heroSilhouette(px: Float, rtl: Boolean, notch: Boolean, press: Float
         val h = size.height
         val sm = minOf(24f * px, w * .10f, h * .18f)
         val lg = minOf((58f - 5f * press) * px, w * .24f, h * .40f)
-        val indent = if (notch) (74f - 5f * press) * px else sm
+        val indent = if (notch) (ExpressiveActionHeight.value + 20f - 5f * press) * px else sm
+        val notchWidth = (ExpressiveActionWidth.value + 3f) * px
         val direction = if (rtl) -1f else 1f
         val origin = if (rtl) w else 0f
         fun x(value: Float) = origin + direction * value
         moveTo(x(sm), 0f)
         lineTo(x(w - lg), 0f)
         quadraticBezierTo(x(w), 0f, x(w), lg)
-        if (notch && h > 117f * px && w > 158f * px) {
+        if (notch && h > 117f * px && w > notchWidth + 100f * px) {
             lineTo(x(w), h - indent + 7f * px)
-            cubicTo(x(w), h - indent + 18f * px, x(w - 10f * px), h - indent + 16f * px, x(w - 25f * px), h - indent + 16f * px)
-            cubicTo(x(w - 47f * px), h - indent + 16f * px, x(w - 57f * px), h - 44f * px, x(w - 57f * px), h - 24f * px)
-            cubicTo(x(w - 57f * px), h - 9f * px, x(w - 58f * px), h, x(w - indent), h)
+            cubicTo(x(w), h - indent + 18f * px, x(w - 24f * px), h - indent + 16f * px, x(w - 44f * px), h - indent + 16f * px)
+            cubicTo(x(w - notchWidth + 10f * px), h - indent + 16f * px, x(w - notchWidth), h - 44f * px, x(w - notchWidth), h - 24f * px)
+            cubicTo(x(w - notchWidth), h - 9f * px, x(w - notchWidth - 1f * px), h, x(w - notchWidth - 17f * px), h)
         } else {
             lineTo(x(w), h - sm)
             quadraticBezierTo(x(w), h, x(w - sm), h)

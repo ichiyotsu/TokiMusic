@@ -46,6 +46,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.tokimusic.app.ui.components.ExpressiveActionHeight
+import com.tokimusic.app.ui.components.ExpressiveActionShape
+import com.tokimusic.app.ui.components.ExpressiveActionWidth
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.components.TokiText
 import kotlinx.coroutines.launch
@@ -274,8 +277,8 @@ fun OnboardingOverlay(
                             if (currentPage >= 3) onFinish()
                             else scope.launch { pagerState.animateScrollToPage(currentPage + 1) }
                         },
-                        modifier = Modifier.size(width = 92.dp, height = 56.dp),
-                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.size(width = ExpressiveActionWidth, height = ExpressiveActionHeight),
+                        shape = ExpressiveActionShape,
                     ) {
                         Icon(
                             if (currentPage >= 3) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.ArrowForward,

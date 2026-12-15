@@ -36,8 +36,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +52,7 @@ import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SourceBadge
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.ui.components.sourceBadgeBackground
+import com.tokimusic.app.ui.components.sourceBadgeIconColor
 import com.tokimusic.app.ui.components.TokiText
 
 /** 搜索结果类型筛选（0.1.20 第 11 项）：单曲 / 歌单 / 歌手 / 歌词。 */
@@ -368,7 +369,7 @@ fun SearchSourceButton(source: MusicSource, selected: Boolean, onClick: () -> Un
         Icon(
             painterResource(iconRes),
             contentDescription = stringResource(R.string.search_with_source, label),
-            tint = if (selected) Color.White else tint.copy(alpha = 0.5f),
+            tint = if (selected) sourceBadgeIconColor(source) else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(24.dp),
         )
     }

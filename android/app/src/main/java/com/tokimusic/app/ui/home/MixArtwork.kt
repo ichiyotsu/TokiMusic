@@ -64,7 +64,7 @@ internal const val MIX_PLAYLIST_ROUTE = "mix-playlist"
 internal fun MemoryCoverCount(count: Int, modifier: Modifier = Modifier) {
     TokiText(
         count.toString(),
-        modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.48f))
+        modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.56f))
             .padding(horizontal = 7.dp, vertical = 3.dp),
         style = MaterialTheme.typography.labelMedium,
         color = Color.White,
@@ -92,6 +92,16 @@ private fun MemoryFeatureArtwork(
     Box(modifier.background(Brush.linearGradient(
         colors, start = Offset.Zero, end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     ))) {
+        // Keep the white card title legible over the bright light-mode color families.
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.27f),
+                    0.42f to Color.Black.copy(alpha = 0.22f),
+                    0.66f to Color.Transparent,
+                ),
+            ),
+        )
         TokiText(
             title,
             Modifier.align(Alignment.TopStart).padding(16.dp),
@@ -99,7 +109,7 @@ private fun MemoryFeatureArtwork(
                 fontFamily = InterFamily,
                 shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 2f), 8f),
             ),
-            color = Color.White.copy(alpha = 0.75f), maxLines = 1,
+            color = Color.White, maxLines = 1,
         )
         if (songCount != null) MemoryCoverCount(songCount, Modifier.align(Alignment.BottomEnd).padding(12.dp))
     }
