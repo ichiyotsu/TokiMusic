@@ -185,10 +185,13 @@ fun HomeScreen(
     // The launcher lives here (not in the section) because the local song
     // rows are LazyColumn items, not a nested composable.
     val context = LocalContext.current
-    val legacyPackage = "com.tokimusic.app"
-    val oldApp = remember(context) { context.packageManager.getLaunchIntentForPackage(legacyPackage) }
+    val oldApp = remember(context) {
+        sequenceOf("com.tokimusic.android", "com.tokimusic.app")
+            .filter { it != context.packageName }
+            .firstNotNullOfOrNull(context.packageManager::getLaunchIntentForPackage)
+    }
     var showMigrationNotice by remember(context, oldApp) {
-        mutableStateOf(context.packageName == "com.tokimusic.android" &&
+        mutableStateOf(context.packageName == "com.tokimusic.mobile" &&
             oldApp != null && !vm.store.legacyMigrationNoticeDismissed)
     }
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO

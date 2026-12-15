@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
         <package android:name="com.tokimusic.app" />
+        <package android:name="com.tokimusic.android" />
     </queries>
     <!-- 2026-12-13 第 13 项：预测性返回——开启系统边缘手势进度回调
          （API 34+；minSdk 36 恒生效，低版本系统忽略此属性）。 -->
