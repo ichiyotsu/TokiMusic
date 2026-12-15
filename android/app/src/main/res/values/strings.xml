@@ -33,7 +33,7 @@
     <string name="common_login_to_view">登录后查看</string>
     <string name="common_song_count">%1$d 首</string>
     <string name="common_song_count_with">%1$d 首 · %2$s</string>
-    <string name="login_expired_qr">登录已过期，请点击头像重新扫码登录</string>
+    <string name="login_expired_qr">登录已过期，请前往「音源」重新扫码登录</string>
     <string name="network_error">网络错误</string>
 
     <!-- 设置主框架 -->
@@ -47,6 +47,7 @@
     <string name="settings_achievements_desc">查看各来源的加入天数与陪伴记录，回顾你的听歌历程。</string>
     <string name="settings_account_desc">绑定 Google 账号，用自己的 Drive 同步设置与等级。</string>
     <string name="settings_general">通用</string>
+    <string name="settings_sources">音源</string>
     <string name="settings_storage">存储</string>
     <string name="settings_design">设计</string>
     <string name="settings_audio">音频</string>
@@ -57,7 +58,7 @@
     <string name="settings_avatar_change_failed">头像更换失败</string>
     <string name="settings_change_avatar">更换头像</string>
     <string name="settings_not_logged_in">未登录</string>
-    <string name="settings_login_hint_qr">点击头像扫码登录 NeteaseMusic</string>
+    <string name="settings_login_hint_qr">在「音源」里扫码登录网易云音乐</string>
     <string name="settings_collapse">收起</string>
     <string name="settings_edit">编辑</string>
     <string name="settings_save">保存</string>

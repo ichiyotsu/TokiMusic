@@ -30,7 +30,7 @@
     <string name="common_login_to_view">Log in to view</string>
     <string name="common_song_count">%1$d songs</string>
     <string name="common_song_count_with">%1$d songs · %2$s</string>
-    <string name="login_expired_qr">Login expired. Tap your avatar to log in again by QR code</string>
+    <string name="login_expired_qr">Login expired. Open Music sources to sign in again by QR code</string>
     <string name="network_error">Network error</string>
 
     <!-- Settings framework -->
@@ -44,6 +44,7 @@
     <string name="settings_achievements_desc">Days joined and companion records from each source, and your journey.</string>
     <string name="settings_account_desc">Bind a Google account and sync settings and level via your Drive.</string>
     <string name="settings_general">General</string>
+    <string name="settings_sources">Music sources</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_design">Design</string>
     <string name="settings_audio">Audio</string>
@@ -54,7 +55,7 @@
     <string name="settings_avatar_change_failed">Failed to change avatar</string>
     <string name="settings_change_avatar">Change avatar</string>
     <string name="settings_not_logged_in">Not logged in</string>
-    <string name="settings_login_hint_qr">Tap your avatar to log in to NeteaseMusic by QR code</string>
+    <string name="settings_login_hint_qr">Sign in to NeteaseMusic by QR code in Music sources</string>
     <string name="settings_collapse">Collapse</string>
     <string name="settings_edit">Edit</string>
     <string name="settings_save">Save</string>

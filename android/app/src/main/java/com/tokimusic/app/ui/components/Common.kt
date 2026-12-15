@@ -73,7 +73,11 @@ import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import com.tokimusic.app.ui.theme.isCurrentSongId
 import kotlin.math.roundToInt
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.imageLoader
+import com.tokimusic.app.ui.theme.hintOpenedPlaylistArtwork
+import com.tokimusic.app.ui.theme.warmPlaylistArtworkColors
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
@@ -472,9 +476,14 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     // InterFamily 里 Inter 条目排在 CJK 之前，Bold 请求永远解析成 Inter，
     // CJK 静态 Bold 文件从未被选中，日文假名只剩合成假粗体（见 NOTES.md）。
     val cardInteraction = remember { MutableInteractionSource() }
+    val artworkLoader = LocalContext.current.imageLoader
+    val artworkScope = rememberCoroutineScope()
     Column(
         Modifier.width(cardWidth).then(heroModifier)
-            .clickable(interactionSource = cardInteraction, indication = null, onClick = onClick)
+            .clickable(interactionSource = cardInteraction, indication = null) {
+                hintOpenedPlaylistArtwork(artworkLoader, playlist.id, playlist.coverUrl)
+                onClick()
+            }
             .pressCard(cardInteraction, dimAlpha = 0f),
     ) {
         Box(Modifier.size(cardWidth)) {
@@ -484,7 +493,15 @@ fun Song.isCurrentOf(current: Song?): Boolean =
             if (playlist.coverUrl.isBlank() && emptyArtwork != null) {
                 Box(Modifier.matchParentSize().clip(coverShape)) { emptyArtwork() }
             } else {
-                AsyncImage(playlist.coverUrl, playlist.name, Modifier.matchParentSize().clip(coverShape), contentScale = ContentScale.Crop)
+                AsyncImage(
+                    playlist.coverUrl,
+                    playlist.name,
+                    Modifier.matchParentSize().clip(coverShape),
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        artworkScope.launch { warmPlaylistArtworkColors(artworkLoader, playlist.coverUrl, state.result) }
+                    },
+                )
             }
             // 第六轮第二批第 21 项：双源都启用时，封面左上角叠 28dp 源徽标
             // （0.1.13 第 1 / 2 / 12 项：图标换各源专属矢量，底色换莫奈色）。

@@ -159,6 +159,7 @@ import com.tokimusic.app.ui.components.TokiText
     // Keep the follow mode through lyric metadata updates, but reset it for a new track.
     songKey: Any? = null,
     karaokeHighlight: Boolean = true,
+    contentGestureModifier: Modifier = Modifier,
 ) {
     // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相浅字），
     // 明度档按应用模式分系，不再按封面亮度二值黑/白。
@@ -172,6 +173,7 @@ import com.tokimusic.app.ui.components.TokiText
     // 颜色/透明度类 effects）。
     if (lines.isEmpty()) {
         Box(modifier.fillMaxSize()) {
+            Box(Modifier.matchParentSize().then(contentGestureModifier))
             TokiText(
                 stringResource(R.string.lyrics_empty),
                 modifier = Modifier.align(Alignment.Center).then(lyricContentModifier),
@@ -271,6 +273,7 @@ import com.tokimusic.app.ui.components.TokiText
             state = listState,
             modifier = Modifier.fillMaxSize()
                 .then(lyricContentModifier)
+                .then(contentGestureModifier)
                 .nestedScroll(browseScroll)
                 .semantics {
                     // Accessibility scrolls run as animations internally; explicitly mark them

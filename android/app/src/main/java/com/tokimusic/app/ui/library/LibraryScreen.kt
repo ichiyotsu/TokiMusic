@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.imageLoader
+import com.tokimusic.app.ui.theme.hintOpenedPlaylistArtwork
+import com.tokimusic.app.ui.theme.warmPlaylistArtworkColors
+import kotlinx.coroutines.launch
 import com.tokimusic.app.R
 import com.tokimusic.app.data.local.LocalBucket
 import com.tokimusic.app.data.local.displayName
@@ -584,11 +589,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
         // 0.1.17 第 8 项：Monet 已删——歌单行底色改回默认
         // surfaceContainer（20dp 圆角，16dp 横向内边距，与歌单详情页同款）。
         val rowInteraction = remember { MutableInteractionSource() }
+        val artworkLoader = LocalContext.current.imageLoader
+        val artworkScope = rememberCoroutineScope()
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                 .clip(detailListRowShape(positionOf(index, list.size)))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(interactionSource = rowInteraction, indication = null) { onOpenPlaylist(playlist.id) }
+                .clickable(interactionSource = rowInteraction, indication = null) {
+                    hintOpenedPlaylistArtwork(artworkLoader, playlist.id, playlist.coverUrl)
+                    onOpenPlaylist(playlist.id)
+                }
                 .pressCard(rowInteraction)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -598,6 +608,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
                     playlist.coverUrl, playlist.name,
                     Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)),
                     contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        artworkScope.launch { warmPlaylistArtworkColors(artworkLoader, playlist.coverUrl, state.result) }
+                    },
                 )
             }
             Spacer(Modifier.width(12.dp))

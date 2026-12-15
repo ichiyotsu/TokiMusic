@@ -445,6 +445,68 @@ private fun artworkCache(imageLoader: ImageLoader): ArtworkValueCache<String, Co
 private fun isCacheableArtwork(url: String): Boolean =
     url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
 
+private data class PlaylistArtworkHint(val id: Long, val url: String)
+private val lastOpenedPlaylistArtwork = WeakHashMap<ImageLoader, PlaylistArtworkHint>()
+
+/** Route metadata from the actual tapped card, available before the playlist API returns. */
+internal fun hintOpenedPlaylistArtwork(imageLoader: ImageLoader, playlistId: Long, url: String) {
+    synchronized(lastOpenedPlaylistArtwork) {
+        if (isCacheableArtwork(url)) {
+            lastOpenedPlaylistArtwork[imageLoader] = PlaylistArtworkHint(playlistId, url)
+        } else {
+            lastOpenedPlaylistArtwork.remove(imageLoader)
+        }
+    }
+}
+
+@Composable
+internal fun rememberOpenedPlaylistArtwork(playlistId: Long): String {
+    val loader = LocalContext.current.imageLoader
+    return remember(loader, playlistId) {
+        synchronized(lastOpenedPlaylistArtwork) {
+            lastOpenedPlaylistArtwork[loader]?.takeIf { it.id == playlistId }?.url.orEmpty()
+        }
+    }
+}
+
+/** Sample an image Coil has already decoded for an on-screen card; no second request. */
+internal suspend fun warmPlaylistArtworkColors(imageLoader: ImageLoader, url: String, result: SuccessResult) {
+    if (!isCacheableArtwork(url)) return
+    val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return
+    artworkCache(imageLoader).getOrLoad(url) {
+        withContext(Dispatchers.Default) {
+            runCatching {
+                val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
+                    bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching null
+                } else {
+                    bitmap
+                }
+                val factor = minOf(1f, 48f / maxOf(software.width, software.height))
+                val sample = Bitmap.createScaledBitmap(
+                    software,
+                    (software.width * factor).toInt().coerceAtLeast(1),
+                    (software.height * factor).toInt().coerceAtLeast(1),
+                    true,
+                )
+                paletteFromBitmap(sample)
+            }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                null
+            }
+        }
+    }
+}
+
+private fun paletteFromBitmap(bitmap: Bitmap): CoverColors? {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return null
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    val colors = coverColorsFromPixels(pixels)
+    return if (colors == CoverColorsFallback) darkMonochrome else colors
+}
+
 /** Coil decodes a 48px sample; unavailable images are never cached as grey. */
 private suspend fun extractCoverColors(
     picUrl: String,
@@ -458,12 +520,7 @@ private suspend fun extractCoverColors(
         if (result !is SuccessResult) return@runCatching null
         val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap
             ?: result.drawable.toBitmap()
-        val w = bitmap.width; val h = bitmap.height
-        if (w <= 0 || h <= 0) return@runCatching null
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        val colors = coverColorsFromPixels(pixels)
-        if (colors == CoverColorsFallback) darkMonochrome else colors
+        paletteFromBitmap(bitmap)
     }.getOrElse { error ->
         if (error is kotlinx.coroutines.CancellationException) throw error
         null
@@ -475,7 +532,7 @@ internal fun coverColorsForDisplay(colors: CoverColors, lightMode: Boolean): Cov
 
 /** A mode switch only remaps neutral covers; returning to artwork uses its existing palette. */
 @Composable
-fun rememberCoverColors(songId: Long, picUrl: String): CoverColors {
+fun rememberCoverColors(songId: Long, picUrl: String, placeholderUrl: String = ""): CoverColors {
     val lightMode = !LocalDarkTheme.current
     val context = LocalContext.current
     val imageLoader = context.imageLoader
@@ -485,18 +542,19 @@ fun rememberCoverColors(songId: Long, picUrl: String): CoverColors {
     // Remote artwork is keyed by URL, including across different songs on an album.
     // Local artwork still follows its item identity since a content path may be mutable.
     val localItemKey = if (cache == null) songId else null
-    var colors by remember(imageLoader, localItemKey, picUrl) {
-        mutableStateOf(
-            if (picUrl.isBlank()) CoverColorsFallback else cache?.peek(picUrl) ?: darkMonochrome,
-        )
+    var colors by remember(imageLoader, localItemKey, picUrl, placeholderUrl) {
+        // A different-size URL from details should not flash neutral while refreshing.
+        val hinted = if (isCacheableArtwork(placeholderUrl)) artworkCache(imageLoader).peek(placeholderUrl) else null
+        mutableStateOf(if (picUrl.isBlank()) CoverColorsFallback else cache?.peek(picUrl) ?: hinted ?: darkMonochrome)
     }
-    LaunchedEffect(imageLoader, localItemKey, picUrl) {
+    LaunchedEffect(imageLoader, localItemKey, picUrl, placeholderUrl) {
         if (picUrl.isBlank()) return@LaunchedEffect
-        colors = if (cache != null) {
-            cache.getOrLoad(picUrl) { extractCoverColors(picUrl, context, imageLoader) } ?: darkMonochrome
+        val actual = if (cache != null) {
+            cache.getOrLoad(picUrl) { extractCoverColors(picUrl, context, imageLoader) }
         } else {
-            extractCoverColors(picUrl, context, imageLoader) ?: darkMonochrome
+            extractCoverColors(picUrl, context, imageLoader)
         }
+        if (actual != null) colors = actual
     }
     return coverColorsForDisplay(colors, lightMode)
 }

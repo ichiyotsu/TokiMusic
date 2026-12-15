@@ -158,6 +158,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -166,6 +167,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -881,20 +883,21 @@ fun PlayerScreen(
         sideActions: (@Composable (resumeFollow: (() -> Unit)?) -> Unit)?,
     ) -> Unit = { onTapAction, textOverride, dimOverride, panelBg, footer, sideActions ->
         val currentTapAction by rememberUpdatedState(onTapAction)
+        // Keep the back swipe on the lyric list, not on the independently scrolling footer.
+        val swipeBack = Modifier.pointerInput(Unit) {
+            var horizontalDrag = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { horizontalDrag = 0f },
+                onHorizontalDrag = { _, amount -> horizontalDrag += amount },
+                onDragEnd = {
+                    if (isPlayerPaneBackSwipe(horizontalDrag, 60.dp.toPx())) {
+                        playerView = PlayerView.Cover
+                    }
+                },
+            )
+        }
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(Unit) {
-                    var horizontalDrag = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { horizontalDrag = 0f },
-                        onHorizontalDrag = { _, amount -> horizontalDrag += amount },
-                        onDragEnd = {
-                            if (isPlayerPaneBackSwipe(horizontalDrag, 60.dp.toPx())) {
-                                playerView = PlayerView.Cover
-                            }
-                        },
-                    )
-                }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { currentTapAction() })
                 },
@@ -932,6 +935,7 @@ fun PlayerScreen(
                 onSeek = { vm.player.seekTo(it) },
                 footer = footer,
                 sideActions = sideActions,
+                contentGestureModifier = swipeBack,
             )
         }
     }
@@ -1132,13 +1136,35 @@ fun PlayerScreen(
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         val footer: @Composable ((() -> Unit)?) -> Unit = { resumeFollow ->
+                            val actionScroll = rememberScrollState()
+                            val actionEdges by remember(actionScroll) {
+                                derivedStateOf {
+                                    val measured = actionScroll.maxValue in 1 until Int.MAX_VALUE
+                                    (measured && actionScroll.canScrollBackward) to
+                                        (measured && actionScroll.canScrollForward)
+                                }
+                            }
+                            val (hasBefore, hasAfter) = actionEdges
+                            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                            // The mask is on the viewport, not on the long row that moves underneath it.
+                            val actionFade = if (hasBefore || hasAfter) {
+                                Modifier.fadingEdges(
+                                    horizontal = true,
+                                    edge = 16.dp,
+                                    left = if (rtl) hasAfter else hasBefore,
+                                    right = if (rtl) hasBefore else hasAfter,
+                                )
+                            } else Modifier
                             Row(
                                 Modifier.fillMaxWidth().padding(bottom = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(
-                                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    Modifier.weight(1f)
+                                        .clipToBounds()
+                                        .then(actionFade)
+                                        .horizontalScroll(actionScroll),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {

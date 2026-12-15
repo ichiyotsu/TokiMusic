@@ -28,7 +28,7 @@
     <string name="common_login_to_view">登入後檢視</string>
     <string name="common_song_count">%1$d 首</string>
     <string name="common_song_count_with">%1$d 首 · %2$s</string>
-    <string name="login_expired_qr">登入已過期，請點選頭像重新掃碼登入</string>
+    <string name="login_expired_qr">登入已過期，請前往「音源」重新掃碼登入</string>
     <string name="network_error">網路錯誤</string>
     <string name="settings_my">我的</string>
     <string name="settings_close">關閉</string>
@@ -40,6 +40,7 @@
     <string name="settings_achievements_desc">查看各來源的加入天數與陪伴記錄，回顧你的聽歌歷程。</string>
     <string name="settings_account_desc">綁定 Google 帳號，用自己的 Drive 同步設定與等級。</string>
     <string name="settings_general">通用</string>
+    <string name="settings_sources">音源</string>
     <string name="settings_storage">儲存</string>
     <string name="settings_design">設計</string>
     <string name="settings_audio">音訊</string>
@@ -50,7 +51,7 @@
     <string name="settings_avatar_change_failed">頭像更換失敗</string>
     <string name="settings_change_avatar">更換頭像</string>
     <string name="settings_not_logged_in">未登入</string>
-    <string name="settings_login_hint_qr">點選頭像掃碼登入 NeteaseMusic</string>
+    <string name="settings_login_hint_qr">在「音源」中掃碼登入網易雲音樂</string>
     <string name="settings_collapse">收起</string>
     <string name="settings_edit">編輯</string>
     <string name="settings_save">儲存</string>

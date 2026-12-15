@@ -185,7 +185,7 @@ import com.tokimusic.app.ui.components.TokiText
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
 // 见一级页入口行与二级页标题行的 BetaBadge）。
-private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), Achievements(R.string.settings_achievements), Account(R.string.settings_account), About(R.string.settings_about_page) }
+private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), Achievements(R.string.settings_achievements), Account(R.string.settings_account), About(R.string.settings_about_page) }
 
 
 /**
@@ -389,14 +389,16 @@ fun SettingsPage(
                 ) {
                     when (targetSub) {
                         null -> mainSections(
-                            vm, theme, onTheme, profile, authState, qqProfile,
-                            neteaseEnabled, qqEnabled, qqLoggedIn,
-                            customAvatarPath, customDisplayName, customUserId,
-                            { showLogin = it },
-                            { showQqLogin = it }, { sourceConfirm = it },
+                            vm, profile, authState, customAvatarPath, customDisplayName, customUserId,
                             shownGroups,
                         ) { sub = it }
                         SettingsSub.General -> generalSection(vm)
+                        SettingsSub.Sources -> sourceSections(
+                            vm, profile, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn,
+                            onShowLogin = { showLogin = true },
+                            onShowQqLogin = { showQqLogin = true },
+                            onRequestConfirm = { sourceConfirm = it },
+                        )
                         SettingsSub.Storage -> storageSection(vm)
                         SettingsSub.Personalize -> personalizeSection(theme, onTheme, { dropdownRegion }, hazeState)
                         SettingsSub.Playback -> {
@@ -513,56 +515,32 @@ private sealed interface SourceConfirm {
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.mainSections(
+private fun LazyListScope.mainSections(
     vm: AppViewModel,
-    theme: ThemePreferences,
-    onTheme: (ThemePreferences) -> Unit,
     profile: com.tokimusic.app.data.model.UserProfile?,
     authState: AuthState,
-    qqProfile: com.tokimusic.app.data.api.QqProfile?,
-    neteaseEnabled: Boolean,
-    qqEnabled: Boolean,
-    qqLoggedIn: Boolean,
     customAvatarPath: String,
     customDisplayName: String,
     customUserId: String,
-    onShowLogin: (Boolean) -> Unit,
-    onShowQqLogin: (Boolean) -> Unit,
-    onRequestConfirm: (SourceConfirm) -> Unit,
-    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（「我的」页面作用域）。
     shownGroups: MutableSet<String>,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
-    // 本轮（0130）第 5 条：拆成账号区 + 设置入口两半——手机版仍按
-    // 原顺序拼在同一列（行为不变），Pad 版一级页分置左右两列。
-    mainAccountSections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, onOpenSub)
-    mainEntrySections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, null, onOpenSub)
+    mainAccountSections(vm, profile, authState, customAvatarPath, customDisplayName, customUserId, shownGroups) {
+        onOpenSub(SettingsSub.Sources)
+    }
+    mainEntrySections(shownGroups, onOpenSub)
 }
 
-/**
- * 「我的」一级页账号区（本轮 0130 第 5 条从 mainSections 拆出）：
- * 头像卡 + 三源账号行 + 登录过期卡。Pad 版居左列（4），手机版与
- * [mainEntrySections] 同列按原顺序渲染。
- */
-private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
+/** Profile editing stays on Mine; login and source actions are in Sources. */
+private fun LazyListScope.mainAccountSections(
     vm: AppViewModel,
-    theme: ThemePreferences,
-    onTheme: (ThemePreferences) -> Unit,
     profile: com.tokimusic.app.data.model.UserProfile?,
     authState: AuthState,
-    qqProfile: com.tokimusic.app.data.api.QqProfile?,
-    neteaseEnabled: Boolean,
-    qqEnabled: Boolean,
-    qqLoggedIn: Boolean,
     customAvatarPath: String,
     customDisplayName: String,
     customUserId: String,
-    onShowLogin: (Boolean) -> Unit,
-    onShowQqLogin: (Boolean) -> Unit,
-    onRequestConfirm: (SourceConfirm) -> Unit,
-    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（「我的」页面作用域）。
     shownGroups: MutableSet<String>,
-    onOpenSub: (SettingsSub) -> Unit,
+    onOpenSources: () -> Unit,
 ) {
     item {
         // 0.1.16 第 2 条：头像卡是第一组（stagger 第 0 档）；组间
@@ -645,12 +623,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                             spotColor = Color.Black.copy(alpha = 0.25f),
                         ),
                     ) {
-                        // 网易云登录只保留头像入口：未登录/登录过期时
-                        // 点头像扫码登录（页内二维码按钮与源行「登录」
-                        // 已去掉，登录时页内入口用不了）。
+                        // The avatar is a shortcut to Sources, not a second login action.
                         Box(
                             if (profile == null || authState == AuthState.Expired) {
-                                Modifier.clip(CircleShape).clickable { onShowLogin(true) }
+                                Modifier.clip(CircleShape).clickable(onClick = onOpenSources)
                             } else {
                                 Modifier
                             },
@@ -758,19 +734,41 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
             }
         }
     }
-    // 第六轮第 19 项：网易云 / QQ 各一 logo 行——左侧源专属图标
-    // （0.1.13 第 1 / 2 项的 mingcute 矢量，品牌色 tint），中间源名 +
-    // 账号（未登录显示“未登录”），右侧开关 + 退出按钮；开关与退出都
-    // 要二次确认（弹窗）；未登录时仅显示登录图标。
-    // 0.1.13 第 18 项：显示名改名（网易云音乐 → NeteaseMusic、
-    // QQ音乐 → QQMusic）。0.1.15 第 18 项：NeteaseMusic 行下方只显示 UID，
-    // 不再显示昵称（ID 只在头像卡的 UID 下方单独一行是旧说法，现以此处为准）。
-    // 第 4 项：QQ 的登录态只看凭证（qqLoggedIn），资料拉取失败也不锁开关。
-    // 0.1.13 第 12 项：加入天数卡片已搬进成就页，这里不再显示。
-    // 0.1.16 第 2 条：两源行是一组（stagger 第 1 档），组内 4dp 细缝。
+    // 0.1.16 第 2 条：过期提示是独立一组（stagger 第 2 档），上下
+    // 8dp 边距删掉——组间 12dp 由 spacedBy 给。
+    if (authState == AuthState.Expired) item {
+        // Open Sources to re-authenticate with the existing QR flow.
+        Card(
+            onClick = onOpenSources,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                .then(settingsGroupEnterModifier("main-expired", 2, shownGroups)),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        ) {
+            TokiText(
+                stringResource(R.string.login_expired_qr),
+                Modifier.padding(24.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
+    }
+}
+
+private fun LazyListScope.sourceSections(
+    vm: AppViewModel,
+    profile: com.tokimusic.app.data.model.UserProfile?,
+    qqProfile: com.tokimusic.app.data.api.QqProfile?,
+    neteaseEnabled: Boolean,
+    qqEnabled: Boolean,
+    qqLoggedIn: Boolean,
+    onShowLogin: () -> Unit,
+    onShowQqLogin: () -> Unit,
+    onRequestConfirm: (SourceConfirm) -> Unit,
+) {
     item {
         Column(
-            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-sources", 1, shownGroups)),
+            Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SourceRow(
@@ -786,7 +784,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 enabled = neteaseEnabled,
                 onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.NETEASE, it)) },
                 onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.NETEASE)) },
-                onLogin = { onShowLogin(true) },
+                onLogin = onShowLogin,
                 // 0.1.15 第 21 项：两源行同组（首项）。
                 position = SegmentPosition.First,
             )
@@ -806,60 +804,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 enabled = qqEnabled,
                 onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
                 onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
-                onLogin = { onShowQqLogin(true) },
+                onLogin = onShowQqLogin,
                 // 0.1.15 第 21 项：同组分段（本轮三源：QQ 改中项）。
                 position = SegmentPosition.Last,
             )
         }
     }
     item(key = "lx-custom-source") { com.tokimusic.app.lx.LxSourceSettingsRow(vm.lxSources) }
-    // 0.1.16 第 2 条：过期提示是独立一组（stagger 第 2 档），上下
-    // 8dp 边距删掉——组间 12dp 由 spacedBy 给。
-    if (authState == AuthState.Expired) item {
-        // 过期提示只提示、不作入口：重新登录点头像。
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                .then(settingsGroupEnterModifier("main-expired", 2, shownGroups)),
-            shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        ) {
-            TokiText(
-                stringResource(R.string.login_expired_qr),
-                Modifier.padding(24.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-        }
-    }
 }
 
-/**
- * 「我的」一级页设置入口组（本轮 0130 第 5 条从 mainSections 拆出）：
- * 通用 / 存储 / 设计 / 音频 / 歌词 / 成就 / 账号七个二级页入口。
- * Pad 版居右列（6），手机版紧随账号区同列渲染。
- */
-private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
-    vm: AppViewModel,
-    theme: ThemePreferences,
-    onTheme: (ThemePreferences) -> Unit,
-    profile: com.tokimusic.app.data.model.UserProfile?,
-    authState: AuthState,
-    qqProfile: com.tokimusic.app.data.api.QqProfile?,
-    neteaseEnabled: Boolean,
-    qqEnabled: Boolean,
-    qqLoggedIn: Boolean,
-    customAvatarPath: String,
-    customDisplayName: String,
-    customUserId: String,
-    onShowLogin: (Boolean) -> Unit,
-    onShowQqLogin: (Boolean) -> Unit,
-    onRequestConfirm: (SourceConfirm) -> Unit,
-    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（「我的」页面作用域）。
+/** Settings entries in navigation order. */
+private fun LazyListScope.mainEntrySections(
     shownGroups: MutableSet<String>,
-    // 本轮（0136）第 10 条：Pad 主从布局下当前打开的二级页（入口行
-    // 显示选中态）；手机恒 null。放在 onOpenSub 之前——尾随 lambda
-    // 要继续绑 onOpenSub。
-    selectedSub: SettingsSub? = null,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
     // 0.1.15 第 21 项：五入口行同组分段圆角（通用首项、成就末项）。
@@ -869,19 +825,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-entries", 3, shownGroups)),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, selected = selectedSub == SettingsSub.General)
-            // 0.1.21 追加：存储入口（通用下方）——占用总览/缓存清理/三桶占用。
-            SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Storage)
-            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Personalize)
-            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Playback)
+            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First)
+            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Middle)
+            // 存储：占用总览、缓存清理与各类占用。
+            SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle)
+            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle)
+            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.Middle)
             // 0.1.13 第 12 项：成就页入口（加入天数搬进成就页）。
-            SubRow(stringResource(R.string.settings_achievements), onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle, selected = selectedSub == SettingsSub.Achievements)
+            SubRow(stringResource(R.string.settings_achievements), onClick = { onOpenSub(SettingsSub.Achievements) }, position = SegmentPosition.Middle)
             // 本轮（0124）第 18 项：「Toki 账号」二级页（Google 绑定 +
             // Drive 同步）——替换 0.1.21 的「管理你的 Toki 账号」占位
             // 入口（原为只弹提示的假入口）。
             // 本轮（0127）第 6 条：改名「账号」，行内标题后带 beta 徽章。
-            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta", selected = selectedSub == SettingsSub.Account)
-            SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last, selected = selectedSub == SettingsSub.About)
+            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta")
+            SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last)
         }
     }
 }

@@ -40,6 +40,7 @@ import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.rememberCoverColors
+import com.tokimusic.app.ui.theme.rememberOpenedPlaylistArtwork
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.home.MemoryDetailCover
 
@@ -155,7 +156,9 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     // 和“我喜欢的音乐”（取消喜欢走 /like，不走删歌接口）不算。
     val isOwnPlaylist = pl.creatorId != 0L && pl.creatorId == profile?.uid && !pl.name.contains("喜欢的音乐")
     LaunchedEffect(pl.name) { onTitle(pl.name) }
-    val imageCoverColors = rememberCoverColors(playlistId, pl.coverUrl)
+    val artworkHint = rememberOpenedPlaylistArtwork(playlistId)
+    val paletteUrl = detail?.first?.coverUrl?.takeIf(String::isNotBlank) ?: artworkHint
+    val imageCoverColors = rememberCoverColors(playlistId, paletteUrl, placeholderUrl = artworkHint)
     // 2026-12-11 第 1 项：封面主题色板；批次 A 第 3 项起恒有
     // （detailPagePalette），同时上报根层供顶栏与 MiniPlayer 使用。
     val lightMode = !LocalDarkTheme.current
