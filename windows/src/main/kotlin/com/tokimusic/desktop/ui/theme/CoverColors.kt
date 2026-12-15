@@ -208,6 +208,18 @@ internal fun lchToColor(tone: Float, chroma: Float, hueDeg: Float): Color {
 fun detailCoverThemeFor(coverColors: CoverColors, lightMode: Boolean): DetailCoverTheme =
     detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
 
+internal data class PadDetailPalette(val background: Color, val controls: DetailCoverTheme)
+
+internal fun padDetailPalette(coverColors: CoverColors, lightMode: Boolean): PadDetailPalette {
+    val (hue, chroma) = seedHueChroma(lerp(coverColors.top, coverColors.bottom, 0.5f))
+    val background = lchToColor(if (lightMode) 94f else 17f, minOf(chroma, 28f), hue)
+    val controls = detailCoverThemeFor(coverColors, lightMode)
+    return PadDetailPalette(background, controls.copy(
+        title = controls.onContainer,
+        titleDim = controls.onContainer.copy(alpha = 0.78f),
+    ))
+}
+
 /**
  * 两档面板按钮主题（Android sheetButtonTheme，批次 B 第 7/8 项）：
  * 面板恒黑底，按钮恒取封面色深色系，与应用深浅模式无关；无封面

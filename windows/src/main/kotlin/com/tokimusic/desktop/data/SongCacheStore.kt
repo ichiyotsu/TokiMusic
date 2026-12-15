@@ -56,6 +56,7 @@ class SongCacheStore(
             .put("source", song.source.name)
             .put("sourceId", song.sourceId)
             .put("mediaMid", song.mediaMid)
+            .put("genre", song.genre)
     }
 
     private fun songFromJson(o: JSONObject): Song {
@@ -84,13 +85,16 @@ class SongCacheStore(
                 .getOrDefault(MusicSource.NETEASE),
             sourceId = o.optString("sourceId"),
             mediaMid = o.optString("mediaMid"),
+            genre = o.optString("genre"),
         )
     }
 
     @Synchronized
     fun put(song: Song, source: String = song.source.name) {
         val o = load()
-        o.put(key(source, song.id), songToJson(song))
+        val entry = key(source, song.id)
+        val genre = song.genre.ifBlank { o.optJSONObject(entry)?.optString("genre").orEmpty() }
+        o.put(entry, songToJson(if (genre == song.genre) song else song.copy(genre = genre)))
         save(o)
     }
 

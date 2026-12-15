@@ -1,5 +1,10 @@
 package com.tokimusic.desktop.ui.screens
 
+import androidx.compose.foundation.background
+import com.tokimusic.desktop.data.MusicSource
+import com.tokimusic.desktop.ui.theme.CoverColors
+import com.tokimusic.desktop.player.Retrospective
+import com.tokimusic.desktop.player.FAVORITE_MIX_PLAYLIST_ID
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -37,13 +41,16 @@ import com.tokimusic.desktop.player.DetailPlayButtonState
 import com.tokimusic.desktop.player.detailPlayButtonState
 import com.tokimusic.desktop.player.nextModeAfterSingleButtonTap
 import com.tokimusic.desktop.ui.components.DetailPlayControls
+import com.tokimusic.desktop.ui.components.detailTrackItems
+import com.tokimusic.desktop.ui.components.DetailInfoHeader
 import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
-import com.tokimusic.desktop.ui.components.DownloadStatusDialog
+import com.tokimusic.desktop.ui.components.TrackDownloadDialog
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.components.formatTotalDurationMs
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.padDetailPalette
 import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import kotlinx.coroutines.Dispatchers
@@ -120,11 +127,14 @@ fun PlaylistDetailScreen(
     onFavoriteAction: (Pair<Boolean, () -> Unit>?) -> Unit,
     onOpenArtist: (Long) -> Unit,
 ) {
+    val isMix = page.id == FAVORITE_MIX_PLAYLIST_ID
+    val memoryMonth = Retrospective.monthKeyOfPlaylist(page.id)
     var detail by remember(page.id) { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
     var loadError by remember(page.id) { mutableStateOf(false) }
     var reloadKey by remember(page.id) { mutableStateOf(0) }
     LaunchedEffect(page.id, reloadKey) {
         loadError = false
+        if (isMix) return@LaunchedEffect
         // 0148：先分流虚拟/异源歌单（回顾月度歌单 + QQ 歌单/排行榜），
         // 它们不在网易云 id 空间里，不能走 client.playlistDetail。
         val retroMonth = com.tokimusic.desktop.player.Retrospective.monthKeyOfPlaylist(page.id)
@@ -136,9 +146,9 @@ fun PlaylistDetailScreen(
                 val songs = withContext(Dispatchers.IO) { state.retrospectiveSongs(retroMonth) }
                 val retroPlaylist = com.tokimusic.desktop.data.Playlist(
                     id = page.id,
-                    name = "${com.tokimusic.desktop.player.Retrospective.yearOf(retroMonth)}年${com.tokimusic.desktop.player.Retrospective.monthOf(retroMonth)}月回顾",
+                    name = "音乐回忆 · ${Retrospective.monthOf(retroMonth)}月",
                     trackCount = songs.size,
-                    description = com.tokimusic.desktop.player.Retrospective.coverSubtitle(retroMonth),
+                    source = MusicSource.LOCAL,
                 )
                 detail = retroPlaylist to songs
             }
@@ -178,9 +188,11 @@ fun PlaylistDetailScreen(
     // 未加载完前的信息来源：已加载列表里的同一歌单（封面/名字已知），
     // 否则用 Android 同款占位（「加载中」+ 空列表）。
     val initial = remember(page.id) { state.playlistById(page.id) ?: Playlist(page.id, "加载中") }
-    val tracks = detail?.second ?: emptyList()
-    val pl = (detail?.first ?: initial).let { playlist ->
-        if (playlist.coverUrl.isNotBlank()) playlist else playlist.copy(
+    val shownDetail = if (isMix) state.virtualPlaylist(page.id) else detail
+    val tracks = shownDetail?.second ?: emptyList()
+    val generated = isMix || memoryMonth != null
+    val pl = (shownDetail?.first ?: initial).let { playlist ->
+        if (generated || playlist.coverUrl.isNotBlank()) playlist else playlist.copy(
             coverUrl = initial.coverUrl.ifBlank {
                 tracks.firstOrNull { it.picUrl.isNotBlank() }?.picUrl.orEmpty()
             },
@@ -191,10 +203,18 @@ fun PlaylistDetailScreen(
         state.queueSourceKey, "playlist:${page.id}", state.engine.playing, state.engine.queue.isEmpty(),
     )
     LaunchedEffect(pl.name) { onTitle(pl.name) }
-    val coverColors = rememberCoverColors(pl.coverUrl)
+    val artworkColors = when {
+        isMix -> mixArtworkColors()
+        memoryMonth != null -> monthArtworkColors(memoryMonth)
+        else -> null
+    }
+    val imageColors = rememberCoverColors(pl.coverUrl)
+    val coverColors = artworkColors?.let { CoverColors(it.first(), it.last()) } ?: imageColors
     // 封面莫奈主题（统一模板）：标题/播放行/行底/顶栏/MiniPlayer 共用。
     // 批次 A 第 3 项：恒有主题色（无封面/回退色同源生成），恒上报。
-    val detailTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
+    val lightMode = !LocalDarkTheme.current
+    val detailTheme = if (pad) padDetailPalette(coverColors, lightMode).controls
+        else detailCoverThemeFor(coverColors, lightMode)
     LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     var showDownloadStatus by remember(page.id) { mutableStateOf(false) }
     val totalMs = tracks.sumOf { it.durationMs }
@@ -203,13 +223,17 @@ fun PlaylistDetailScreen(
     // 0.1.13 第 25 项 + 0.1.17 第 3 项：收藏移到顶栏——详情加载完后向
     // 外层报告 (是否已收藏, 切换)；收藏态 = 本地收藏 || 服务端已订阅
     // （AppState.isFavoritePlaylist）。
-    val isFavDetail = detail?.let { state.isFavoritePlaylist(it.first) } ?: false
-    LaunchedEffect(detail, isFavDetail) {
-        onFavoriteAction(if (detail == null) null else isFavDetail to { state.toggleFavoritePlaylist(pl) })
+    val isFavDetail = shownDetail?.let { state.isFavoritePlaylist(it.first) } ?: false
+    LaunchedEffect(shownDetail, isFavDetail) {
+        onFavoriteAction(if (generated || shownDetail == null) null else isFavDetail to { state.toggleFavoritePlaylist(pl) })
     }
     DetailScaffold(
         coverUrl = pl.coverUrl,
         coverName = pl.name,
+        coverArtwork = if (artworkColors != null) {
+            { Box(Modifier.fillMaxSize().background(artworkColors.first())) }
+        } else null,
+        showFloatingTitleOnPad = isMix,
         coverColors = coverColors,
         gradientBottom = coverColors.bottom,
         pad = pad,
@@ -233,79 +257,80 @@ fun PlaylistDetailScreen(
             }
         },
         titleBlock = { titleFraction ->
-            // 第三轮第 6 项：小标题（作者）→ 大标题 → 胶囊播放键 + 曲目
-            // 统计；颜色按封面亮度自适应。
-            if (pl.creatorName.isNotBlank()) {
-                TokiText(
-                    pl.creatorName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = fontFamilyForText(pl.creatorName),
-                    color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-            // 0.1.20 第 10 项：标题过长被截断时，点标题展开全文。
-            ExpandableDetailTitle(pl.name, detailTheme.title ?: coverColors.onCoverTextAt(titleFraction))
-            Spacer(Modifier.height(16.dp))
-            // 播放控制组（56dp 白 pill + 顺序/随机单按钮）= 共用的
-            // DetailPlayControls（0.1.18 第 18/21 项，歌手页同款）。
-            if (tracks.isNotEmpty()) {
-                DetailPlayControls(
-                    playMode = playMode,
-                    modeButtonBg = coverColors.onCoverButtonBg(),
-                    modeIconTint = coverColors.onCoverTextAt(titleFraction),
-                    buttonState = detailButtonState,
-                    onPlayAll = {
-                        if (detailButtonState == DetailPlayButtonState.Play) {
-                            state.playSongs(tracks, 0, "playlist:${page.id}", pl.name)
-                        } else {
-                            state.engine.toggle()
-                        }
-                    },
-                    onToggleMode = { state.playMode = nextModeAfterSingleButtonTap(playMode) },
-                    // 下载入口恒在：点击查看状态（Windows 无整单管线，
-                    // 对话框如实说明，不造假进度）。
-                    onDownload = { showDownloadStatus = true },
-                    theme = detailTheme,
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-            // 曲目统计移到控制行下方做描述行（0.1.12 参考图同款位置）。
-            TokiText(
-                "$count 首 · ${formatTotalDurationMs(totalMs)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            DetailInfoHeader(
+                wide = pad,
+                info = {
+                    if (pl.creatorName.isNotBlank()) {
+                        TokiText(
+                            pl.creatorName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = fontFamilyForText(pl.creatorName),
+                            color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    // 0.1.20 第 10 项：标题过长被截断时，点标题展开全文。
+                    if (pad) com.tokimusic.desktop.ui.components.DetailTitle(pl.name, detailTheme.title)
+                    else ExpandableDetailTitle(pl.name, detailTheme.title)
+                },
+                controls = if (tracks.isNotEmpty()) {
+                    {
+                        DetailPlayControls(
+                            playMode = playMode,
+                            modeButtonBg = coverColors.onCoverButtonBg(),
+                            modeIconTint = if (pad) detailTheme.onContainer else coverColors.onCoverTextAt(titleFraction),
+                            buttonState = detailButtonState,
+                            onPlayAll = {
+                                if (detailButtonState == DetailPlayButtonState.Play) {
+                                    state.playSongs(tracks, 0, "playlist:${page.id}", pl.name)
+                                } else {
+                                    state.engine.toggle()
+                                }
+                            },
+                            onToggleMode = { state.playMode = nextModeAfterSingleButtonTap(playMode) },
+                            onDownload = if (generated) null else ({ showDownloadStatus = true }),
+                            theme = detailTheme,
+                        )
+                    }
+                } else null,
+                metadata = {
+                    TokiText(
+                        "$count 首 · ${formatTotalDurationMs(totalMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (pl.description.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        TokiText(
+                            pl.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = fontFamilyForText(pl.description),
+                            color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
             )
-            if (pl.description.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                TokiText(
-                    pl.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = fontFamilyForText(pl.description),
-                    color = detailTheme.titleDim ?: coverColors.onCoverTextDimAt(titleFraction),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         },
         listContent = {
-            if (detail != null && tracks.isEmpty()) {
+            if (shownDetail != null && tracks.isEmpty()) {
                 item {
                     TokiText(
-                        "暂无歌曲",
+                        if (memoryMonth != null) "本月有播放记录，但歌曲详情已不可用。" else "暂无歌曲",
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
                     )
                 }
             }
-            itemsIndexed(tracks) { i, song ->
+            detailTrackItems(tracks, wide = pad) { song, i, segmentIndex, segmentSize ->
                 DetailSongRow(
-                    song, i, tracks.size,
+                    song, segmentIndex, segmentSize,
                     rowBackground = coverColors.onCoverButtonBg(),
                     theme = detailTheme,
                     isCurrent = song.id == state.engine.current?.id,
@@ -327,6 +352,6 @@ fun PlaylistDetailScreen(
         },
     )
     if (showDownloadStatus) {
-        DownloadStatusDialog(pl.name, count) { showDownloadStatus = false }
+        TrackDownloadDialog(state, pl.name, tracks) { showDownloadStatus = false }
     }
 }

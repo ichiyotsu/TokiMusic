@@ -281,14 +281,19 @@ fun rememberCoverColors(picUrl: String): CoverColors {
 
 /** Android AsyncImage (Coil, Crop): the caller clips, like Android call sites. */
 @Composable
-fun AsyncCover(url: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun AsyncCover(
+    url: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
+) {
     var bitmap by remember(url) { mutableStateOf(CoverImageLoader.cachedBitmap(url)) }
     LaunchedEffect(url) {
         if (bitmap == null) bitmap = CoverImageLoader.bitmap(url)
     }
     Box(modifier) {
         bitmap?.let {
-            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = contentScale)
+            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = contentScale, alignment = alignment)
         }
     }
 }

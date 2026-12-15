@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,14 +41,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.desktop.AppState
-import com.tokimusic.desktop.MixKind
-import com.tokimusic.desktop.MixPlaylist
 import com.tokimusic.desktop.Page
 import com.tokimusic.desktop.PlaylistOrigin
 import com.tokimusic.desktop.data.Song
+import com.tokimusic.desktop.player.FAVORITE_MIX_PLAYLIST_ID
 import com.tokimusic.desktop.player.Retrospective
 import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.TokiText
+import com.tokimusic.desktop.ui.theme.LocalDarkTheme
 import com.tokimusic.desktop.ui.theme.tokiPageColor
 
 /**
@@ -123,57 +124,30 @@ fun HomeScreen(
                     }
                 }
                 item {
-                    Column {
-                        TokiText(
-                            "Mix 推荐",
-                            Modifier.padding(horizontal = 24.dp),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        val mixes = state.mixes
-                        if (mixes.isEmpty()) {
-                            TokiText(
-                                "播放记录还不够，多听几首后这里会生成你的 Mix",
-                                Modifier.padding(horizontal = 24.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 24.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(mixes, key = { it.kind }) { mix ->
-                                    MixCard(mix, pad) { name ->
-                                        state.playSongs(mix.songs, 0, "mix:${mix.kind}", name)
-                                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        TokiText("音乐回忆", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            item(key = "memory-mix") {
+                                MemoryFeatureCard("MIX", mixArtworkColors(), state.favoriteMix.songs.size) {
+                                    state.page = Page.PlaylistDetail(FAVORITE_MIX_PLAYLIST_ID, PlaylistOrigin.Home)
+                                }
+                            }
+                            items(state.retrospectiveMonths, key = { it.first }) { (monthKey, counts) ->
+                                MemoryFeatureCard(Retrospective.coverTitle(monthKey), monthArtworkColors(monthKey), counts.size) {
+                                    state.page = Page.PlaylistDetail(Retrospective.playlistId(monthKey), PlaylistOrigin.Home)
                                 }
                             }
                         }
-                    }
-                }
-                if (state.retrospectiveMonths.isNotEmpty()) {
-                    item {
-                        Column {
+                        if (state.retrospectiveMonths.isEmpty()) {
                             TokiText(
-                                "音乐回忆",
-                                Modifier.padding(horizontal = 24.dp),
-                                style = MaterialTheme.typography.titleLarge,
+                                "还没有播放记录，开始听歌后就会在这里生成每月前 30 首。",
+                                Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(Modifier.height(14.dp))
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 24.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(state.retrospectiveMonths, key = { it.first }) { (monthKey, _) ->
-                                    RetrospectiveCard(monthKey) {
-                                        state.page = Page.PlaylistDetail(
-                                            Retrospective.playlistId(monthKey),
-                                            PlaylistOrigin.Home,
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -244,134 +218,34 @@ private fun HomeEntryCard(entry: HomeEntry, modifier: Modifier = Modifier, onCli
     }
 }
 
-fun mixName(kind: MixKind): String = when (kind) {
-    MixKind.Frequent -> "常听 Mix"
-    MixKind.Recent -> "最近 Mix"
-    MixKind.Liked -> "喜欢 Mix"
-}
-
-/**
- * Mix 卡（Android MixCard 逐值）：Pad 352×256 / 窄窗 312×236，
- * 圆角 24；三封面斜椭圆拼贴（大椭圆左、方封面右上、小椭圆下，
- * 2dp surface 描边）；标题/艺人/首数左上；独立白色圆形播放钮
- * 右下 58dp。点卡或播放钮都以整组队列从首曲播放。
- */
 @Composable
-private fun MixCard(mix: MixPlaylist, pad: Boolean, onPlay: (String) -> Unit) {
-    val name = mixName(mix.kind)
-    val cardWidth = if (pad) 352.dp else 312.dp
-    val cardHeight = if (pad) 256.dp else 236.dp
-    val covers = mix.songs.map { it.picUrl }.filter { it.isNotBlank() }.distinct()
-    Box(
-        Modifier.size(width = cardWidth, height = cardHeight)
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable { onPlay(name) },
-    ) {
-        // 大斜椭圆（左）。
-        covers.getOrNull(0)?.let { url ->
-            AsyncCover(
-                url,
-                Modifier.offset(x = 64.dp, y = 52.dp)
-                    .size(width = 196.dp, height = 152.dp)
-                    .rotate(-32f)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .border(2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(percent = 50)),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        // 方封面（右上）。
-        covers.getOrNull(1)?.let { url ->
-            AsyncCover(
-                url,
-                Modifier.offset(x = cardWidth - 128.dp, y = 18.dp)
-                    .size(112.dp)
-                    .rotate(4f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        // 小斜椭圆（下）。
-        covers.getOrNull(2)?.let { url ->
-            AsyncCover(
-                url,
-                Modifier.offset(x = 92.dp, y = cardHeight - 98.dp)
-                    .size(width = 140.dp, height = 96.dp)
-                    .rotate(-14f)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .border(2.dp, MaterialTheme.colorScheme.surface, RoundedCornerShape(percent = 50)),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Column(
-            Modifier.align(Alignment.TopStart).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            TokiText(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            val artists = mix.songs.flatMap { s -> s.artists.map { it.name } }.distinct().take(3)
-            if (artists.isNotEmpty()) {
-                TokiText(
-                    artists.joinToString(" / "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(cardWidth - 160.dp),
-                )
-            }
-            TokiText(
-                "${mix.songs.size} 首",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        // 独立播放钮。
-        Box(
-            Modifier.align(Alignment.BottomEnd).padding(18.dp)
-                .size(58.dp).clip(CircleShape).background(Color.White)
-                .clickable { onPlay(name) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Rounded.PlayArrow,
-                contentDescription = "播放$name",
-                tint = Color.Black,
-                modifier = Modifier.size(30.dp),
-            )
-        }
-    }
-}
+internal fun mixArtworkColors(): List<Color> =
+    if (LocalDarkTheme.current) listOf(Color(0xFF6954A0), Color(0xFF2A2048))
+    else listOf(Color(0xFF8072B8), Color(0xFF49356F))
 
-/** 音乐回忆卡：月份大字 + 「回顾 · M月」副标（生成封面形态）。 */
 @Composable
-private fun RetrospectiveCard(monthKey: Int, onClick: () -> Unit) {
-    val year = Retrospective.yearOf(monthKey)
-    val month = Retrospective.monthOf(monthKey)
-    Box(
-        Modifier.size(width = 200.dp, height = 260.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.surfaceContainer,
-                    ),
-                ),
-            )
-            .clickable(onClick = onClick)
-            .padding(20.dp),
+internal fun monthArtworkColors(month: Int): List<Color> =
+    Retrospective.coverColors(month, LocalDarkTheme.current)
+
+@Composable
+private fun MemoryFeatureCard(title: String, colors: List<Color>, count: Int, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.size(140.dp),
+        shape = RoundedCornerShape(20.dp),
     ) {
-        Column(Modifier.align(Alignment.BottomStart), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(colors))) {
             TokiText(
-                "$month 月",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
+                title, Modifier.align(Alignment.TopStart).padding(16.dp),
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White.copy(alpha = 0.75f), fontWeight = FontWeight.Bold, maxLines = 1,
             )
             TokiText(
-                "回顾 · ${year}年${month}月",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                count.toString(),
+                Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.48f))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelMedium, color = Color.White,
             )
         }
     }

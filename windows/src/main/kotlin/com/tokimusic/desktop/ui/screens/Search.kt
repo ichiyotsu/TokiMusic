@@ -97,7 +97,8 @@ fun SearchScreen(
 ) {
     val query = state.searchQuery
     var filter by remember { mutableStateOf(SearchFilter.Songs) }
-    LaunchedEffect(query) {
+    val source = state.activeSearchSource()
+    LaunchedEffect(query, source) {
         delay(400)
         state.search(query)
     }
@@ -106,13 +107,13 @@ fun SearchScreen(
         delay(300)
         runCatching { focusRequester.requestFocus() }
     }
-    val noOnlineSource = state.enabledOnlineSources().isEmpty()
-    val source = state.searchSource
+    val noOnlineSource = source == null
     var lyricResults by remember { mutableStateOf<List<Song>>(emptyList()) }
     LaunchedEffect(query, filter, source) {
-        if (filter == SearchFilter.Lyrics) {
+        lyricResults = emptyList()
+        if (filter == SearchFilter.Lyrics && source == MusicSource.NETEASE) {
             delay(400)
-            state.searchLyrics(query) { lyricResults = it }
+            lyricResults = state.searchLyrics(query)
         }
     }
     val currentId = state.engine.current?.id

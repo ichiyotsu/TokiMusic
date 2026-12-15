@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,6 +61,7 @@ import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowDecoration
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -68,7 +70,8 @@ import com.tokimusic.desktop.platform.WindowCorners
 import com.tokimusic.desktop.platform.chooseDownloadFolder
 import com.tokimusic.desktop.ui.OnboardingKind
 import com.tokimusic.desktop.ui.ONBOARDING_CURRENT_VERSION
-import com.tokimusic.desktop.ui.StartupCanvas
+import com.tokimusic.desktop.ui.OnboardingCanvas
+import com.tokimusic.desktop.ui.STARTUP_BRAND_MILLIS
 import com.tokimusic.desktop.ui.StartupSetup
 import com.tokimusic.desktop.ui.onboardingKind
 import androidx.compose.animation.Crossfade
@@ -77,6 +80,8 @@ import kotlinx.coroutines.delay
 import com.tokimusic.desktop.ui.components.Avatar
 import com.tokimusic.desktop.ui.components.MiniPlayer
 import com.tokimusic.desktop.ui.components.MiniPlayerPro
+import com.tokimusic.desktop.ui.components.ListenTogetherPanel
+import com.tokimusic.desktop.ui.components.TwoDetentSheet
 import com.tokimusic.desktop.ui.components.MoreSheet
 import com.tokimusic.desktop.ui.components.NavCapsuleRow
 import com.tokimusic.desktop.ui.components.NavDest
@@ -183,12 +188,42 @@ private fun runApp() {
     prepareBundledLibVlc()
     application {
     val closeApp: () -> Unit = { exitApplication() }
+    var showSplash by remember { mutableStateOf(true) }
+    if (showSplash) {
+        Window(
+            onCloseRequest = closeApp,
+            title = "TokiMusic",
+            state = rememberWindowState(
+                position = WindowPosition(Alignment.Center),
+                size = DpSize(480.dp, 250.dp),
+            ),
+            decoration = WindowDecoration.Undecorated(),
+            transparent = true,
+            resizable = false,
+            focusable = false,
+        ) {
+            // Radius is in physical pixels, independent of Windows display scaling.
+            val radius = with(LocalDensity.current) { 75f.toDp() }
+            val dark = remember { com.tokimusic.desktop.data.api.DesktopApiSettings().darkTheme }
+            Box(Modifier.fillMaxSize().background(
+                if (dark) Color(0xFF171A20) else Color(0xFFFEFEFE),
+                RoundedCornerShape(radius),
+            ))
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                delay(STARTUP_BRAND_MILLIS)
+                showSplash = false
+            }
+        }
+        return@application
+    }
     // Default size routed through the minimum clamp so the floor has one
     // source of truth (LayoutMath).
     val (defaultW, defaultH) = LayoutMath.clampWindowSizeDp(1100f, 760f)
     val windowState = rememberWindowState(size = DpSize(defaultW.dp, defaultH.dp))
     val scope = rememberCoroutineScope()
     val state = remember { AppState(scope) }
+    DisposableEffect(state) { onDispose { state.dispose() } }
     Window(
         onCloseRequest = closeApp,
         title = "TokiMusic",
@@ -252,7 +287,6 @@ private fun FrameWindowScope.StartupHost(
     onCloseRequest: () -> Unit,
 ) {
     val motion = LocalDesktopMotion.current
-    var showingBrand by remember { mutableStateOf(true) }
     var kind by remember {
         mutableStateOf(onboardingKind(
             hasExistingData = state.settings.hasExistingData(),
@@ -263,22 +297,16 @@ private fun FrameWindowScope.StartupHost(
     }
     LaunchedEffect(Unit) {
         state.loadInitial()
-        // The logo must paint once, but offline/network loading never blocks startup.
-        withFrameNanos { }
-        delay(com.tokimusic.desktop.ui.STARTUP_BRAND_MILLIS)
-        showingBrand = false
     }
     Crossfade(
-        targetState = !showingBrand && kind == OnboardingKind.None,
+        targetState = kind == OnboardingKind.None,
         animationSpec = motion.tween(DesktopMotion.SurfaceMillis),
         label = "desktopStartup",
     ) { enterApp ->
         if (enterApp) {
             AppShell(state, windowState, onCloseRequest)
         } else {
-            val runningSetup = !showingBrand && kind != OnboardingKind.None
-            StartupCanvas(
-                runningSetup = runningSetup,
+            OnboardingCanvas(
                 windowChrome = {
                     WindowDragStrip(windowState, Modifier.align(Alignment.TopCenter))
                     Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp)) {
@@ -286,28 +314,26 @@ private fun FrameWindowScope.StartupHost(
                     }
                 },
             ) {
-                if (runningSetup) {
-                    StartupSetup(
-                        kind = kind,
-                        neteaseEnabled = state.neteaseEnabled,
-                        qqEnabled = state.qqEnabled,
-                        lightMode = !state.darkTheme,
-                        downloadFolderLabel = state.downloadFolder.path,
-                        onSourceChange = { netease, qq ->
-                            state.neteaseEnabled = netease
-                            state.qqEnabled = qq
-                        },
-                        onLightModeChange = { state.darkTheme = !it },
-                        onChooseDownloadFolder = {
-                            chooseDownloadFolder(window, state.downloadFolder)?.let(state::setDownloadFolder)
-                        },
-                        onFinish = {
-                            state.settings.onboardingShownVersion = ONBOARDING_CURRENT_VERSION
-                            state.settings.lastLaunchedVersionCode = ONBOARDING_CURRENT_VERSION
-                            kind = OnboardingKind.None
-                        },
-                    )
-                }
+                StartupSetup(
+                    kind = kind,
+                    neteaseEnabled = state.neteaseEnabled,
+                    qqEnabled = state.qqEnabled,
+                    lightMode = !state.darkTheme,
+                    downloadFolderLabel = state.downloadFolder.path,
+                    onSourceChange = { netease, qq ->
+                        state.neteaseEnabled = netease
+                        state.qqEnabled = qq
+                    },
+                    onLightModeChange = { state.darkTheme = !it },
+                    onChooseDownloadFolder = {
+                        chooseDownloadFolder(window, state.downloadFolder)?.let(state::setDownloadFolder)
+                    },
+                    onFinish = {
+                        state.settings.onboardingShownVersion = ONBOARDING_CURRENT_VERSION
+                        state.settings.lastLaunchedVersionCode = ONBOARDING_CURRENT_VERSION
+                        kind = OnboardingKind.None
+                    },
+                )
             }
         }
     }
@@ -343,7 +369,7 @@ private fun FrameWindowScope.AppShell(
             .clip(paneShape)
             .background(pageColor),
     ) {
-        val pad = LayoutMath.isPadLayout(maxWidth.value)
+        val pad = LayoutMath.isPadLayout(maxWidth.value) && maxWidth > maxHeight
         val page = state.page
         val isSecondLevel = page is Page.PlaylistDetail || page is Page.ArtistDetail ||
             page is Page.AlbumDetail || page == Page.LevelDetail ||
@@ -400,11 +426,13 @@ private fun FrameWindowScope.AppShell(
         // MiniPlayer Pro panel (Android root layer, 0127 item 12): opened by
         // the MiniPlayer's 1.5s long press, drawn over everything.
         var showMiniPro by remember { mutableStateOf(false) }
+        var miniSurfaceBounds by remember { mutableStateOf<Rect?>(null) }
         LaunchedEffect(page) { if (page == Page.Player) showMiniPro = false }
         // The player's More panel at the root layer (Android 0132 item
         // 12): opened by the player screen's More button, always about
         // the current song.
         var showMore by remember { mutableStateOf(false) }
+        var showTogether by remember { mutableStateOf(false) }
         var playerQueueStage by rememberSaveable { mutableStateOf(PlayerQueueStage.Closed) }
         LaunchedEffect(page) {
             if (page != Page.Player) playerQueueStage = PlayerQueueStage.Closed
@@ -413,6 +441,12 @@ private fun FrameWindowScope.AppShell(
         // the desktop has no Toast facility, so the same wording is
         // presented as a TokiDialog (0141 NOTES difference list).
         var moreNotice by remember { mutableStateOf<String?>(null) }
+        var playbackError by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(currentSong?.id, engine.error) {
+            playbackError = engine.error
+            delay(5_000)
+            playbackError = null
+        }
         // 启动检查更新的提示借道 moreNotice 的根层对话框呈现一次。
         LaunchedEffect(state.launchUpdateNotice) {
             state.launchUpdateNotice?.let {
@@ -576,17 +610,17 @@ private fun FrameWindowScope.AppShell(
                             )
                         }
                     }
-                    page == Page.Search && state.enabledOnlineSources().size >= 2 -> {
-                        // 搜索源选择器（Android SearchSourceButton 同位：
-                        // 顶栏右侧，≥2 个在线源开启时才出现）。桌面没有
-                        // 源品牌图标资源，用源名小胶囊呈现（视觉替换，
-                        // 见 NOTES）；点选后按原词在新源重搜。
+                    page == Page.Search -> {
+                        // 单源也显示来源；「音乐源」直达含登录与开关的我的面板。
                         {
                             androidx.compose.foundation.layout.Row(
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                             ) {
+                                androidx.compose.material3.TextButton(onClick = state::openMine) {
+                                    com.tokimusic.desktop.ui.components.TokiText("音乐源")
+                                }
                                 state.enabledOnlineSources().forEach { source ->
-                                    val selected = state.searchSource == source
+                                    val selected = state.activeSearchSource() == source
                                     val label = when (source) {
                                         com.tokimusic.desktop.data.MusicSource.NETEASE -> "网易云"
                                         com.tokimusic.desktop.data.MusicSource.QQ -> "QQ"
@@ -600,7 +634,6 @@ private fun FrameWindowScope.AppShell(
                                             )
                                             .clickable {
                                                 state.searchSource = source
-                                                state.search(state.searchQuery)
                                             }
                                             .padding(horizontal = 14.dp, vertical = 8.dp),
                                     ) {
@@ -696,6 +729,7 @@ private fun FrameWindowScope.AppShell(
                     ) 1f else 0f,
                     onHeight = { measuredChrome = it },
                     onProTrigger = { showMiniPro = true },
+                    onMiniSurfaceBounds = { miniSurfaceBounds = it },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -723,6 +757,7 @@ private fun FrameWindowScope.AppShell(
                     coverColors = playerCoverColors,
                     pad = pad,
                     onClose = { showMiniPro = false },
+                    miniBounds = miniSurfaceBounds,
                 )
             }
 
@@ -730,24 +765,47 @@ private fun FrameWindowScope.AppShell(
             if (showMore && currentSong != null) {
                 MoreSheet(
                     state = state,
-                    song = currentSong,
                     coverColors = playerCoverColors,
-                    castActive = false,
                     onPlayNext = {
                         state.playNext(currentSong)
                         showMore = false
                         moreNotice = "已加入下一首播放"
                     },
-                    onCast = {
+                    onListenTogether = {
                         showMore = false
-                        // Android opens the system cast chooser; the
-                        // desktop has no cast facility, so the same
-                        // Android fallback wording is presented.
-                        moreNotice = "投放功能尚未接入"
+                        showTogether = true
                     },
                     onDismiss = { showMore = false },
                     docked = pad,
                 )
+            }
+
+            if (showTogether) {
+                TwoDetentSheet(
+                    onDismiss = { showTogether = false },
+                    initiallyExpanded = true,
+                ) {
+                    Column(Modifier.padding(horizontal = 24.dp)) {
+                        ListenTogetherPanel(
+                            controller = state.listenTogether,
+                            loggedIn = state.profile != null && state.neteaseEnabled,
+                            currentNeteaseSongId = currentSong
+                                ?.takeIf { it.source == com.tokimusic.desktop.data.MusicSource.NETEASE }?.id,
+                            modifier = Modifier.weight(1f),
+                        )
+                        state.roomNotice?.let {
+                            com.tokimusic.desktop.ui.components.TokiText(
+                                it, modifier = Modifier.padding(bottom = 16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            LaunchedEffect(state.roomNotice, showTogether) {
+                if (!showTogether) state.roomNotice?.let {
+                    moreNotice = it
+                    state.dismissRoomNotice()
+                }
             }
 
             // ---- Song actions (root layer): long-pressing a song row
@@ -766,6 +824,19 @@ private fun FrameWindowScope.AppShell(
                     },
                     docked = pad,
                 )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = playbackError != null,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp).padding(bottom = bottomPadding + 12.dp),
+                enter = androidx.compose.animation.fadeIn(motion.tween(DesktopMotion.FeedbackMillis)),
+                exit = androidx.compose.animation.fadeOut(motion.tween(DesktopMotion.FeedbackMillis)),
+            ) {
+                // Retain the outgoing text during the short exit animation.
+                var text by remember { mutableStateOf(playbackError.orEmpty()) }
+                playbackError?.let { value -> androidx.compose.runtime.SideEffect { text = value } }
+                androidx.compose.material3.Snackbar { com.tokimusic.desktop.ui.components.TokiText(text) }
             }
 
             moreNotice?.let { notice ->
@@ -843,6 +914,7 @@ private fun BottomChrome(
     miniShadowAlpha: Float = 0f,
     onHeight: (Dp) -> Unit,
     onProTrigger: () -> Unit,
+    onMiniSurfaceBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -869,6 +941,7 @@ private fun BottomChrome(
                 onNext = { state.nextTrack() },
                 onPrevious = { state.previousTrack() },
                 onProTrigger = onProTrigger,
+                onSurfaceBounds = onMiniSurfaceBounds,
                 theme = state.detailHeaderTheme,
                 shadowAlpha = miniShadowAlpha,
             )

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,13 +48,16 @@ import com.tokimusic.desktop.data.DemoData
 import com.tokimusic.desktop.data.Song
 import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.DetailPlayControls
+import com.tokimusic.desktop.ui.components.detailTrackItems
+import com.tokimusic.desktop.ui.components.DetailInfoHeader
 import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
-import com.tokimusic.desktop.ui.components.DownloadStatusDialog
+import com.tokimusic.desktop.ui.components.TrackDownloadDialog
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.components.formatTotalDurationMs
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.padDetailPalette
 import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.detailGradientColorAt
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
@@ -108,7 +110,9 @@ fun AlbumDetailScreen(
     val (album, tracks) = detail ?: (Album(albumId, "加载中…") to emptyList())
     LaunchedEffect(album.name) { onTitle(album.name) }
     val coverColors = rememberCoverColors(album.coverUrl)
-    val detailTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
+    val lightMode = !LocalDarkTheme.current
+    val detailTheme = if (pad) padDetailPalette(coverColors, lightMode).controls
+        else detailCoverThemeFor(coverColors, lightMode)
     LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     var showDownloadStatus by remember(albumId) { mutableStateOf(false) }
     val totalMs = tracks.sumOf { it.durationMs }
@@ -142,62 +146,68 @@ fun AlbumDetailScreen(
             }
         },
         titleBlock = {
-            val albumArtistId = tracks.firstOrNull()?.artists?.firstOrNull()?.id
-            if (album.artistText.isNotBlank()) {
-                TokiText(
-                    album.artistText,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = detailTheme.titleDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (albumArtistId != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { state.openArtist(albumArtistId) }
-                    } else {
-                        Modifier
-                    },
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-            TokiText(
-                album.name,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                fontFamily = fontFamilyForText(album.name),
-                color = detailTheme.title,
-                maxLines = Int.MAX_VALUE,
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (tracks.isNotEmpty()) {
-                    DetailPlayControls(
-                        playMode = state.playMode,
-                        modeButtonBg = coverColors.onCoverButtonBg(),
-                        modeIconTint = detailTheme.onContainer,
-                        onPlayAll = { state.playSongs(tracks, 0, "album:$albumId", album.name) },
-                        onToggleMode = {
-                            state.playMode = com.tokimusic.desktop.player.nextModeAfterSingleButtonTap(state.playMode)
-                        },
-                        onDownload = { showDownloadStatus = true },
-                        theme = detailTheme,
+            DetailInfoHeader(
+                wide = pad,
+                phoneMetadataInline = true,
+                info = {
+                    val albumArtistId = tracks.firstOrNull()?.artists?.firstOrNull()?.id
+                    if (album.artistText.isNotBlank()) {
+                        TokiText(
+                            album.artistText,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = detailTheme.titleDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (albumArtistId != null) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { state.openArtist(albumArtistId) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    TokiText(
+                        album.name,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamilyForText(album.name),
+                        color = detailTheme.title,
+                        maxLines = Int.MAX_VALUE,
                     )
-                    Spacer(Modifier.width(16.dp))
-                }
-                TokiText(
-                    "$count 首 · ${formatTotalDurationMs(totalMs)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = detailTheme.titleDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                },
+                controls = if (tracks.isNotEmpty()) {
+                    {
+                        DetailPlayControls(
+                            playMode = state.playMode,
+                            modeButtonBg = coverColors.onCoverButtonBg(),
+                            modeIconTint = detailTheme.onContainer,
+                            onPlayAll = { state.playSongs(tracks, 0, "album:$albumId", album.name) },
+                            onToggleMode = {
+                                state.playMode = com.tokimusic.desktop.player.nextModeAfterSingleButtonTap(state.playMode)
+                            },
+                            onDownload = { showDownloadStatus = true },
+                            theme = detailTheme,
+                        )
+                    }
+                } else null,
+                metadata = {
+                    TokiText(
+                        "$count 首 · ${formatTotalDurationMs(totalMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = detailTheme.titleDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
         },
         listContent = {
-            itemsIndexed(tracks) { i, song ->
+            detailTrackItems(tracks, wide = pad) { song, i, segmentIndex, segmentSize ->
                 DetailSongRow(
-                    song, i, tracks.size,
+                    song, segmentIndex, segmentSize,
                     rowBackground = coverColors.onCoverButtonBg(),
                     theme = detailTheme,
                     isCurrent = song.id == state.engine.current?.id,
@@ -219,6 +229,6 @@ fun AlbumDetailScreen(
         },
     )
     if (showDownloadStatus) {
-        DownloadStatusDialog(album.name, count) { showDownloadStatus = false }
+        TrackDownloadDialog(state, album.name, tracks) { showDownloadStatus = false }
     }
 }

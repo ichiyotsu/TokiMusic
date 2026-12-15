@@ -986,6 +986,7 @@ class QqClient(
             // 0147：file.media_mid 是 GetVkey 文件名的真名（见
             // qqFilenameFor）；旧解析完全没读 file 对象。
             mediaMid = obj.optJSONObject("file")?.optString("media_mid", "").orEmpty(),
+            genre = explicitGenre(obj),
         )
     }
 

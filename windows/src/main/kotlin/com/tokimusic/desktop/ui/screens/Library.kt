@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -595,6 +596,12 @@ private fun AlbumRow(state: AppState, album: Album) {
  */
 @Composable
 private fun LocalLibraryContent(state: AppState, topPadding: Dp, bottomPadding: Dp) {
+    val folder = state.downloadFolder
+    val revision by com.tokimusic.desktop.player.TrackDownloads.revision.collectAsState()
+    var downloaded by remember(folder) { mutableStateOf(emptyList<com.tokimusic.desktop.data.Song>()) }
+    LaunchedEffect(folder, revision) {
+        downloaded = withContext(Dispatchers.IO) { com.tokimusic.desktop.player.TrackDownloads.list(folder) }
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var scanning by remember { mutableStateOf(false) }
     var scanNote by remember { mutableStateOf<String?>(null) }
@@ -615,7 +622,7 @@ private fun LocalLibraryContent(state: AppState, topPadding: Dp, bottomPadding: 
                         style = MaterialTheme.typography.titleMedium,
                     )
                     TokiText(
-                        scanNote ?: "导入后保存在本机，离线可播",
+                        scanNote ?: "导入只记录文件位置，原文件仍在时可离线播放",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -664,6 +671,19 @@ private fun LocalLibraryContent(state: AppState, topPadding: Dp, bottomPadding: 
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
+                }
+            }
+        }
+        if (downloaded.isNotEmpty()) {
+            item {
+                TokiText("已下载 ${downloaded.size} 首", modifier = Modifier.padding(horizontal = 24.dp),
+                    style = MaterialTheme.typography.titleMedium)
+            }
+            itemsIndexed(downloaded) { i, song ->
+                SongRow(song, onLongPress = { state.openSongActions(it) },
+                    isCurrent = state.engine.current?.let { it.source == song.source && it.id == song.id } == true,
+                    isPlaying = state.engine.playing) {
+                    state.playSongs(downloaded, i, sourceKey = "downloads", sourceName = "已下载")
                 }
             }
         }

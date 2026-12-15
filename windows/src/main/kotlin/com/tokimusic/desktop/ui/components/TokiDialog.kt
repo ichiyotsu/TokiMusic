@@ -5,6 +5,12 @@ import com.tokimusic.desktop.ui.theme.DesktopMotion
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -37,7 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 
@@ -78,47 +84,52 @@ fun TokiDialog(
     val motion = LocalDesktopMotion.current
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .focusRequester(focusRequester)
-            .focusable()
-            .onKeyEvent { event ->
+            .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
                     onDismiss()
                     true
                 } else {
                     false
                 }
-            },
+            }.focusRequester(focusRequester).focusable(),
         contentAlignment = Alignment.Center,
     ) {
+        val wide = useWidePopup(maxWidth.value, maxHeight.value)
         // Scrim: M3 dialog scrim (black 32%); a click outside the card
         // dismisses, as the native dialog did.
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.32f))
+                .background(Color.Black.copy(alpha = if (wide) 0f else 0.32f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { onDismiss() },
         )
         val entrance = remember(motion) { MutableTransitionState(!motion.enabled).apply { targetState = true } }
+        Box(
+            Modifier.align(if (wide) AbsoluteAlignment.CenterRight else Alignment.Center)
+                .fillMaxWidth(if (wide) PopupWidthFraction else 1f)
+                .fillMaxHeight().padding(if (wide) PopupInset else 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
         AnimatedVisibility(
             visibleState = entrance,
-            enter = fadeIn(motion.tween(DesktopMotion.SurfaceMillis)),
+            enter = fadeIn(motion.tween(DesktopMotion.SurfaceMillis)) +
+                scaleIn(motion.spring(0.95f, 380f), initialScale = 0.92f),
         ) {
             Surface(
                 modifier = modifier
-                    .padding(horizontal = 24.dp)
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = if (wide) 480.dp else 440.dp)
                     .fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(PopupRadius),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
-                Column(Modifier.padding(24.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
                     Icon(
                         icon,
                         contentDescription = null,
@@ -160,6 +171,7 @@ fun TokiDialog(
                     }
                 }
             }
+        }
         }
     }
 }

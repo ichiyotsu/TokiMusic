@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +20,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -39,9 +44,6 @@ import com.tokimusic.desktop.ui.theme.LocalDarkTheme
 import com.tokimusic.desktop.ui.theme.MiniPlayerGlassBackdrop
 import com.tokimusic.desktop.ui.theme.moreSheetGlassVeil
 
-/** Android MiniProDockedWidthDp (PlayerScreen.kt): the Pad docked Pro panel width. */
-internal const val MiniProDockedWidthDp = 560
-
 /**
  * MiniPlayer Pro, ported from Android PlayerScreen.kt MiniPlayerPro
  * (0127 item 12, reworked 0132 items 9/12). Long-pressing the MiniPlayer
@@ -50,8 +52,8 @@ internal const val MiniProDockedWidthDp = 560
  * sheet's glass recipe (MiniPlayer glass + moreSheetGlassVeil) with the
  * same 0.32 black scrim and the same self-drawn drag handle (32×4dp).
  *
- * Pad form: docked bottom-right — 560dp wide, 72% high, 24dp margins,
- * 28dp corners; inside, the right half carries the current cover blurred
+ * Pad form: top-right aligned to the measured MiniPlayer, 72% high,
+ * 12dp top inset and 28dp corners; the right half carries the current cover blurred
  * (48dp, scaled 1.25) under a horizontal fade, lyrics occupy the left
  * half only. Phone form: top half-height panel, bottom corners 28dp,
  * lyrics full-bleed. Closing: scrim tap (Android also has the system
@@ -64,6 +66,7 @@ fun MiniPlayerPro(
     coverColors: CoverColors,
     onClose: () -> Unit,
     pad: Boolean = false,
+    miniBounds: Rect? = null,
 ) {
     val engine = state.engine
     val song = engine.current
@@ -124,17 +127,24 @@ fun MiniPlayerPro(
             }
         }
         if (pad) {
-            // 0132 第 12 条 (2)：Pad 右下停靠面板（宽 560dp、高 72%）；
-            // 第 9 条的模糊封面右半幅层保留在面板内（玻璃之上、歌词之下）。
-            Box(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 24.dp)
-                    .width(MiniProDockedWidthDp.dp).fillMaxHeight(0.72f)
-                    .clip(RoundedCornerShape(28.dp))
+            var rootLeftPx by remember { mutableFloatStateOf(0f) }
+            BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned {
+                rootLeftPx = it.positionInRoot().x
+            }) {
+                val bounds = miniBounds?.takeIf { it.width > 0f && it.right > rootLeftPx }
+                val rightInset = bounds?.let {
+                    (maxWidth - with(density) { (it.right - rootLeftPx).toDp() }).coerceAtLeast(0.dp)
+                } ?: PopupInset
+                val width = bounds?.let { with(density) { it.width.toDp() } } ?: maxWidth * PopupWidthFraction
+                Box(
+                    Modifier.align(Alignment.TopEnd)
+                    .padding(top = 56.dp + PopupInset, end = rightInset)
+                    .width(width.coerceAtMost((maxWidth - rightInset).coerceAtLeast(0.dp))).fillMaxHeight(0.72f)
+                    .clip(RoundedCornerShape(PopupRadius))
                     .onSizeChanged { panelHeightPx = it.height },
             ) {
                 MiniPlayerGlassBackdrop(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(PopupRadius),
                     veil = proVeil,
                     modifier = Modifier.matchParentSize(),
                 )
@@ -156,6 +166,7 @@ fun MiniPlayerPro(
                     )
                 }
                 proContent()
+            }
             }
         } else {
             // 手机：顶部半屏面板（0128 形态），同款玻璃底 + 拖柄。

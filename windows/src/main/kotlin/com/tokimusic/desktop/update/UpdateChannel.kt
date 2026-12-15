@@ -96,6 +96,7 @@ private fun pickExeUrl(release: JSONObject, tag: String, names: Set<String>): St
     val assets = release.optJSONArray("assets") ?: return null
     for (i in 0 until assets.length()) {
         val asset = assets.optJSONObject(i) ?: continue
+        if (asset.optString("state") != "uploaded" || asset.optLong("size") <= 0L) continue
         val name = asset.optString("name")
         val url = asset.optString("browser_download_url")
         if (name in names && isOfficialExeUrl(url, tag, name)) return url
@@ -141,36 +142,54 @@ fun evaluateUpdate(
 private const val RELEASES_URL =
     "https://api.github.com/repos/ichiyotsu/tokimusic/releases?per_page=30"
 
+private const val MAX_RELEASE_PAGES = 3
+
+internal data class ReleasePage(val json: String, val hasNext: Boolean)
+
+internal fun checkReleasePages(
+    channel: UpdateChannel,
+    currentVersion: String,
+    readPage: (Int) -> ReleasePage,
+): UpdateCheckResult = runCatching {
+    var latest: ChannelRelease? = null
+    for (page in 1..MAX_RELEASE_PAGES) {
+        val result = readPage(page)
+        val candidate = when (channel) {
+            UpdateChannel.STANDARD -> pickLatestStandardRelease(result.json)
+            UpdateChannel.TEST -> pickLatestTestRelease(result.json)
+        }
+        if (candidate != null && (latest == null ||
+            evaluateUpdate(channel, latest.version, candidate) is UpdateCheckResult.UpdateAvailable)
+        ) {
+            latest = candidate
+        }
+        if (!result.hasNext) return@runCatching evaluateUpdate(channel, currentVersion, latest)
+    }
+    // An incomplete scan can still prove an update exists, but not that we're up to date.
+    val result = evaluateUpdate(channel, currentVersion, latest)
+    if (result is UpdateCheckResult.UpToDate) UpdateCheckResult.Failed else result
+}.getOrElse { UpdateCheckResult.Failed }
+
 /** 查一次更新（按包名分渠道）；失败返回 Failed。 */
 suspend fun checkForUpdate(
     currentVersion: String = APP_VERSION,
     packageName: String = APP_PACKAGE_NAME,
 ): UpdateCheckResult = withContext(Dispatchers.IO) {
-    val channel = updateChannelForPackage(packageName)
-    runCatching {
-        for (page in 1..3) {
-            val conn = java.net.URI("$RELEASES_URL&page=$page").toURL()
-                .openConnection() as HttpURLConnection
-            val text: String
-            val hasNext: Boolean
-            try {
-                conn.setRequestProperty("User-Agent", "TokiMusic-Desktop")
-                conn.setRequestProperty("Accept", "application/vnd.github+json")
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 10_000
-                if (conn.responseCode !in 200..299) return@runCatching UpdateCheckResult.Failed
-                text = conn.inputStream.bufferedReader().use { it.readText() }
-                hasNext = conn.getHeaderField("Link").orEmpty().contains("rel=\"next\"")
-            } finally {
-                conn.disconnect()
-            }
-            val candidate = when (channel) {
-                UpdateChannel.STANDARD -> pickLatestStandardRelease(text)
-                UpdateChannel.TEST -> pickLatestTestRelease(text)
-            }
-            if (candidate != null) return@runCatching evaluateUpdate(channel, currentVersion, candidate)
-            if (!hasNext) break
+    checkReleasePages(updateChannelForPackage(packageName), currentVersion) { page ->
+        val conn = java.net.URI("$RELEASES_URL&page=$page").toURL()
+            .openConnection() as HttpURLConnection
+        try {
+            conn.setRequestProperty("User-Agent", "TokiMusic-Desktop")
+            conn.setRequestProperty("Accept", "application/vnd.github+json")
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 10_000
+            check(conn.responseCode in 200..299)
+            ReleasePage(
+                conn.inputStream.bufferedReader().use { it.readText() },
+                conn.getHeaderField("Link").orEmpty().contains("rel=\"next\""),
+            )
+        } finally {
+            conn.disconnect()
         }
-        UpdateCheckResult.UpToDate
-    }.getOrElse { UpdateCheckResult.Failed }
+    }
 }

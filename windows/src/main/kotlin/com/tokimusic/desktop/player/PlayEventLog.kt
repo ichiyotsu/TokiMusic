@@ -115,6 +115,10 @@ class PlayEventLog(
     private val aggFile: File = File(file.parentFile, "monthly-agg.json")
 
     @Synchronized
+    fun memorySnapshot(): Pair<List<PlayEvent>, List<MonthlySongAgg>> =
+        loadAll() to monthlySongAggregates()
+
+    @Synchronized
     fun monthlySongAggregates(): List<MonthlySongAgg> {
         val o = loadAgg()
         val arr = o.optJSONArray("songs") ?: return emptyList()

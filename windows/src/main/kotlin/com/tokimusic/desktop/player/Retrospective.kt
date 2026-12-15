@@ -69,11 +69,13 @@ object Retrospective {
         songAggregates: List<MonthlySongAgg>,
         nowMs: Long,
         limit: Int = TOP_LIMIT,
+        includeCurrent: Boolean = false,
+        minimumDistinct: Int = MIN_DISTINCT_SONGS,
     ): List<Pair<Int, List<PlayCount>>> {
         val current = monthKey(nowMs)
         val merged = HashMap<Int, HashMap<Pair<Long, String>, PlayCount>>()
         fun add(monthKey: Int, pc: PlayCount) {
-            if (monthKey >= current) return
+            if (monthKey > current || (monthKey == current && !includeCurrent)) return
             val bySong = merged.getOrPut(monthKey) { HashMap() }
             val key = pc.songId to pc.source
             val cur = bySong[key]
@@ -86,7 +88,7 @@ object Retrospective {
             add(agg.monthKey, PlayCount(agg.songId, agg.source, agg.plays, agg.seconds))
         }
         return merged.mapNotNull { (key, bySong) ->
-            if (bySong.size < MIN_DISTINCT_SONGS) return@mapNotNull null
+            if (bySong.size < minimumDistinct) return@mapNotNull null
             val top = bySong.values
                 .sortedWith(compareByDescending<PlayCount> { it.plays }.thenByDescending { it.seconds })
                 .take(limit)

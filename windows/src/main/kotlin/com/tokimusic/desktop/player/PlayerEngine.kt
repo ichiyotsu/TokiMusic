@@ -5,7 +5,6 @@ import javazoom.jl.decoder.Bitstream
 import javazoom.jl.decoder.Decoder
 import javazoom.jl.decoder.SampleBuffer
 import java.io.BufferedInputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
@@ -118,8 +117,10 @@ class PlayerEngine(
 
     fun toggle() {
         if (current == null) return
-        // Finished / errored / stopped: nothing to toggle (0138 behaviour).
-        if (!playing && !paused) return
+        if (!playing && !paused) {
+            playAt(index)
+            return
+        }
         paused = !paused
         playing = !paused
         if (activeRoute == PlaybackRoute.VLC) vlc.setPaused(paused)
@@ -129,20 +130,27 @@ class PlayerEngine(
     fun next() { if (index + 1 < queue.size) playAt(index + 1) }
     fun previous() { if (index - 1 >= 0) playAt(index - 1) }
 
-    fun seekTo(ms: Long) {
+    fun seekTo(ms: Long) = seekWithPlayback(ms, null)
+
+    /** Room sync may explicitly request play or pause without restarting as audible playback. */
+    fun seekWithPlayback(ms: Long, shouldPlay: Boolean?) {
         val song = current ?: return
+        val playAfterSeek = shouldPlay ?: playing
         if (activeRoute == PlaybackRoute.VLC && vlc.isStarted) {
-            // libVLC seeks in place — no stream restart needed.
+            paused = !playAfterSeek
+            playing = playAfterSeek
+            vlc.setPaused(paused)
             positionMs = ms
             vlc.seekTo(ms)
             onStateChanged()
             return
         }
-        val wasPlaying = playing || paused
+        val hadSession = playing || paused || shouldPlay != null
         stopInternal()
         positionMs = ms
-        if (wasPlaying) {
-            playing = true; paused = false
+        if (hadSession) {
+            playing = playAfterSeek
+            paused = !playAfterSeek
             val gen = generation
             onStateChanged()
             worker = thread(name = "toki-player", isDaemon = true) { resolveAndPlay(song, gen, skipUntilMs = ms) }
@@ -189,7 +197,10 @@ class PlayerEngine(
         }
         if (url.isNullOrBlank()) {
             if (gen == generation) {
-                error = "这首歌暂时没有可播放的地址"
+                error = if (song.source == com.tokimusic.desktop.data.MusicSource.LOCAL)
+                    "找不到本地音频文件。请接回设备或重新导入文件夹。"
+                else
+                    "这首歌暂时无法播放。请检查网络和音乐源登录状态。"
                 playing = false
                 onStateChanged()
             }
@@ -199,32 +210,36 @@ class PlayerEngine(
         when (PlaybackRoutes.forUrl(url)) {
             PlaybackRoute.JLAYER -> {
                 activeRoute = PlaybackRoute.JLAYER
-                runJLayerStream(url, skipUntilMs)
+                runJLayerStream(url, skipUntilMs, gen)
             }
             PlaybackRoute.VLC -> {
                 activeRoute = PlaybackRoute.VLC
                 // Errors (incl. libVLC missing) arrive via the onError callback.
-                vlc.start(gen, url)
+                vlc.start(gen, url, startPaused = paused, startMs = skipUntilMs)
             }
         }
     }
 
-    private fun runJLayerStream(url: String, skipUntilMs: Long) {
+    private fun runJLayerStream(url: String, skipUntilMs: Long, generationAtStart: Int) {
         var line: javax.sound.sampled.SourceDataLine? = null
+        var input: BufferedInputStream? = null
+        fun isCurrent() = !stopRequested && generation == generationAtStart
         try {
-            val conn = URI(url).toURL().openConnection() as HttpURLConnection
+            val conn = URI(url).toURL().openConnection()
             conn.setRequestProperty("User-Agent", "Mozilla/5.0")
             conn.connectTimeout = 10_000
             conn.readTimeout = 20_000
-            val input = BufferedInputStream(conn.inputStream)
-            val bitstream = Bitstream(input)
+            val audio = BufferedInputStream(conn.inputStream)
+            input = audio
+            val bitstream = Bitstream(audio)
             val decoder = Decoder()
             var samplesDecoded = 0L
             var format: AudioFormat? = null
-            while (!stopRequested) {
-                while (paused && !stopRequested) Thread.sleep(40)
-                if (stopRequested) break
+            while (isCurrent()) {
+                while (paused && isCurrent()) Thread.sleep(40)
+                if (!isCurrent()) break
                 val header = bitstream.readFrame() ?: break
+                if (!isCurrent()) break
                 val buffer = decoder.decodeFrame(header, bitstream) as SampleBuffer
                 if (format == null) {
                     format = AudioFormat(buffer.sampleFrequency.toFloat(), 16, buffer.channelCount, true, false)
@@ -245,16 +260,17 @@ class PlayerEngine(
                 bitstream.closeFrame()
                 onStateChanged()
             }
-            line?.drain()
-            if (!stopRequested && playing) onBackendEnded()
-        } catch (e: Exception) {
-            if (!stopRequested) {
-                error = "播放失败：${e.message ?: "网络或解码错误"}"
+            if (isCurrent()) line?.drain()
+            if (isCurrent() && playing) onBackendEnded()
+        } catch (_: Exception) {
+            if (isCurrent()) {
+                error = "播放失败。请检查网络、音频格式和输出设备。"
                 playing = false
                 onStateChanged()
             }
         } finally {
             runCatching { line?.close() }
+            runCatching { input?.close() }
         }
     }
 }

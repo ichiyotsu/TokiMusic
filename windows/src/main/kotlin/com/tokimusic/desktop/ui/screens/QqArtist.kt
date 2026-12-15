@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,12 +35,14 @@ import com.tokimusic.desktop.data.api.QqClient
 import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.Avatar
 import com.tokimusic.desktop.ui.components.SectionTitle
+import com.tokimusic.desktop.ui.components.detailTrackItems
 import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
 import com.tokimusic.desktop.ui.components.DetailTitle
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.components.TokiText
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.padDetailPalette
 import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.tokiPageColor
@@ -77,7 +78,9 @@ fun QqArtistScreen(
     }
     LaunchedEffect(detail?.name) { detail?.name?.let { onTitle(it) } }
     val coverColors = rememberCoverColors(detail?.picUrl ?: "")
-    val detailTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
+    val lightMode = !LocalDarkTheme.current
+    val detailTheme = if (pad) padDetailPalette(coverColors, lightMode).controls
+        else detailCoverThemeFor(coverColors, lightMode)
     LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     if (!loaded) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -124,9 +127,9 @@ fun QqArtistScreen(
         listContent = {
             if (d.songs.isNotEmpty()) {
                 item { SectionTitle("热门歌曲") }
-                itemsIndexed(d.songs) { i, song ->
+                detailTrackItems(d.songs, wide = pad) { song, i, segmentIndex, segmentSize ->
                     DetailSongRow(
-                        song, i, d.songs.size,
+                        song, segmentIndex, segmentSize,
                         rowBackground = MaterialTheme.colorScheme.surfaceContainer,
                         theme = detailTheme,
                         isCurrent = song.id == state.engine.current?.id,

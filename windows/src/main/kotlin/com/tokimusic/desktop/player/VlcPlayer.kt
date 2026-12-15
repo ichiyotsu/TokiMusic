@@ -38,14 +38,18 @@ class VlcPlayer(
      * Start playing [url] as session [tag]. Returns false (after reporting
      * through [onError]) when libVLC is unavailable or the media won't open.
      */
-    fun start(tag: Int, url: String): Boolean {
+    fun start(tag: Int, url: String, startPaused: Boolean = false, startMs: Long = 0): Boolean {
         val p = ensurePlayer()
         if (p == null) {
             onError(tag, "播放失败：未找到 VLC 播放组件（libVLC），此格式暂时无法播放")
             return false
         }
         currentTag = tag
-        val opened = runCatching { p.media().play(url) }.getOrDefault(false)
+        val options = buildList {
+            if (startMs > 0) add(":start-time=${startMs / 1000.0}")
+            if (startPaused) add(":start-paused")
+        }
+        val opened = runCatching { p.media().play(url, *options.toTypedArray()) }.getOrDefault(false)
         if (!opened) {
             onError(tag, "播放失败：VLC 无法打开该地址")
             return false

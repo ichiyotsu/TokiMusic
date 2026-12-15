@@ -17,9 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.TextFields
@@ -31,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,105 +42,77 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tokimusic.desktop.AppState
-import com.tokimusic.desktop.data.Song
 import com.tokimusic.desktop.ui.theme.CoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
 import com.tokimusic.desktop.ui.theme.MiniPlayerGlassBackdrop
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
-import com.tokimusic.desktop.ui.theme.TokiDarkSheetTheme
+import com.tokimusic.desktop.ui.theme.LocalTokiSheetGlass
+import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
+import com.tokimusic.desktop.ui.theme.compositeOver
 import com.tokimusic.desktop.ui.theme.TokiSheetGlassStyle
 import com.tokimusic.desktop.ui.theme.sheetButtonTheme
 import com.tokimusic.desktop.ui.theme.tokiPageColor
 import kotlin.math.roundToInt
 
-/**
- * 播放器「更多」面板（批次 B 第 7 项 + 批次 D Pad 5）：手机/Pad
- * 同装两档底部 sheet（本体全宽贴窗口底边、内容限宽 640dp 居中、
- * 2/3 + 撑满），黑底低模糊合成、内容恒深色系、按钮/卡片走封面
- * 主题色（深色系）。在壳根层渲染，恒关于当前歌曲。投放桌面无
- * 设施，[castActive] 恒 false、点击如实提示。
- */
+/** Current-song actions and lyric settings follow the Android Pad floating-panel layout. */
 @Composable
 fun MoreSheet(
     state: AppState,
-    song: Song,
     coverColors: CoverColors,
-    castActive: Boolean,
     onPlayNext: () -> Unit,
-    onCast: () -> Unit,
+    onListenTogether: () -> Unit,
     onDismiss: () -> Unit,
     docked: Boolean = false,
 ) {
-    @Suppress("UNUSED_EXPRESSION") docked
-    val sheetTheme = sheetButtonTheme(coverColors)
+    val theme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
     val backdrop = tokiPageColor()
-    TokiDarkSheetTheme(
-        TokiSheetGlassStyle(
-            veilColor = sheetTheme.containerStrong,
-            accentColor = sheetTheme.accent,
-            accentOnColor = sheetTheme.accentOn,
-            contentColor = sheetTheme.onContainer,
-            backdrop = backdrop,
-        ),
-    ) {
-        TwoDetentSheet(onDismiss = onDismiss, contentMaxWidth = 640.dp) {
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
-                item { MoreSheetPanelContent(state, song, castActive, onPlayNext, onCast) }
+    val panelColor = compositeOver(theme.container.copy(alpha = 0.88f), backdrop)
+    val scheme = MaterialTheme.colorScheme.copy(
+        primary = theme.accent,
+        onPrimary = theme.accentOn,
+        primaryContainer = theme.containerStrong,
+        onPrimaryContainer = theme.onContainer,
+        surface = panelColor,
+        onSurface = theme.onContainer,
+        onSurfaceVariant = theme.onContainer.copy(alpha = 0.80f),
+        surfaceContainerHighest = theme.containerStrong,
+    )
+    MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(
+            LocalTokiSheetGlass provides TokiSheetGlassStyle(
+                veilColor = theme.containerStrong,
+                accentColor = theme.accent,
+                accentOnColor = theme.accentOn,
+                contentColor = theme.onContainer,
+                backdrop = panelColor,
+            ),
+        ) {
+            TwoDetentSheet(
+                onDismiss = onDismiss,
+                contentMaxWidth = 640.dp,
+                initiallyExpanded = docked,
+                panelColor = panelColor,
+            ) {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+                    item { MoreSheetPanelContent(state, onPlayNext, onListenTogether) }
+                }
             }
         }
     }
 }
 
-/**
- * 「更多」面板内容（Android MoreSheetPanelContent，两种形态共用一份）：
- * 拖柄 + 头部（封面 56 圆角 16 + 歌名 + 「歌手 · 专辑 · 时长」行）+
- * 操作组（Single 卡内两格：投放 / 下一首播放，中间 1dp×32dp 分隔）+
- * 歌词设定组（翻译 / 罗马音 / 逐字高亮 / 歌词模糊四开关 + 逐字时序行）。
- * 开关与滑杆直接写 AppState 的持久化状态（与设置页歌词组同一批存储
- * 值，改完立即生效——本节点把卡拉OK / 距离模糊 / 时移三参数的写入点
- * 接在这里）。头部行首的源图标桌面未移植（无来源字段与品牌图标资源，
- * 与 Home 新歌行同口径，见 0141 差异清单第 8 条）。
- */
+/** Do not repeat the song title or art already shown on the player under the panel. */
 @Composable
 private fun MoreSheetPanelContent(
     state: AppState,
-    song: Song,
-    castActive: Boolean,
     onPlayNext: () -> Unit,
-    onCast: () -> Unit,
+    onListenTogether: () -> Unit,
 ) {
     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-        // 封面的上边距与左边距对齐（0126 第 6 项）：左边距 = 本列 24dp；
-        // 上边距 = 拖柄区 16（上）+ 4（柄高）+ 4（下）= 24dp。
-        Spacer(Modifier.height(8.dp))
-        // 右侧信息列顶端与封面顶端对齐（0124 第 6 项口径）。
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AsyncCover(song.picUrl, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
-            Column(Modifier.weight(1f)) {
-                TokiText(song.name, fontFamily = fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // 0128 第 4 条：文本 =「歌手 · 专辑 · 时长」；专辑为空整段
-                // 省略，时长为 0 时省略（发行日期已自本行移除）。
-                TokiText(
-                    listOf(
-                        song.artistText,
-                        song.albumName,
-                        if (song.durationMs > 0) formatDuration(song.durationMs) else "",
-                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = fontFamilyForText(song.artistText),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        // 操作组（0126 第 4 项）：一张 Single 卡内两格 + 中间细分隔线，
-        // 格高 64dp（行高标准）。喜欢不在此面板（走播放器星标）。
-        Spacer(Modifier.height(12.dp))
         MoreSheetCard(SegmentPosition.Single) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 MoreSheetActionCell(
-                    if (castActive) Icons.Rounded.Cast else Icons.Outlined.Cast, "投放", onCast,
+                    Icons.Rounded.Groups, "一起听", onListenTogether,
                     Modifier.weight(1f),
                 )
                 Box(
@@ -186,6 +158,7 @@ private fun MoreSheetCard(
         position = position,
         onClick = onClick,
         horizontalMargin = 0.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         content = content,
     )
 }

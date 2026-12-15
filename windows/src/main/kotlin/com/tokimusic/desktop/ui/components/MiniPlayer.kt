@@ -35,6 +35,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -100,6 +103,7 @@ fun MiniPlayer(
     theme: com.tokimusic.desktop.ui.theme.DetailCoverTheme? = null,
     // 批次 A 第 4 项：详情页内恒 1 的极淡阴影边缘。
     shadowAlpha: Float = 0f,
+    onSurfaceBounds: (Rect) -> Unit = {},
 ) {
     val motion = LocalDesktopMotion.current
     val lyricLine = miniPlayerLyricText(lyrics, positionMs, song.name)
@@ -119,6 +123,7 @@ fun MiniPlayer(
     }
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .onGloballyPositioned { onSurfaceBounds(it.boundsInRoot()) }
             .then(com.tokimusic.desktop.ui.theme.tokiFaintShadowModifier(shadowAlpha, shape))
             .clip(shape)
             .clickable {

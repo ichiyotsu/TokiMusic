@@ -31,16 +31,16 @@ class UpdateChannelTest {
     private fun releasesListJson() = """
         [
           {"tag_name": "v0.1.29", "prerelease": false,
-           "assets": [{"name": "TokiMusic-0.1.29.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}]},
+           "assets": [{"name": "TokiMusic-0.1.29.exe", "state":"uploaded","size":1024,"browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}]},
           {"tag_name": "test-261201", "prerelease": true,
-           "assets": [{"name": "TokiMusicTest-261201.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261201/TokiMusicTest-261201.exe"}]},
+           "assets": [{"name": "TokiMusicTest-261201.exe", "state":"uploaded","size":1024,"browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261201/TokiMusicTest-261201.exe"}]},
           {"tag_name": "test-261203", "prerelease": true,
            "assets": [
-             {"name": "TokiMusicTest-261203.apk", "browser_download_url": "https://example.com/261203.apk"},
-             {"name": "TokiMusicTest-261203.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261203/TokiMusicTest-261203.exe"}
+             {"name": "TokiMusicTest-261203.apk", "state":"uploaded","size":1024,"browser_download_url": "https://example.com/261203.apk"},
+             {"name": "TokiMusicTest-261203.exe", "state":"uploaded","size":1024,"browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261203/TokiMusicTest-261203.exe"}
            ]},
           {"tag_name": "test-261299", "prerelease": false,
-           "assets": [{"name": "TokiMusicTest-261299.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261299/TokiMusicTest-261299.exe"}]}
+           "assets": [{"name": "TokiMusicTest-261299.exe", "state":"uploaded","size":1024,"browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/test-261299/TokiMusicTest-261299.exe"}]}
         ]
     """.trimIndent()
 
@@ -58,7 +58,7 @@ class UpdateChannelTest {
     @Test fun parseLatestReleaseStandard() {
         val release = parseLatestRelease(
             """{"tag_name": "v0.1.29", "assets": [
-                {"name": "TokiMusic-0.1.29.exe", "browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}
+                {"name": "TokiMusic-0.1.29.exe", "state":"uploaded","size":1024,"browser_download_url": "https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}
             ]}""",
         )!!
         assertEquals("0.1.29", release.version)
@@ -91,9 +91,9 @@ class UpdateChannelTest {
     @Test fun apkOnlyAndWrongDownloadHostDoNotHideNewestWindowsTest() {
         val result = pickLatestTestRelease(
             """[
-                {"tag_name":"test-261209","prerelease":true,"assets":[{"name":"TokiMusicTest-261209.apk","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261209/TokiMusicTest-261209.apk"}]},
-                {"tag_name":"test-261208","prerelease":true,"assets":[{"name":"TokiMusicTest-261208.exe","browser_download_url":"https://example.com/install.exe"}]},
-                {"tag_name":"test-261206","prerelease":true,"assets":[{"name":"TokiMusicTest-26.12.6.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261206/TokiMusicTest-26.12.6.exe"}]}
+                {"tag_name":"test-261209","prerelease":true,"assets":[{"name":"TokiMusicTest-261209.apk","state":"uploaded","size":1024,"browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261209/TokiMusicTest-261209.apk"}]},
+                {"tag_name":"test-261208","prerelease":true,"assets":[{"name":"TokiMusicTest-261208.exe","state":"uploaded","size":1024,"browser_download_url":"https://example.com/install.exe"}]},
+                {"tag_name":"test-261206","prerelease":true,"assets":[{"name":"TokiMusicTest-26.12.6.exe","state":"uploaded","size":1024,"browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261206/TokiMusicTest-26.12.6.exe"}]}
             ]""",
         )!!
         assertEquals("261206", result.version)
@@ -104,15 +104,31 @@ class UpdateChannelTest {
     @Test fun standardAcceptsSemverBetasButNeverDateCodeTest() {
         val result = com.tokimusic.desktop.update.pickLatestStandardRelease(
             """[
-                {"tag_name":"test-261209","prerelease":true,"assets":[{"name":"TokiMusicTest-261209.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261209/TokiMusicTest-261209.exe"}]},
+                {"tag_name":"test-261209","prerelease":true,"assets":[{"name":"TokiMusicTest-261209.exe","state":"uploaded","size":1024,"browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/test-261209/TokiMusicTest-261209.exe"}]},
                 {"tag_name":"v0.1.31","assets":[]},
-                {"tag_name":"v0.1.30-beta1","prerelease":true,"assets":[{"name":"TokiMusic-0.1.30-beta1.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.30-beta1/TokiMusic-0.1.30-beta1.exe"}]},
-                {"tag_name":"v0.1.29","assets":[{"name":"TokiMusic-0.1.29.exe","browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}]}
+                {"tag_name":"v0.1.30-beta1","prerelease":true,"assets":[{"name":"TokiMusic-0.1.30-beta1.exe","state":"uploaded","size":1024,"browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.30-beta1/TokiMusic-0.1.30-beta1.exe"}]},
+                {"tag_name":"v0.1.29","assets":[{"name":"TokiMusic-0.1.29.exe","state":"uploaded","size":1024,"browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/v0.1.29/TokiMusic-0.1.29.exe"}]}
             ]""",
         )!!
         assertEquals("0.1.30-beta1", result.version)
         assertTrue(evaluateUpdate(UpdateChannel.STANDARD, "0.1.29", result) is UpdateCheckResult.UpdateAvailable)
         assertEquals(UpdateCheckResult.UpToDate, evaluateUpdate(UpdateChannel.STANDARD, "0.1.30", result))
+    }
+
+    @Test fun newerWindowsInstallerCanBeOnSecondPage() {
+        fun page(version: String, state: String = "uploaded") = """
+            [{"tag_name":"$version","assets":[{"name":"TokiMusic-$version.exe",
+              "state":"$state","size":1024,"browser_download_url":
+              "https://github.com/ichiyotsu/tokimusic/releases/download/$version/TokiMusic-$version.exe"}]}]
+        """.trimIndent()
+        val result = com.tokimusic.desktop.update.checkReleasePages(UpdateChannel.STANDARD, "0.1.29") { number ->
+            when (number) {
+                1 -> com.tokimusic.desktop.update.ReleasePage(page("0.1.28"), true)
+                2 -> com.tokimusic.desktop.update.ReleasePage(page("0.2.1", "starter"), true)
+                else -> com.tokimusic.desktop.update.ReleasePage(page("0.2.0"), false)
+            }
+        }
+        assertEquals("0.2.0", (result as UpdateCheckResult.UpdateAvailable).release.version)
     }
 
     @Test fun buildMetadataIsInRuntimeResources() {

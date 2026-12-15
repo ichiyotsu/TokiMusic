@@ -74,6 +74,7 @@ data class Song(
     val sourceId: String = "",
     /** QQ GetVkey 的文件名依据（media_mid，与 songmid 不同——0147 结论）；其他源为空。 */
     val mediaMid: String = "",
+    val genre: String = "",
 ) {
     val artistText: String get() = artists.joinToString(" / ") { it.name }
 }

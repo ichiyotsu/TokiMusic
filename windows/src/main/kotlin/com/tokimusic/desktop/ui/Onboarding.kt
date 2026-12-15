@@ -58,10 +58,9 @@ fun onboardingKind(
     else -> OnboardingKind.WelcomeBack
 }
 
-/** A single outlined rounded rectangle; window controls stay operable during startup. */
+/** First-run setup inside the main window, after the independent splash closes. */
 @Composable
-internal fun StartupCanvas(
-    runningSetup: Boolean,
+internal fun OnboardingCanvas(
     windowChrome: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -69,32 +68,17 @@ internal fun StartupCanvas(
     val paper = if (dark) Color(0xFF171A20) else Color(0xFFFEFEFE)
     val ink = if (dark) Color(0xFFECEFF3) else Color(0xFF08090A)
     BoxWithConstraints(Modifier.fillMaxSize().background(paper)) {
-        val width = minOf(maxWidth * (if (runningSetup) 0.86f else 0.77f), 1100.dp)
-        val height = if (runningSetup) {
-            minOf(maxHeight * 0.74f, 540.dp)
-        } else {
-            minOf(width / 2.2f, maxHeight * 0.60f)
-        }
+        val width = minOf(maxWidth * 0.86f, 1100.dp)
+        val height = minOf(maxHeight * 0.74f, 540.dp)
         Box(
             Modifier.align(Alignment.Center)
                 .width(width).height(height)
                 .clip(startupCardShape)
                 .background(paper)
-                .border(if (runningSetup) 5.dp else 7.dp, ink, startupCardShape),
+                .border(5.dp, ink, startupCardShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (runningSetup) {
-                content()
-            } else {
-                TokiText(
-                    "TokiMusic",
-                    color = ink,
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = (width.value * 0.073f).coerceIn(32f, 76f).sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-            }
+            content()
         }
         windowChrome()
     }

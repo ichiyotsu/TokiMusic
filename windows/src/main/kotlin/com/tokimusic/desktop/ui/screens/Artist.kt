@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -49,9 +48,11 @@ import com.tokimusic.desktop.player.nextModeAfterSingleButtonTap
 import com.tokimusic.desktop.player.shuffleStartIndex
 import com.tokimusic.desktop.ui.components.AsyncCover
 import com.tokimusic.desktop.ui.components.DetailPlayControls
+import com.tokimusic.desktop.ui.components.detailTrackItems
+import com.tokimusic.desktop.ui.components.DetailInfoHeader
 import com.tokimusic.desktop.ui.components.DetailScaffold
 import com.tokimusic.desktop.ui.components.DetailSongRow
-import com.tokimusic.desktop.ui.components.DownloadStatusDialog
+import com.tokimusic.desktop.ui.components.TrackDownloadDialog
 import com.tokimusic.desktop.ui.components.DetailTitle
 import com.tokimusic.desktop.ui.components.TokiDialog
 import com.tokimusic.desktop.ui.components.TokiText
@@ -60,6 +61,7 @@ import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.theme.CoverColors
 import com.tokimusic.desktop.ui.theme.LocalDarkTheme
+import com.tokimusic.desktop.ui.theme.padDetailPalette
 import com.tokimusic.desktop.ui.theme.detailCoverThemeFor
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.tokiPageColor
@@ -160,7 +162,9 @@ fun ArtistScreen(
         )
     }
     val coverColors = rememberCoverColors(a?.picUrl ?: "")
-    val detailTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
+    val lightMode = !LocalDarkTheme.current
+    val detailTheme = if (pad) padDetailPalette(coverColors, lightMode).controls
+        else detailCoverThemeFor(coverColors, lightMode)
     LaunchedEffect(detailTheme) { state.detailHeaderTheme = detailTheme }
     var showDownloadStatus by remember(artistId) { mutableStateOf(false) }
     val playMode = state.playMode
@@ -232,98 +236,104 @@ fun ArtistScreen(
             }
         },
         titleBlock = {
-            DetailTitle(a?.name ?: "加载中…", detailTheme.title ?: coverColors.onCoverText())
-            val counts = a?.let {
-                listOf(
-                    if (it.musicSize > 0) "${it.musicSize} 首歌曲" else "",
-                    if (it.albumSize > 0) "${it.albumSize} 张专辑" else "",
-                    // 已关注时在统计行末尾加「已关注 X 天」——天数按本地
-                    // 记录的关注时间算；补记（seeded）的记录是首次同步
-                    // 时刻、不是真实关注时刻，不显示（0136 第 4 条）。
-                    if (isFollowed) {
-                        val followMs = state.artistFollowTimeMs(it.id)
-                        if (followMs > 0L && !state.artistFollowSeeded(it.id)) {
-                            "已关注 ${followDays(followMs, System.currentTimeMillis())} 天"
-                        } else {
-                            ""
+            DetailInfoHeader(
+                wide = pad,
+                phoneMetadataInline = true,
+                info = {
+                    DetailTitle(a?.name ?: "加载中…", detailTheme.title ?: coverColors.onCoverText())
+                    val counts = a?.let {
+                        listOf(
+                            if (it.musicSize > 0) "${it.musicSize} 首歌曲" else "",
+                            if (it.albumSize > 0) "${it.albumSize} 张专辑" else "",
+                            // 已关注时在统计行末尾加「已关注 X 天」——天数按本地
+                            // 记录的关注时间算；补记（seeded）的记录是首次同步
+                            // 时刻、不是真实关注时刻，不显示（0136 第 4 条）。
+                            if (isFollowed) {
+                                val followMs = state.artistFollowTimeMs(it.id)
+                                if (followMs > 0L && !state.artistFollowSeeded(it.id)) {
+                                    "已关注 ${followDays(followMs, System.currentTimeMillis())} 天"
+                                } else {
+                                    ""
+                                }
+                            } else {
+                                ""
+                            },
+                        ).filter { s -> s.isNotBlank() }.joinToString(" · ")
+                    } ?: ""
+                    if (counts.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = if (pad) detailTheme.titleDim else coverColors.onCoverTextDim())
+                    }
+                    a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
+                        Spacer(Modifier.height(8.dp))
+                        var expanded by remember { mutableStateOf(false) }
+                        var overflow by remember { mutableStateOf(false) }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .let { if (overflow) it.clickable { expanded = !expanded } else it },
+                        ) {
+                            TokiText(
+                                desc,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
+                                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { if (it.hasVisualOverflow) overflow = true },
+                            )
+                            if (overflow) {
+                                Spacer(Modifier.height(4.dp))
+                                TokiText(
+                                    if (expanded) "收起" else "展开",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
+                                )
+                            }
                         }
-                    } else {
-                        ""
-                    },
-                ).filter { s -> s.isNotBlank() }.joinToString(" · ")
-            } ?: ""
-            if (counts.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = coverColors.onCoverTextDim())
-            }
-            a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
-                Spacer(Modifier.height(8.dp))
-                var expanded by remember { mutableStateOf(false) }
-                var overflow by remember { mutableStateOf(false) }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .let { if (overflow) it.clickable { expanded = !expanded } else it },
-                ) {
-                    TokiText(
-                        desc,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
-                        maxLines = if (expanded) Int.MAX_VALUE else 3,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (it.hasVisualOverflow) overflow = true },
-                    )
-                    if (overflow) {
-                        Spacer(Modifier.height(4.dp))
-                        TokiText(
-                            if (expanded) "收起" else "展开",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
+                    }
+                },
+                controls = if (allSongs.isNotEmpty()) {
+                    {
+                        DetailPlayControls(
+                            playMode = playMode,
+                            modeButtonBg = coverColors.onCoverButtonBg(),
+                            modeIconTint = if (pad) detailTheme.onContainer else coverColors.onCoverText(),
+                            buttonState = detailButtonState,
+                            onPlayAll = {
+                                if (detailButtonState == DetailPlayButtonState.Play) {
+                                    state.playSongs(
+                                        allSongs,
+                                        if (playMode == PlayMode.Shuffle) shuffleStartIndex(allSongs.size) else 0,
+                                        artistPageKey, a?.name,
+                                    )
+                                } else {
+                                    state.engine.toggle()
+                                }
+                            },
+                            onToggleMode = { state.playMode = nextModeAfterSingleButtonTap(playMode) },
+                                onDownload = { showDownloadStatus = true },
+                                theme = detailTheme,
                         )
                     }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (allSongs.isNotEmpty()) {
-                    DetailPlayControls(
-                        playMode = playMode,
-                        modeButtonBg = coverColors.onCoverButtonBg(),
-                        modeIconTint = coverColors.onCoverText(),
-                        buttonState = detailButtonState,
-                        onPlayAll = {
-                            if (detailButtonState == DetailPlayButtonState.Play) {
-                                state.playSongs(
-                                    allSongs,
-                                    if (playMode == PlayMode.Shuffle) shuffleStartIndex(allSongs.size) else 0,
-                                    artistPageKey, a?.name,
-                                )
-                            } else {
-                                state.engine.toggle()
-                            }
-                        },
-                        onToggleMode = { state.playMode = nextModeAfterSingleButtonTap(playMode) },
-                            onDownload = { showDownloadStatus = true },
-                            theme = detailTheme,
+                } else null,
+                metadata = {
+                    TokiText(
+                        "${allSongs.size} 首 · ${formatTotalDurationMs(totalMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(16.dp))
-                }
-                TokiText(
-                    "${allSongs.size} 首 · ${formatTotalDurationMs(totalMs)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = detailTheme.titleDim ?: coverColors.onCoverTextDim(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                },
+            )
         },
         listContent = {
             item {
                 artistPillRow()
             }
             if (section == ArtistSection.Songs) {
-                itemsIndexed(allSongs) { i, song ->
+                detailTrackItems(allSongs, wide = pad) { song, i, segmentIndex, segmentSize ->
                     DetailSongRow(
-                        song, i, allSongs.size,
+                        song, segmentIndex, segmentSize,
                         rowBackground = coverColors.onCoverButtonBg(),
                         theme = detailTheme,
                         isCurrent = song.id == state.engine.current?.id,
@@ -370,7 +380,7 @@ fun ArtistScreen(
         },
     )
     if (showDownloadStatus) {
-        DownloadStatusDialog(a?.name ?: "歌手", allSongs.size) { showDownloadStatus = false }
+        TrackDownloadDialog(state, a?.name ?: "歌手", allSongs) { showDownloadStatus = false }
     }
 }
 

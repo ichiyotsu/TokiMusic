@@ -22,6 +22,10 @@ import com.tokimusic.desktop.data.api.QqClient
 import com.tokimusic.desktop.data.api.QqProfile
 import com.tokimusic.desktop.data.local.LocalLibraryStore
 import com.tokimusic.desktop.platform.defaultDownloadFolder
+import com.tokimusic.desktop.player.FavoriteMix
+import com.tokimusic.desktop.player.FAVORITE_MIX_PLAYLIST_ID
+import com.tokimusic.desktop.player.basisDescription
+import com.tokimusic.desktop.player.buildFavoriteMix
 import com.tokimusic.desktop.player.MusicLevel
 import com.tokimusic.desktop.player.MusicLevelStore
 import com.tokimusic.desktop.player.PlayEvent
@@ -38,6 +42,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /** In-window navigation (the desktop shell has no Android-style back stack; detail
@@ -196,6 +202,7 @@ class AppState(private val scope: CoroutineScope) {
         set(value) {
             neteaseEnabledState.value = value
             settings.neteaseEnabled = value
+            if (!value) listenTogether.release()
         }
 
     private val qqEnabledState = mutableStateOf(settings.qqEnabled)
@@ -273,6 +280,9 @@ class AppState(private val scope: CoroutineScope) {
         if (qqEnabled) add(MusicSource.QQ)
     }
 
+    fun activeSearchSource(): MusicSource? =
+        resolveSearchSource(searchSource, enabledOnlineSources())
+
     /**
      * 执行搜索（搜索页 400ms 防抖后调用）：按当前源分发——网易云
      * cloudsearch（歌曲/歌单/歌手三路）、QQ CGI 搜索。代际守卫丢弃过期
@@ -281,17 +291,14 @@ class AppState(private val scope: CoroutineScope) {
     fun search(query: String) {
         val q = query.trim()
         val gen = ++searchGeneration
-        if (q.isBlank()) {
+        val source = activeSearchSource()
+        if (q.isBlank() || source == null) {
             searchResults = emptyList()
             searchPlaylists = emptyList()
             searchArtists = emptyList()
             searching = false
             return
         }
-        // 搜索源可能已被关源：落回第一个开启的在线源。
-        val source = searchSource.takeIf { it in enabledOnlineSources() }
-            ?: enabledOnlineSources().firstOrNull()
-            ?: return
         searching = true
         scope.launch(Dispatchers.IO) {
             val songs = runCatching {
@@ -334,15 +341,11 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     /** 歌词搜索（网易云 type=1006；其他源无此能力，搜索页如实提示）。 */
-    fun searchLyrics(query: String, onResult: (List<Song>) -> Unit) {
+    suspend fun searchLyrics(query: String): List<Song> {
         val q = query.trim()
-        if (q.isBlank() || searchSource != MusicSource.NETEASE) {
-            onResult(emptyList())
-            return
-        }
-        scope.launch(Dispatchers.IO) {
-            val songs = runCatching { client.search(q, type = 1006, limit = 30) }.getOrDefault(emptyList())
-            onResult(songs)
+        if (q.isBlank() || activeSearchSource() != MusicSource.NETEASE) return emptyList()
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching { client.search(q, type = 1006, limit = 30) }.getOrDefault(emptyList())
         }
     }
 
@@ -357,6 +360,9 @@ class AppState(private val scope: CoroutineScope) {
             events = playEventLog.recentEvents(PlayEventLog.MAX_RAW_EVENTS),
             songAggregates = playEventLog.monthlySongAggregates(),
             nowMs = now,
+            limit = 30,
+            includeCurrent = true,
+            minimumDistinct = 1,
         )
     }
 
@@ -518,27 +524,36 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) { recentSongs = resolveLocalRecent() }
     }
 
-    /** 常听歌（全时段事件计数 top，经歌曲缓存解析；Mix 用）。 */
-    var frequentSongs: List<Song> by mutableStateOf(emptyList())
+    internal var favoriteMix: FavoriteMix by mutableStateOf(FavoriteMix())
         private set
+    private val memoryRefreshLock = Mutex()
 
-    private suspend fun resolveFrequent(limit: Int = 30): List<Song> {
-        val counts = playEventLog.recentEvents(PlayEventLog.MAX_RAW_EVENTS)
-            .groupingBy { it.source to it.songId }.eachCount()
-        if (counts.isEmpty()) return emptyList()
-        val byKey = songCache.all()
-        return counts.entries.sortedByDescending { it.value }
-            .mapNotNull { byKey[it.key] }.take(limit)
+    private suspend fun refreshFavoriteMix(fetchMissing: Boolean) = memoryRefreshLock.withLock {
+        val (events, aggregates) = playEventLog.memorySnapshot()
+        val counts = Retrospective.topSongsInRange(events, aggregates, 0L, Long.MAX_VALUE, Int.MAX_VALUE)
+        val cache = songCache.all().toMutableMap()
+        localStore.songs().forEach { cache.putIfAbsent(it.source.name to it.id, it) }
+        if (fetchMissing && neteaseEnabled) {
+            val missing = counts.asSequence()
+                .filter { it.source == MusicSource.NETEASE.name && (it.source to it.songId) !in cache }
+                .map { it.songId }.take(200).toList()
+            if (missing.isNotEmpty()) {
+                runCatching { client.songDetail(missing) }.getOrDefault(emptyList()).forEach {
+                    cache[it.source.name to it.id] = it
+                }
+            }
+        }
+        val mix = buildFavoriteMix(counts.mapNotNull { count -> cache[count.source to count.songId]?.let { it to count } })
+        favoriteMix = mix
+        retrospectiveMonths = Retrospective.monthlyTopMerged(
+            events, aggregates, System.currentTimeMillis(), limit = 30, includeCurrent = true, minimumDistinct = 1,
+        )
     }
-
-    /** 主页 Mix（本地生成；数据不够的组诚实缺席）。 */
-    val mixes: List<MixPlaylist>
-        get() = buildMixes(frequentSongs, recentSongs, likedSongs + qqFavSongs)
 
     /** 探索/主页推荐数据加载（QQ 四路 + 网易云雷达；源关不拉）。 */
     fun loadExploreData() {
         scope.launch(Dispatchers.IO) {
-            frequentSongs = resolveFrequent()
+            refreshFavoriteMix(fetchMissing = true)
             if (qqEnabled) {
                 runCatching { qqClient.recommendPlaylists() }.getOrNull()?.let { qqRecommendPlaylists = it }
                 runCatching { qqClient.recommendNewSongs() }.getOrNull()?.let { qqNewSongs = it }
@@ -606,7 +621,9 @@ class AppState(private val scope: CoroutineScope) {
 
     val engine: PlayerEngine = PlayerEngine(
         urlResolver = { song ->
-            runCatching {
+            val downloaded = if (song.source == MusicSource.LOCAL) null else
+                com.tokimusic.desktop.player.TrackDownloads.localFile(downloadFolder, song)
+            downloaded?.toURI()?.toString() ?: runCatching {
                 runBlocking {
                     when (song.source) {
                         MusicSource.NETEASE -> client.songUrl(song.id).url
@@ -620,13 +637,32 @@ class AppState(private val scope: CoroutineScope) {
                         }
                         // 本地文件：sourceId 是绝对路径 → file: URI
                         // （JLayer 走连接流、VLC 直接收 file URL）。
-                        MusicSource.LOCAL -> File(song.sourceId).toURI().toString()
+                        MusicSource.LOCAL -> File(song.sourceId).takeIf { it.isFile }?.toURI()?.toString()
                     }
                 }
             }.getOrNull()
         },
         onStateChanged = { playerTick++ },
     )
+
+    var roomNotice by mutableStateOf<String?>(null)
+        private set
+    val listenTogether = com.tokimusic.desktop.player.ListenTogetherController(
+        scope = scope,
+        api = client,
+        player = engine,
+        seekPreservingPlayback = engine::seekWithPlayback,
+        myUid = { profile?.uid?.takeIf { neteaseEnabled } },
+        playSongs = { songs, index -> playSongs(songs, index) },
+        showMessage = { roomNotice = it },
+    )
+
+    fun dismissRoomNotice() { roomNotice = null }
+
+    fun dispose() {
+        listenTogether.release()
+        engine.stop()
+    }
 
     // --- Play mode (Android PlayerController, 0135): one mode for the whole
     // session; manual next/previous and the engine's natural-end advance all
@@ -742,6 +778,7 @@ class AppState(private val scope: CoroutineScope) {
             runCatching { songCache.put(song) }
             runCatching { levelStore.record(playedSeconds, completed, System.currentTimeMillis()) }
             recentSongs = resolveLocalRecent()
+            refreshFavoriteMix(fetchMissing = false)
             refreshLocalStats()
         }
     }
@@ -1001,6 +1038,9 @@ class AppState(private val scope: CoroutineScope) {
      *  -3 QQ Daily 30 / -4 QQ For You（Android 同 id 口径）。
      *  返回 (歌单, 歌曲)；非虚拟 id 返回 null。数据为空如实为空。 */
     fun virtualPlaylist(id: Long): Pair<Playlist, List<Song>>? = when (id) {
+        FAVORITE_MIX_PLAYLIST_ID -> favoriteMix.let { mix ->
+            Playlist(id, "Mix 推荐", trackCount = mix.songs.size, description = mix.basisDescription(), source = MusicSource.LOCAL) to mix.songs
+        }
         -1L -> Playlist(id, "每日推荐", dailySongs.firstOrNull()?.picUrl ?: "", dailySongs.size, "NeteaseMusic") to dailySongs
         -2L -> Playlist(id, "私人雷达", radarSongs.firstOrNull()?.picUrl ?: "", radarSongs.size, "NeteaseMusic") to radarSongs
         -3L -> Playlist(id, "Daily 30", qqDailySongs.firstOrNull()?.picUrl ?: "", qqDailySongs.size, "QQMusic", source = MusicSource.QQ) to qqDailySongs
@@ -1116,6 +1156,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun logout() {
+        listenTogether.release()
         runCatching { client.clearSession() }
         profile = null
         demoMode = true
@@ -1157,7 +1198,7 @@ class AppState(private val scope: CoroutineScope) {
                 MusicSource.QQ -> !qqEnabled
                 MusicSource.LOCAL -> false
             }
-            if (blocked) return
+            if (blocked && com.tokimusic.desktop.player.TrackDownloads.localFile(downloadFolder, target) == null) return
         }
         queueSourceKey = sourceKey
         queueSourceName = sourceName
