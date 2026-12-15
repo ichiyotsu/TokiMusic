@@ -1,0 +1,28 @@
+name: Anchor exact Test261016 source
+on:
+  push:
+    branches: [akiho/package-test-261016]
+    paths:
+      - .github/workflows/anchor-test-261016.yml
+permissions:
+  contents: write
+jobs:
+  anchor:
+    if: github.repository == 'ichiyotsu/tokimusic' && github.ref == 'refs/heads/akiho/package-test-261016'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_SOURCE: 9689fa1648eb916dc51394fb7240874e80e5fc40
+    steps:
+      - name: Verify parent and anchor new tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = "$EXPECTED_SOURCE"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/test-261016" --jq .object.sha 2>/dev/null || true)"
+          if [[ -z "$existing" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/test-261016 -f sha="$GITHUB_SHA"
+          else
+            test "$existing" = "$GITHUB_SHA"
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/test-261016" --jq .object.sha)" = "$GITHUB_SHA"
