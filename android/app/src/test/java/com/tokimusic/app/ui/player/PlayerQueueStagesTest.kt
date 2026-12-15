@@ -7,23 +7,20 @@ import org.junit.Test
 
 class PlayerQueueStagesTest {
     @Test
-    fun backAndDownCollapseInReverseOrder() {
+    fun backCollapsesInReverseOrder() {
         assertEquals(PlayerQueueStage.Reveal, PlayerQueueStage.Full.collapse())
         assertEquals(PlayerQueueStage.Closed, PlayerQueueStage.Reveal.collapse())
         assertEquals(PlayerQueueStage.Closed, PlayerQueueStage.Closed.collapse())
         assertFalse(PlayerQueueStage.Closed.isOpen)
         assertTrue(PlayerQueueStage.Reveal.isOpen)
         assertTrue(PlayerQueueStage.Full.isOpen)
-        assertEquals(PlayerQueueStage.Reveal, playerQueueStageAfterDrag(PlayerQueueStage.Full, 32f, 32f))
-        assertEquals(PlayerQueueStage.Closed, playerQueueStageAfterDrag(PlayerQueueStage.Reveal, 40f, 32f))
     }
 
     @Test
-    fun onlyIntentionalUpwardDragExpandsTheRevealedQueue() {
-        assertEquals(PlayerQueueStage.Reveal, playerQueueStageAfterDrag(PlayerQueueStage.Reveal, -31.9f, 32f))
-        assertEquals(PlayerQueueStage.Full, playerQueueStageAfterDrag(PlayerQueueStage.Reveal, -32f, 32f))
-        assertEquals(PlayerQueueStage.Full, playerQueueStageAfterDrag(PlayerQueueStage.Full, -120f, 32f))
-        assertEquals(PlayerQueueStage.Closed, playerQueueStageAfterDrag(PlayerQueueStage.Closed, -120f, 32f))
+    fun onlyOpenStagesToggleWithAHandleTap() {
+        assertEquals(PlayerQueueStage.Closed, playerQueueStageAfterHandleTap(PlayerQueueStage.Closed))
+        assertEquals(PlayerQueueStage.Full, playerQueueStageAfterHandleTap(PlayerQueueStage.Reveal))
+        assertEquals(PlayerQueueStage.Reveal, playerQueueStageAfterHandleTap(PlayerQueueStage.Full))
     }
 
     @Test

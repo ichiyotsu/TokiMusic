@@ -52,11 +52,4 @@ class InlinePlayerQueueLayoutTest {
         assertEquals(3, queueRowCount(3, 1))
     }
 
-    @Test
-    fun dragHandleOnlyClosesOnAnIntentionalDownwardMovement() {
-        assertFalse(isInlineQueueCollapseDrag(-60f, 32f))
-        assertFalse(isInlineQueueCollapseDrag(31.9f, 32f))
-        assertTrue(isInlineQueueCollapseDrag(32f, 32f))
-        assertFalse(isInlineQueueCollapseDrag(60f, 0f))
-    }
 }

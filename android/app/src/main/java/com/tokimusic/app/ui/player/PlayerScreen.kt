@@ -142,9 +142,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -168,7 +165,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -2519,9 +2515,6 @@ internal fun queueRowCount(songCount: Int, columns: Int): Int =
 internal fun useInlineQueueSideBySide(widthDp: Float, heightDp: Float): Boolean =
     widthDp >= 540f && heightDp < 540f
 
-internal fun isInlineQueueCollapseDrag(dragPx: Float, thresholdPx: Float): Boolean =
-    thresholdPx > 0f && dragPx >= thresholdPx
-
 internal fun playerQueueViewportDp(
     availableHeightDp: Float,
     shortControls: Boolean,
@@ -2532,11 +2525,12 @@ internal fun playerQueueViewportDp(
     availableHeightDp, shortControls, revealFraction, fullscreenFraction, compactHeaderDp,
 )
 
-internal fun playerQueueStageAfterDrag(
-    stage: PlayerQueueStage,
-    dragPx: Float,
-    thresholdPx: Float,
-): PlayerQueueStage = PadPlayerLayout.queueStageAfterDrag(stage, dragPx, thresholdPx)
+internal fun playerQueueStageAfterHandleTap(stage: PlayerQueueStage): PlayerQueueStage =
+    when (stage) {
+        PlayerQueueStage.Reveal -> PlayerQueueStage.Full
+        PlayerQueueStage.Full -> PlayerQueueStage.Reveal
+        PlayerQueueStage.Closed -> PlayerQueueStage.Closed
+    }
 
 @Composable
 private fun QueueCoverBackground(song: Song, strength: Float, coverTint: Color, shadeControlColumn: Boolean) {
@@ -2581,61 +2575,6 @@ private fun QueueCoverBackground(song: Song, strength: Float, coverTint: Color, 
     )
 }
 
-/**
- * First upward scroll expands the reveal. Fullscreen keeps native scrolling; a
- * downward pull at the top (or on the handle anywhere) returns to the reveal.
- */
-private class QueuePaneScrollConnection(
-    private val stage: () -> PlayerQueueStage,
-    private val threshold: Float,
-    private val update: (PlayerQueueStage) -> Unit,
-) : NestedScrollConnection {
-    private var up = 0f
-    private var down = 0f
-
-    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (source != NestedScrollSource.UserInput || stage() != PlayerQueueStage.Reveal) return Offset.Zero
-        if (available.y >= 0f) {
-            up = 0f
-            return Offset.Zero
-        }
-        val before = up
-        up += available.y
-        if (playerQueueStageAfterDrag(PlayerQueueStage.Reveal, up, threshold) == PlayerQueueStage.Full) {
-            up = 0f
-            update(PlayerQueueStage.Full)
-            // Give the list any distance left over after the intentional swipe.
-            return Offset(0f, -(threshold + before).coerceIn(0f, -available.y))
-        }
-        return Offset(0f, available.y)
-    }
-
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (source != NestedScrollSource.UserInput || stage() != PlayerQueueStage.Full) return Offset.Zero
-        if (available.y <= 0f || consumed.y != 0f) {
-            down = 0f
-            return Offset.Zero
-        }
-        down += available.y
-        if (playerQueueStageAfterDrag(PlayerQueueStage.Full, down, threshold) == PlayerQueueStage.Reveal) {
-            down = 0f
-            update(PlayerQueueStage.Reveal)
-            return Offset(0f, available.y)
-        }
-        return Offset.Zero
-    }
-
-    override suspend fun onPreFling(available: Velocity): Velocity {
-        up = 0f
-        down = 0f
-        // While revealed, velocity should not move the playlist without an
-        // expansion gesture. Once full, delegate fling to the LazyColumn.
-        return if (stage() == PlayerQueueStage.Reveal && available.y < 0f) {
-            Velocity(0f, available.y)
-        } else Velocity.Zero
-    }
-}
-
 /** The same LazyColumn instance stays below the changing playback area. */
 @Composable
 private fun InlinePlayerQueue(
@@ -2652,12 +2591,6 @@ private fun InlinePlayerQueue(
     columnGap: Dp = 16.dp,
 ) {
     val playMode by vm.player.playMode.collectAsState()
-    val currentStage by rememberUpdatedState(stage)
-    val currentOnStageChange by rememberUpdatedState(onStageChange)
-    val threshold = with(LocalDensity.current) { 32.dp.toPx() }
-    val scrollConnection = remember(threshold, stage) {
-        QueuePaneScrollConnection({ currentStage }, threshold, { currentOnStageChange(it) })
-    }
     val actionLabel = stringResource(
         if (stage == PlayerQueueStage.Full) R.string.settings_collapse else R.string.artist_expand,
     )
@@ -2674,21 +2607,8 @@ private fun InlinePlayerQueue(
                 .then(if (allowPointer) Modifier.clickable(
                     role = Role.Button,
                     onClickLabel = actionLabel,
-                    onClick = {
-                        val next = if (stage == PlayerQueueStage.Reveal) PlayerQueueStage.Full else stage.collapse()
-                        onStageChange(next)
-                    },
-                ).pointerInput(stage) {
-                    var drag = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { drag = 0f },
-                        onVerticalDrag = { _, amount -> drag += amount },
-                        onDragEnd = {
-                            val next = playerQueueStageAfterDrag(stage, drag, threshold)
-                            if (next != stage) currentOnStageChange(next)
-                        },
-                    )
-                }.semantics { contentDescription = actionLabel } else Modifier),
+                    onClick = { onStageChange(playerQueueStageAfterHandleTap(stage)) },
+                ).semantics { contentDescription = actionLabel } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(30.dp, 4.dp).background(dimColor.copy(alpha = 0.55f), RoundedCornerShape(50)))
@@ -2714,7 +2634,6 @@ private fun InlinePlayerQueue(
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth()
-                .nestedScroll(scrollConnection)
                 .fadingEdges(vertical = true, edge = 16.dp, top = scrolled),
             state = listState,
             userScrollEnabled = allowPointer,

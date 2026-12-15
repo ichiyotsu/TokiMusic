@@ -1,0 +1,27 @@
+# Artist title artwork
+
+These monochrome title images identify the corresponding recording artist; their
+use does not indicate sponsorship or endorsement. The cited source pages mark the
+wordmarks as public-domain text logos (some also carry a trademark notice).
+The app's transparent PNGs were rasterized from those SVGs, trimmed, and tinted
+to match the title ink, with their outlines unchanged. Artwork is bundled and
+requires no network request. The ordinary artist name is always available to
+accessibility services and stays in the floating header.
+
+| Bundled artwork | Source and copyright-status record |
+| --- | --- |
+| YOASOBI | [Artist site's wordmark, archived on Commons](https://commons.wikimedia.org/wiki/File:Logo_yoasobi.svg) |
+| Adele | [Adele / Columbia Records; Commons record](https://commons.wikimedia.org/wiki/File:Adele_logo_2021.svg) |
+| Billie Eilish | [From the artist's website; Commons record](https://commons.wikimedia.org/wiki/File:Billie_Eilish_logo.svg) |
+| Taylor Swift | [Taylor Swift / UMG; Commons record](https://commons.wikimedia.org/wiki/File:Taylor_Swift_2020_logo.svg) |
+| BLACKPINK | [YG Entertainment; Commons record](https://commons.wikimedia.org/wiki/File:Blackpink_logo.svg) |
+| Coldplay | [Commons vector artwork and source history](https://commons.wikimedia.org/wiki/File:Coldplay_Logo.svg) |
+| Metallica | [Commons wordmark and source history](https://commons.wikimedia.org/wiki/File:Metallica_wordmark.svg) |
+| Radiohead | [Radiohead wordmark; Commons record](https://commons.wikimedia.org/wiki/File:Radiohead_wordmark.svg) |
+| Linkin Park | [Artist site's 2024 wordmark; Commons record](https://commons.wikimedia.org/wiki/File:Linkin_Park_wordmark_2024.svg) |
+| aespa | [SM Entertainment; Commons record](https://commons.wikimedia.org/wiki/File:Logo_of_Aespa_(black).svg) |
+
+Matching is by normalized **exact** artist name and, where recorded, by that
+provider's artist ID. Do not add logos recreated from screenshots, titles from
+album/tour covers, or artwork with unverified permissions; the default title
+remains in place when there is no match.

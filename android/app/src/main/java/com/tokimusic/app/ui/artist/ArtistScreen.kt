@@ -277,7 +277,11 @@ fun ArtistScreen(
             DetailInfoHeader(
                 wide = pad,
                 info = {
-                    DetailTitle(a?.name ?: stringResource(R.string.common_loading), detailTheme.title)
+                    if (a != null) {
+                        ArtistWordmarkTitle(a.name, artistId, qqMid, detailTheme.title)
+                    } else {
+                        DetailTitle(stringResource(R.string.common_loading), detailTheme.title)
+                    }
                     val counts = a?.let {
                         listOf(
                             if (it.musicSize > 0) stringResource(R.string.artist_song_count, it.musicSize) else "",
