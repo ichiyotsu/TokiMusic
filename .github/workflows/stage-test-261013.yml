@@ -1,0 +1,44 @@
+name: Stage Test261013 prerelease draft
+on:
+  push:
+    branches: [akiho/stage-test-261013-release]
+    paths: [.github/workflows/stage-test-261013.yml]
+jobs:
+  stage:
+    if: github.repository == 'ichiyotsu/tokimusic' && github.ref == 'refs/heads/akiho/stage-test-261013-release'
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ichiyotsu/tokimusic
+    steps:
+      - name: Verify and add the checked Windows installer to a prerelease draft
+        run: |
+          set -euo pipefail
+          TAG=test-261013
+          COMMIT=034dae54e326089aa7fe8ba051fe15b187ac5305
+          ARTIFACT=16849446762
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$COMMIT"
+          test "$(gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" --jq .workflow_run.head_sha)" = "$COMMIT"
+          test "$(gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" --jq .workflow_run.id)" = '49475368515'
+          test "$(gh api "repos/$GH_REPO/actions/runs/49475368515" --jq .conclusion)" = success
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > windows.zip
+          echo '1362663dfd7e5f9ca264dc10e4014a9c2bb5d4b847e7502a22d87f2d413cc9f4  windows.zip' | sha256sum -c -
+          python - <<'PY'
+          import shutil, zipfile
+          with zipfile.ZipFile('windows.zip') as z:
+              members = [n for n in z.namelist() if n.rsplit('/', 1)[-1] == 'TokiMusicTest-26.12.14.exe']
+              assert len(members) == 1, z.namelist()
+              with z.open(members[0]) as src, open('TokiMusicTest-261013.exe', 'wb') as dst:
+                  assert src.read(2) == b'MZ'
+                  dst.write(b'MZ')
+                  shutil.copyfileobj(src, dst)
+          PY
+          sha256sum TokiMusicTest-261013.exe
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo 'An existing release or draft must be reviewed manually.'
+            exit 1
+          fi
+          gh release create "$TAG" TokiMusicTest-261013.exe --verify-tag --draft --prerelease --latest=false --title Test261013 --notes '测试版安装包，可能包含恶性Bug。请谨慎下载体验，还是建议安装常规更新版本哦。'
