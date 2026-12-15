@@ -14,6 +14,13 @@ class QqSingerWordmarkTest {
         .put("SingerMid", mid)
         .put("SingerNameSpecialDisplay", JSONObject().put("DisplayType", type).put("PicFile", source))
 
+    @Test fun sameArtistLinkRequiresBothProviderIdAndRecognizedName() {
+        assertEquals(joker, linkedQqWordmarkMid(5781L, "薛之谦"))
+        assertEquals(joker, linkedQqWordmarkMid(5781L, "薛之謙"))
+        assertNull(linkedQqWordmarkMid(1L, "薛之谦"))
+        assertNull(linkedQqWordmarkMid(5781L, "其他歌手"))
+    }
+
     @Test fun acceptsAnyMatchingArtistWithStandaloneCdnArtwork() {
         assertEquals(png, qqSingerWordmarkUrl(header(joker, 2, png), joker))
         assertEquals(png, qqSingerWordmarkUrl(header(taylor, 2, png), taylor))

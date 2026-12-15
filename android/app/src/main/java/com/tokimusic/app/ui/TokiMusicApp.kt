@@ -1544,22 +1544,28 @@ fun TokiMusicApp(
             )
         }
         // 第三轮第 15 项：启动自动检查发现的新版提醒（与设置页手动检查共用 UpdatePrompt）。
-        // 启动教程（第 9 项）：新装「欢迎使用」/ 升级「欢迎回到」，
-        // 只弹一次（onboardingShownVersion 记当前 versionCode）。
-        var onboardingKindState by remember {
+        // Package timestamps suppress onboarding even on upgrades from builds
+        // that had not yet saved onboarding/launch markers.
+        var showOnboarding by remember {
+            val installInfo = runCatching {
+                context.packageManager.getPackageInfo(
+                    context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0L),
+                )
+            }.getOrNull()
             mutableStateOf(
-                onboardingKind(
+                shouldShowOnboarding(
                     hasExistingData = vm.store.firstLoginMs > 0L ||
                         vm.store.cookie.isNotBlank() || vm.store.qqMusicId.isNotBlank(),
                     shownVersion = vm.store.onboardingShownVersion,
                     lastLaunchedVersion = previousLaunchVersion,
                     currentVersion = BuildConfig.VERSION_CODE,
+                    firstInstallTime = installInfo?.firstInstallTime ?: 0L,
+                    lastUpdateTime = installInfo?.lastUpdateTime ?: 0L,
                 ),
             )
         }
-        if (onboardingKindState != OnboardingKind.None) {
+        if (showOnboarding) {
             OnboardingOverlay(
-                kind = onboardingKindState,
                 neteaseEnabled = vm.store.neteaseEnabled,
                 qqEnabled = vm.store.qqEnabled,
                 lightMode = theme.lightMode,
@@ -1570,7 +1576,7 @@ fun TokiMusicApp(
                 onLightModeChange = { updateTheme(theme.copy(lightMode = it)) },
                 onFinish = {
                     vm.store.onboardingShownVersion = BuildConfig.VERSION_CODE
-                    onboardingKindState = OnboardingKind.None
+                    showOnboarding = false
                 },
                 // 批次 D Pad 1：Pad 欢迎页全屏适配。
                 pad = pad,

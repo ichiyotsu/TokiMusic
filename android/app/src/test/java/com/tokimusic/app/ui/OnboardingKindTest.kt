@@ -1,29 +1,32 @@
 package com.tokimusic.app.ui
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OnboardingKindTest {
     @Test
-    fun freshInstallWelcomes() {
-        assertEquals(OnboardingKind.Welcome, onboardingKind(false, 0, 0, 32))
+    fun freshInstallAndInterruptedSetupWelcome() {
+        assertTrue(shouldShowOnboarding(false, 0, 0, 32, 100, 100))
+        assertTrue(shouldShowOnboarding(false, 0, 32, 32, 100, 100))
     }
 
     @Test
-    fun upgradeWelcomesBack() {
-        assertEquals(OnboardingKind.WelcomeBack, onboardingKind(true, 0, 31, 32))
-        assertEquals(OnboardingKind.WelcomeBack, onboardingKind(false, 0, 31, 32))
-        assertEquals(OnboardingKind.WelcomeBack, onboardingKind(true, 31, 32, 32))
+    fun packageUpgradeSkipsWelcomeEvenWithoutAnySavedData() {
+        assertFalse(shouldShowOnboarding(false, 0, 0, 32, 100, 200))
+        assertFalse(shouldShowOnboarding(false, 0, 31, 32, 100, 200))
+        assertFalse(shouldShowOnboarding(false, 0, 32, 32, 100, 200))
     }
 
     @Test
-    fun shownThisVersionNeverAgain() {
-        assertEquals(OnboardingKind.None, onboardingKind(false, 32, 32, 32))
-        assertEquals(OnboardingKind.None, onboardingKind(true, 32, 31, 32))
+    fun legacyVersionMarkerOrRestoredAccountSkipsWelcome() {
+        assertFalse(shouldShowOnboarding(false, 0, 31, 32, 0, 0))
+        assertFalse(shouldShowOnboarding(true, 0, 0, 32, 100, 100))
     }
 
     @Test
-    fun sameVersionReinstallWithWipedDataWelcomes() {
-        assertEquals(OnboardingKind.Welcome, onboardingKind(false, 0, 0, 32))
+    fun completedSetupNeverRepeats() {
+        assertFalse(shouldShowOnboarding(false, 32, 32, 32, 100, 100))
+        assertFalse(shouldShowOnboarding(false, 31, 0, 32, 100, 100))
     }
 }

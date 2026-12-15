@@ -1299,6 +1299,19 @@ class QqClient(
         return songs to data.optBoolean("HasMore", true)
     }
 
+    /** Read only the public header, without using stored QQ login or loading the catalog. */
+    internal suspend fun publicSingerWordmark(mid: String): String? {
+        val header = cgi(
+            module = "music.UnifiedHomepage.UnifiedHomepageSrv",
+            method = "GetHomepageHeader",
+            param = JSONObject().put("SingerMid", mid),
+            attachStoredCredential = false,
+        )
+        if (header.optInt("code", -1) != 0) return null
+        val singer = header.optJSONObject("data")?.optJSONObject("Info")?.optJSONObject("Singer")
+        return qqSingerWordmarkUrl(singer, mid)
+    }
+
     /**
      * 0.1.15 第 2 项：QQ 歌手详情。三路并行：歌手头
      * （GetHomepageHeader，匿名 code 0）、歌曲列表

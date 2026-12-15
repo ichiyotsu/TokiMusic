@@ -163,13 +163,14 @@ fun TokiSettingsCard(
     horizontalMargin: Dp = 4.dp,
     // Additional shaped tint over (not instead of) the glass. Opt-in by callers.
     glassVeilStrength: Float = 0f,
+    animatePressScale: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardInteraction = remember { MutableInteractionSource() }
     val sheetGlass = LocalTokiSheetGlass.current
     val cardShape = segmentedCorners(position, 28.dp)
     val cardModifier = Modifier.fillMaxWidth().padding(horizontal = horizontalMargin)
-        .let { if (onClick != null) it.pressCard(cardInteraction) else it }
+        .let { if (onClick != null && animatePressScale) it.pressCard(cardInteraction) else it }
         .then(
             if (sheetGlass != null && containerColor == Color.Unspecified) {
                 Modifier.tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor, cardShape)

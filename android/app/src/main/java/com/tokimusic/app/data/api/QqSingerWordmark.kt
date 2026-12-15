@@ -24,3 +24,10 @@ internal fun qqSingerWordmarkUrl(singer: JSONObject?, expectedMid: String): Stri
     ) return null
     return source
 }
+
+/** Link only verified artist identities, never another search result with the same name. */
+internal fun linkedQqWordmarkMid(neteaseId: Long, name: String): String? =
+    when {
+        neteaseId == 5781L && name.trim() in setOf("薛之谦", "薛之謙") -> "002J4UUk29y8BY"
+        else -> null
+    }

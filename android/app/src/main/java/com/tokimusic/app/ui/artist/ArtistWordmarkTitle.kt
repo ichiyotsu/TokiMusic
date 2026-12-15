@@ -84,9 +84,9 @@ internal fun ArtistWordmarkTitle(
     color: Color,
     qqWordmarkUrl: String? = null,
 ) {
-    // One small request only for the currently open QQ performer. Keep the
-    // offline title visible until Coil actually decodes the remote artwork.
-    val remote = if (qqMid != null && qqWordmarkUrl != null) {
+    // Only provider-verified artwork reaches this renderer. Keep the offline
+    // title visible until Coil actually decodes the remote artwork.
+    val remote = if (qqWordmarkUrl != null) {
         val context = LocalContext.current
         val request = remember(context, qqWordmarkUrl) {
             ImageRequest.Builder(context).data(qqWordmarkUrl).size(864, 168).scale(Scale.FIT).build()

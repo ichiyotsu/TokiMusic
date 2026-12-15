@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
@@ -53,34 +54,23 @@ import com.tokimusic.app.R
 import com.tokimusic.app.ui.components.TokiText
 import kotlinx.coroutines.launch
 
-/** 启动教程场景（2026-12-11 第 9 项，纯函数判定，可单测）。 */
-enum class OnboardingKind { None, Welcome, WelcomeBack }
-
-/**
- * 判定：本版本已展示过 → 不再弹；无既有数据且从未启动过（全新
- * 安装/同版本重装清数据）→「欢迎使用」；有既有数据或旧版本启动
- * 过、升级后首次 →「欢迎回到」。
- */
-fun onboardingKind(
+/** First-install onboarding; package timestamps also cover upgrades from versions
+ * that predate our launch and completion markers. */
+fun shouldShowOnboarding(
     hasExistingData: Boolean,
     shownVersion: Int,
     lastLaunchedVersion: Int,
     currentVersion: Int,
-): OnboardingKind = when {
-    shownVersion >= currentVersion -> OnboardingKind.None
-    !hasExistingData && lastLaunchedVersion == 0 -> OnboardingKind.Welcome
-    else -> OnboardingKind.WelcomeBack
-}
+    firstInstallTime: Long,
+    lastUpdateTime: Long,
+): Boolean =
+    shownVersion == 0 && !hasExistingData &&
+        lastLaunchedVersion !in 1 until currentVersion &&
+        (firstInstallTime <= 0L || lastUpdateTime <= firstInstallTime)
 
-/**
- * 启动教程（PixelMusic Setup 分步形态借鉴）：欢迎 → 音源 →
- * 外观 → 完成，可跳过。只在判定场景显示一次（调用方记版本标记）。
- * 2026-12-13 第 16 项：首屏标题为「欢迎使用 TokiMusic」（升级
- * 用户「欢迎回到 TokiMusic」），标题下方是 App 介绍文字。
- */
+/** Four-step first-install setup: welcome, sources, appearance and finish. */
 @Composable
 fun OnboardingOverlay(
-    kind: OnboardingKind,
     neteaseEnabled: Boolean,
     qqEnabled: Boolean,
     lightMode: Boolean,
@@ -141,13 +131,7 @@ fun OnboardingOverlay(
                         when (page) {
                             0 -> {
                                 TokiText(
-                                    stringResource(
-                                        if (kind == OnboardingKind.WelcomeBack) {
-                                            R.string.onboarding_welcome_back
-                                        } else {
-                                            R.string.onboarding_welcome
-                                        },
-                                    ),
+                                    stringResource(R.string.onboarding_welcome),
                                     style = if (pad) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
                                 )
                                 Spacer(Modifier.height(16.dp))
@@ -296,18 +280,25 @@ fun OnboardingOverlay(
 @Composable
 private fun OnboardingStepLogo(page: Int, small: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(if (small) 48.dp else 68.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    val frame = if (small) 48.dp else 68.dp
+    val glyphSize = if (small) 24.dp else 32.dp
+    Box(Modifier.size(frame), contentAlignment = Alignment.CenterStart) {
         if (page == 0) {
             Icon(
                 painterResource(R.drawable.ic_launcher_foreground),
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                // The adaptive icon adds 33/108 of its width before the visible glyph.
+                modifier = Modifier.fillMaxSize().offset(x = -(frame * (33f / 108f))),
                 tint = scheme.onSurfaceVariant,
             )
         } else {
+            // Material vector viewports are 24 units wide; remove only leading
+            // transparent space, leaving the frame height and tint unchanged.
+            val leadingInset = when (page) {
+                1 -> 2f
+                2 -> 3f
+                else -> 3.4f
+            }
             Icon(
                 when (page) {
                     1 -> Icons.Rounded.LibraryMusic
@@ -315,7 +306,7 @@ private fun OnboardingStepLogo(page: Int, small: Boolean) {
                     else -> Icons.Rounded.Check
                 },
                 contentDescription = null,
-                modifier = Modifier.size(if (small) 24.dp else 32.dp),
+                modifier = Modifier.size(glyphSize).offset(x = -(glyphSize * (leadingInset / 24f))),
                 tint = scheme.onSurfaceVariant,
             )
         }

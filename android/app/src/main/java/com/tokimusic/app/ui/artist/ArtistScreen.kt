@@ -162,6 +162,21 @@ fun ArtistScreen(
         }
     }
     val a = artist
+    val linkedWordmarkMid = if (isQq) null else a?.takeIf { it.id == artistId }?.let {
+        com.tokimusic.app.data.api.linkedQqWordmarkMid(it.id, it.name)
+    }
+    var linkedWordmarkUrl by remember(artistId, linkedWordmarkMid) { mutableStateOf<String?>(null) }
+    LaunchedEffect(linkedWordmarkMid, reloadKey) {
+        if (linkedWordmarkMid != null) {
+            linkedWordmarkUrl = try {
+                vm.qqClient.publicSingerWordmark(linkedWordmarkMid)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
     // 0127 第 9 条：LaunchedEffect 不是组合作用域，兜底标题先在这里解析。
     val artistFallbackTitle = stringResource(R.string.artist_title)
     LaunchedEffect(a?.name) {
@@ -280,7 +295,7 @@ fun ArtistScreen(
                 wide = pad,
                 info = {
                     if (a != null) {
-                        ArtistWordmarkTitle(a.name, artistId, qqMid, detailTheme.title, qqWordmarkUrl)
+                        ArtistWordmarkTitle(a.name, artistId, qqMid, detailTheme.title, if (isQq) qqWordmarkUrl else linkedWordmarkUrl)
                     } else {
                         DetailTitle(stringResource(R.string.common_loading), detailTheme.title)
                     }

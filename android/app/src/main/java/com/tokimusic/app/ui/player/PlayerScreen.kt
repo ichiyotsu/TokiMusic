@@ -1295,7 +1295,7 @@ fun PlayerScreen(
                     liked, { vm.toggleLike(song.id) },
                     buttonTint = if (!forQueue && panelLightMode) lightLyricButtonInk else playerTheme.onContainer,
                     buttonBg = if (!forQueue && panelLightMode) lightLyricButtonBg else buttonBg,
-                    secondaryEdge = if (!forQueue && panelLightMode) lightLyricButtonEdge else null,
+                    keepButtonBackground = !forQueue && panelLightMode,
                 ) { onShowMore() }
                 Spacer(Modifier.width(12.dp))
                 TokiLongPressLabel(playLabel) {
@@ -2531,18 +2531,17 @@ private fun RowScope.TitleActions(
     lyricsSelected: Boolean = false,
     lyricsTint: Color = buttonTint,
     lyricsBg: Color = buttonBg,
-    secondaryEdge: Color? = null,
+    keepButtonBackground: Boolean = false,
     onMore: () -> Unit,
 ) {
     // Keep the hue, but separate the button surfaces from low-chroma covers.
     // Mixing towards the paired ink naturally lightens dark palettes and
     // deepens light ones, without dimming the symbols or the selected state.
-    val visibleButtonBg = if (secondaryEdge != null) buttonBg else if (buttonBg.alpha > 0.30f) {
+    val visibleButtonBg = if (keepButtonBackground) buttonBg else if (buttonBg.alpha > 0.30f) {
         lerp(buttonBg.copy(alpha = 0.96f), buttonTint.copy(alpha = 0.96f), 0.18f)
     } else buttonBg
-    val visibleEdge = secondaryEdge ?: buttonTint.copy(alpha = 0.28f)
     TokiLongPressLabel(if (liked) stringResource(R.string.player_unlike) else stringResource(R.string.player_like)) {
-        CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = visibleButtonBg, edge = visibleEdge, onClick = onToggleLike)
+        CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = visibleButtonBg, onClick = onToggleLike)
     }
     if (onLyrics != null) {
         val label = stringResource(if (lyricsSelected) R.string.player_back_to_cover else R.string.player_lyrics_label)
@@ -2552,7 +2551,6 @@ private fun RowScope.TitleActions(
                 Icons.Rounded.FormatQuote,
                 tint = if (lyricsSelected) lyricsTint else buttonTint,
                 bgColor = if (lyricsSelected) lyricsBg else visibleButtonBg,
-                edge = if (lyricsSelected) Color.Transparent else visibleEdge,
                 label = label,
                 selection = lyricsSelected,
                 onClick = onLyrics,
@@ -2561,7 +2559,7 @@ private fun RowScope.TitleActions(
     }
     Spacer(Modifier.width(if (onLyrics == null) 12.dp else 8.dp))
     TokiLongPressLabel(stringResource(R.string.player_more)) {
-        CircleArtButton(Icons.Rounded.MoreHoriz, buttonTint, bgColor = visibleButtonBg, edge = visibleEdge, onClick = onMore)
+        CircleArtButton(Icons.Rounded.MoreHoriz, buttonTint, bgColor = visibleButtonBg, onClick = onMore)
     }
 }
 
@@ -2988,6 +2986,8 @@ private fun MoreSheetCard(
         onClick = onClick,
         horizontalMargin = 0.dp,
         glassVeilStrength = if (LocalDarkTheme.current) 0.21f else 0.29f,
+        // Keep the glass outline fixed: Card already clips its own ripple to cardShape.
+        animatePressScale = false,
         content = content,
     )
 }
@@ -3000,7 +3000,10 @@ private fun MoreSheetCard(
 @Composable
 private fun MoreSheetActionCell(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.height(64.dp).clickable(onClick = onClick),
+        modifier.height(64.dp)
+            // Child clicks need their own clip; the parent clips only the shared capsule.
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
