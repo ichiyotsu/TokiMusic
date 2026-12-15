@@ -62,7 +62,13 @@ data class LtUser(val userId: Long = 0, val nickname: String = "", val avatarUrl
 data class LtPlayState(val songId: Long, val playing: Boolean, val progressMs: Long)
 
 /** status/get 的解析结果：我是否在房、房间成员（形状见参考页）。 */
-data class LtStatus(val inRoom: Boolean, val roomId: String? = null, val users: List<LtUser> = emptyList())
+data class LtStatus(
+    val inRoom: Boolean,
+    val roomId: String? = null,
+    val users: List<LtUser> = emptyList(),
+    /** An absent, malformed or unsuccessful status must not end the local room. */
+    val confirmed: Boolean = true,
+)
 
 /** room/check 的解析结果：成员（若响应带）与房间当前播放状态（若响应带）。 */
 data class LtRoomCheck(val users: List<LtUser> = emptyList(), val playState: LtPlayState? = null)
@@ -132,16 +138,24 @@ fun parseLtCreatedRoomId(body: JSONObject): String? {
 
 /** status/get 响应（参考页：data.inRoom、data.roomInfo.roomUsers）。 */
 fun parseLtStatus(body: JSONObject): LtStatus {
-    val data = body.optObjOrNull("data") ?: return LtStatus(inRoom = false)
+    if (body.has("code") && body.optInt("code") != 200) return LtStatus(false, confirmed = false)
+    val data = body.optObjOrNull("data") ?: return LtStatus(false, confirmed = false)
     val roomInfo = data.optObjOrNull("roomInfo")
-    // 参考页以 data.inRoom 为准；字段缺失时以「有 roomInfo 且带 roomId」
-    // 兜底判定在房，避免服务端少给字段就误判散房。
-    val inRoom = if (data.has("inRoom")) data.optBoolean("inRoom", false)
-        else roomInfo != null && roomIdString(roomInfo) != null
+    val roomId = roomIdString(roomInfo) ?: roomIdString(data)
+    val explicit = when (val value = data.opt("inRoom")) {
+        is Boolean -> value
+        is String -> when {
+            value.equals("true", ignoreCase = true) -> true
+            value.equals("false", ignoreCase = true) -> false
+            else -> null
+        }
+        else -> null
+    }
     return LtStatus(
-        inRoom = inRoom,
-        roomId = roomIdString(roomInfo) ?: roomIdString(data),
+        inRoom = explicit ?: (roomId != null),
+        roomId = roomId,
         users = findUsers(roomInfo, data),
+        confirmed = explicit != null || roomId != null,
     )
 }
 

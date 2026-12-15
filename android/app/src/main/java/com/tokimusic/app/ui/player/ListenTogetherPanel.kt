@@ -18,17 +18,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +47,8 @@ import com.tokimusic.app.data.api.buildLtShareLink
 import com.tokimusic.app.data.api.parseLtInvite
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.components.ExpressiveActionHeight
+import com.tokimusic.app.ui.components.ExpressiveActionShape
 import com.tokimusic.app.ui.components.TokiFloatingGlassSheet
 import com.tokimusic.app.ui.components.reportFloatingSheetContentHeight
 import com.tokimusic.app.ui.components.TokiSettingsCard
@@ -51,14 +57,21 @@ import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.flow.first
 
-/**
- * 一起听面板（本轮 0146）：播放器底栏原「声音」钮的替换入口打开。
- * 未在房：创建房间（成功后转在房视图，含邀请链接与系统分享）+
- * 输入房间码/邀请链接加入；在房：角色、房间码、成员、当前同步歌曲
- * （访客）、分享/复制、退出（访客）/结束（房主）。
- * 未登录网易云时创建/加入由控制器提示先登录，面板照常打开。
- */
+/** The host invites through Android's recipient chooser; guests paste the complete invite. */
+private fun showInviteChooser(context: Context, link: String) {
+    val invite = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, link)
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(invite, context.getString(R.string.lt_invite_friend)))
+    }.onFailure {
+        Toast.makeText(context, R.string.lt_share_unavailable, Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 fun ListenTogetherPanel(
     vm: AppViewModel,
@@ -72,11 +85,26 @@ fun ListenTogetherPanel(
     val playerState by vm.player.state.collectAsState()
     val context = LocalContext.current
     val lightMode = !LocalDarkTheme.current
+    var inviteAfterCreate by remember { mutableStateOf(false) }
+    var invitation by rememberSaveable { mutableStateOf("") }
+    val currentSong = playerState.queue.getOrNull(playerState.index)
+    val shareSongId = if (currentSong?.source == MusicSource.NETEASE) currentSong.id else 0L
+    LaunchedEffect(inviteAfterCreate) {
+        if (inviteAfterCreate) {
+            val result = vm.listenTogetherState.first { !it.busy }
+            inviteAfterCreate = false
+            if (result.inRoom && result.isHost && result.roomId.isNotBlank() && result.inviterId > 0) {
+                showInviteChooser(context, buildLtShareLink(shareSongId, result.roomId, result.inviterId))
+            }
+        }
+    }
     TokiFloatingGlassSheet(
         onDismiss = onDismiss,
         hazeState = hazeState,
         coverColors = coverColors,
         pageTint = coverColors?.let { detailCoverThemeFor(it, lightMode = lightMode).container },
+        initiallyExpanded = true,
+        quickEntrance = true,
     ) {
         Column(
             Modifier.weight(1f, fill = false)
@@ -107,59 +135,49 @@ fun ListenTogetherPanel(
                         Spacer(Modifier.height(4.dp))
                     }
                     Button(
-                        onClick = { vm.listenTogether.create() },
+                        onClick = {
+                            vm.listenTogether.create()
+                            inviteAfterCreate = vm.listenTogetherState.value.busy || vm.listenTogetherState.value.isHost
+                        },
                         enabled = !lt.busy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.fillMaxWidth().height(ExpressiveActionHeight),
+                        shape = ExpressiveActionShape,
                     ) {
-                        TokiText(stringResource(R.string.lt_create), color = MaterialTheme.colorScheme.onPrimary)
+                        TokiText(stringResource(R.string.lt_invite_friend))
                     }
+                    TokiText(
+                        stringResource(R.string.lt_invite_friend_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                     Spacer(Modifier.height(16.dp))
                     TokiText(stringResource(R.string.lt_join_section), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    var roomInput by remember { mutableStateOf("") }
-                    var inviterInput by remember { mutableStateOf("") }
+                    val parsed = remember(invitation) { parseLtInvite(invitation) }
+                    val validInvite = parsed?.first?.isNotBlank() == true && (parsed?.second ?: 0L) > 0
                     OutlinedTextField(
-                        value = roomInput,
-                        onValueChange = { v ->
-                            roomInput = v
-                            // 粘贴整条邀请链接时自动拆出房间码与邀请人（链接
-                            // 格式见 ListenTogether.kt 的 buildLtShareLink）。
-                            parseLtInvite(v)?.let { (roomId, inviter) ->
-                                if (v.contains("roomId=")) {
-                                    roomInput = roomId
-                                    if (inviter != null) inviterInput = inviter.toString()
-                                }
-                            }
-                        },
-                        label = { TokiText(stringResource(R.string.lt_room_code)) },
+                        value = invitation,
+                        onValueChange = { invitation = it },
+                        label = { TokiText(stringResource(R.string.lt_invite_link_label)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = inviterInput,
-                        onValueChange = { inviterInput = it.filter { c -> c.isDigit() } },
-                        label = { TokiText(stringResource(R.string.lt_inviter_id)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TokiText(
-                        stringResource(R.string.lt_link_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
                     )
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(
-                        onClick = { vm.listenTogether.join(roomInput, inviterInput) },
-                        enabled = !lt.busy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        onClick = { vm.listenTogether.join(invitation, "") },
+                        enabled = !lt.busy && validInvite,
+                        modifier = Modifier.fillMaxWidth().height(ExpressiveActionHeight),
+                        shape = ExpressiveActionShape,
                     ) {
                         TokiText(stringResource(R.string.lt_join))
                     }
                 } else {
-                    val currentSong = playerState.queue.getOrNull(playerState.index)
-                    val shareSongId = if (currentSong?.source == MusicSource.NETEASE) currentSong.id else 0L
                     val link = buildLtShareLink(shareSongId, lt.roomId, lt.inviterId)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TokiText(
@@ -190,13 +208,9 @@ fun ListenTogetherPanel(
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     Row(Modifier.padding(top = 4.dp)) {
-                        TextButton(onClick = {
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, link)
-                            }
-                            context.startActivity(Intent.createChooser(intent, null))
-                        }) { TokiText(stringResource(R.string.lt_share)) }
+                        TextButton(onClick = { showInviteChooser(context, link) }) {
+                            TokiText(stringResource(R.string.lt_invite_friend))
+                        }
                         TextButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             clipboard?.setPrimaryClip(ClipData.newPlainText("listen-together", link))

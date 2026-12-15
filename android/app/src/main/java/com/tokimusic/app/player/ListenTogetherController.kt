@@ -207,6 +207,7 @@ class ListenTogetherController internal constructor(
         while (true) {
             delay(15_000)
             val st = request { api.listenTogetherStatus() } ?: continue
+            if (!st.confirmed) continue
             if (!st.inRoom) {
                 dissolve()
                 return

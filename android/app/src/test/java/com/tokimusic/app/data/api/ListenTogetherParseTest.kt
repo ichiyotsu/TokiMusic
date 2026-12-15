@@ -51,6 +51,22 @@ class ListenTogetherParseTest {
         assertTrue(st.users.isEmpty())
     }
 
+    @Test fun incompleteOrFailedStatusCannotConfirmRoomDeparture() {
+        for (reply in listOf(
+            """{}""",
+            """{"code":200,"data":{}}""",
+            """{"code":200,"data":{"inRoom":null}}""",
+            """{"code":200,"data":{"inRoom":"unknown"}}""",
+            """{"code":500,"data":{"inRoom":false}}""",
+        )) {
+            assertFalse(reply, parseLtStatus(JSONObject(reply)).confirmed)
+        }
+        assertTrue(parseLtStatus(JSONObject("""{"code":200,"data":{"inRoom":false}}""")).confirmed)
+        val nested = parseLtStatus(JSONObject("""{"code":200,"data":{"roomInfo":{"roomId":"12345"}}}"""))
+        assertTrue(nested.confirmed)
+        assertTrue(nested.inRoom)
+    }
+
     @Test fun roomCheckPlayInfoNested() {
         val body = JSONObject(
             """{"code":200,"data":{
