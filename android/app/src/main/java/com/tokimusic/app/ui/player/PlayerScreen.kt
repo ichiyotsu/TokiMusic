@@ -107,6 +107,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -118,6 +119,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -182,6 +184,7 @@ import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.player.LiveLyricLine
 import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.player.PlayerState
+import com.tokimusic.app.player.lyricDocumentKey
 import com.tokimusic.app.player.queueRowState
 import com.tokimusic.app.player.QueueRowState
 import com.tokimusic.app.ui.AppViewModel
@@ -245,6 +248,28 @@ fun miniPlayerLyricText(lines: List<LyricLine>, positionMs: Long, fallbackTitle:
 }
 
 /**
+ * A position clock is observed by the seek bar or draw layer, not the whole
+ * player. Its identity follows the song, including queue replacements at the same index.
+ */
+@Composable
+private fun rememberPlaybackPosition(
+    vm: AppViewModel,
+    songKey: String,
+    isPlaying: Boolean,
+    playingIntervalMs: Long,
+    pausedIntervalMs: Long,
+): MutableLongState {
+    val position = remember(vm, songKey) { mutableLongStateOf(vm.player.currentPosition()) }
+    LaunchedEffect(position, isPlaying, playingIntervalMs, pausedIntervalMs) {
+        while (true) {
+            position.longValue = vm.player.currentPosition()
+            delay(if (isPlaying) playingIntervalMs else pausedIntervalMs)
+        }
+    }
+    return position
+}
+
+/**
  * 本轮（0127）第 12 条：MiniPlayer Pro 的长按触发时长（毫秒）。
  * 初版 3 秒，0.1.25 真机反馈后改 1.5 秒（用户 2026-11-28 定）。
  * 纯值，单测锁定。
@@ -280,19 +305,17 @@ fun MiniPlayer(
     onArtworkBounds: ((Rect) -> Unit)? = null,
 ) {
     val song = state.current ?: return
-    var pos by remember { mutableLongStateOf(0L) }
-    // 0.1.13 第 3 项（发热）：暂停时把 500ms 轮询降到 2000ms（暂停态
-    // 进度不动，轮询只是为了暂停中 seek 后同步一次）。
-    LaunchedEffect(state.index, state.isPlaying) {
-        while (true) {
-            pos = vm.player.currentPosition()
-            delay(if (state.isPlaying) 500 else 2000)
+    val playbackPosition = rememberPlaybackPosition(
+        vm, lyricDocumentKey(song), state.isPlaying, playingIntervalMs = 500L, pausedIntervalMs = 2_000L,
+    )
+    val lyrics by vm.lyrics.collectAsState()
+    // Most polls stay on the same lyric. Only its visible text invalidates the
+    // title's composition; the thin progress indicator reads the clock while drawing.
+    val lyricLine by remember(lyrics, playbackPosition, song.name) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            miniPlayerLyricText(lyrics, playbackPosition.longValue, song.name)
         }
     }
-    // 本轮（0127）第 11 条：第一行实时歌词（随 pos 轮询更新，与位置
-    // 同一节拍）；第二行「歌名 · 歌手」。
-    val lyrics by vm.lyrics.collectAsState()
-    val lyricLine = miniPlayerLyricText(lyrics, pos, song.name)
     // 本轮（0127）第 12 条：长按满 1.5 秒触发 MiniPlayer Pro 的时间戳
     // （墙钟），onOpen 据此吞掉触发后紧跟的那次点按。
     var proFiredWallMs by remember { mutableLongStateOf(0L) }
@@ -467,16 +490,12 @@ fun MiniPlayer(
                             .pressRebound(playInteraction),
                         contentAlignment = Alignment.Center,
                     ) {
-                        AnimatedContent(
-                            targetState = state.isPlaying,
-                            transitionSpec = {
-                                (fadeIn(TokiMotion.fade()) + scaleIn(TokiMotion.standard(), initialScale = 0.8f)) togetherWith
-                                    (fadeOut(TokiMotion.fade()) + scaleOut(TokiMotion.standard(), targetScale = 0.8f))
-                            },
-                            label = "miniPlayIcon",
-                        ) { playing ->
-                            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = playLabel, tint = theme?.onContainer ?: scheme.onSurface, modifier = Modifier.size(32.dp))
-                        }
+                        AnimatedPlayPauseGlyph(
+                            playing = state.isPlaying,
+                            actionLabel = playLabel,
+                            tint = theme?.onContainer ?: scheme.onSurface,
+                            size = 32.dp,
+                        )
                     }
                 }
                 // 0.1.21：下一首按钮移除（左右划切歌替代）；播放 /
@@ -495,7 +514,7 @@ fun MiniPlayer(
             // 跟到 38dp；end 按用户要求与 0% 等距缩进，同为 38dp（不再
             // 用 Row 右侧 padding 的 9dp）。
             LinearProgressIndicator(
-                progress = { if (song.durationMs > 0) (pos.toFloat() / song.durationMs).coerceIn(0f, 1f) else 0f },
+                progress = { if (song.durationMs > 0) (playbackPosition.longValue.toFloat() / song.durationMs).coerceIn(0f, 1f) else 0f },
                 Modifier.fillMaxWidth().padding(start = 38.dp, end = 38.dp).height(2.dp),
                 color = theme?.accent ?: coverColors?.onCoverText() ?: ProgressIndicatorDefaults.linearColor,
                 trackColor = theme?.onContainer?.copy(alpha = 0.3f) ?: coverColors?.onCoverText()?.copy(alpha = 0.3f) ?: ProgressIndicatorDefaults.linearTrackColor,
@@ -762,7 +781,7 @@ fun PlayerScreen(
     val lyrics by vm.lyrics.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val song = state.current
-    var pos by remember { mutableLongStateOf(0L) }
+    val songKey = song?.let(::lyricDocumentKey)
     // 0.1.12：上半区三视图（封面 / 歌词 / 队列），底部三钮切换；
     // 歌词视图 / 队列 / 更多 / 沉浸态可保存——从通知栏媒体卡片点进或
     // 进程重建后，回到播放器页时视图状态保留（第六轮第 29 项）。
@@ -772,19 +791,11 @@ fun PlayerScreen(
     // （遮罩要盖满状态栏），本页只经 onShowMore 发请求，不再自持
     // showMore / castActive。
     val context = LocalContext.current
-    LaunchedEffect(state.index) {
+    LaunchedEffect(songKey) {
         song?.let { vm.loadLyrics(it) }
     }
     LaunchedEffect(playerView) {
         if (playerView == PlayerView.Queue) playerView = PlayerView.Cover
-    }
-    // 0.1.13 第 3 项（发热）：暂停时把 200ms 轮询降到 1000ms（暂停中
-    // seek 后同步一次即可）。
-    LaunchedEffect(state.isPlaying, state.index) {
-        while (true) {
-            pos = vm.player.currentPosition()
-            delay(if (state.isPlaying) 200 else 1000)
-        }
     }
     if (song == null) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
@@ -792,6 +803,9 @@ fun PlayerScreen(
         }
         return
     }
+    val playbackPosition = rememberPlaybackPosition(
+        vm, lyricDocumentKey(song), state.isPlaying, playingIntervalMs = 200L, pausedIntervalMs = 1_000L,
+    )
     val playLabel = if (state.isPlaying) stringResource(R.string.common_pause) else stringResource(R.string.common_play)
     val liked = song.id in likedIds
     // Phase C 第 2 步：0144 T1 共享元素退役，大封面所有权在转场期间
@@ -1361,7 +1375,7 @@ fun PlayerScreen(
                                     },
                                     queueOpen = queueOpen, showLyricsAction = false,
                                     compactControls = compactPadControls,
-                                    coverColors = coverColors, pos = pos, onSeekCommitted = { pos = it },
+                                    coverColors = coverColors, playbackPosition = playbackPosition,
                                 )
                             },
                             lyrics = {
@@ -1503,8 +1517,7 @@ fun PlayerScreen(
                                             queueOpen = queueOpen,
                                             compactControls = shortArea,
                                             coverColors = coverColors,
-                                            pos = pos,
-                                            onSeekCommitted = { pos = it },
+                                            playbackPosition = playbackPosition,
                                             titleHidden = coverFlightActive,
                                             onTitleBounds = { raw ->
                                                 controlTitleRect = Rect(
@@ -1865,8 +1878,7 @@ private fun PlayerControlCluster(
     compactControls: Boolean = false,
     // 大改版 Phase B：三键悬浮色块的封面主题色来源。
     coverColors: CoverColors? = null,
-    pos: Long,
-    onSeekCommitted: (Long) -> Unit,
+    playbackPosition: MutableLongState,
     // 本轮（0144）T2：标题行迷你封面的飞行接线（手机版由 PlayerScreen
     // 传入）——飞行期间隐形 + 边界回报（窗口坐标 px）；默认关（Pad）。
     miniCoverHidden: Boolean = false,
@@ -1922,14 +1934,10 @@ private fun PlayerControlCluster(
         },
         label = "titleRow",
     ) { mini ->
-        if (mini) {
-            // 0.1.12：歌词与队列视图下标题行收成迷你条（小封面 + 歌名/
-            // 歌手 + 喜欢/更多），封面视图用大标题块；参考图三视图同款。
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 第五轮第 20(a) 项：迷你封面（现有位置，不新增元素）；
-                // 第 21 项：点它回封面视图。
-                // 本轮（0144）T2：飞行期间隐形 + 边界回报（接线在
-                // PlayerScreen；Pad 不传、行为不变）。
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Both layouts use the same title and actions. Only the compact
+            // lyric/queue header inserts artwork ahead of that shared block.
+            if (mini) {
                 AsyncImage(
                     song.picUrl,
                     song.name,
@@ -1947,78 +1955,47 @@ private fun PlayerControlCluster(
                     contentScale = ContentScale.Crop,
                 )
                 Spacer(Modifier.width(12.dp))
-                SongTitleBlock(
-                    song,
-                    Modifier.weight(1f)
-                        .then(if (titleHidden) Modifier.alpha(0f) else Modifier)
-                        .then(
-                            if (onTitleBounds != null) {
-                                Modifier.onGloballyPositioned { onTitleBounds(it.boundsInRoot()) }
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    textColor = titleColor, dimColor = titleDimColor,
-                    onOpenArtist = openPlayerArtist,
-                    onOpenQueue = onShowQueue,
-                    queueOpen = queueOpen,
-                )
-                TitleActions(
-                    liked, { vm.toggleLike(song.id) },
-                    buttonTint = keyTheme?.onContainer ?: onCover,
-                    buttonBg = buttonBg,
-                    onLyrics = if (showLyricsAction) {
-                        { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
-                    } else null,
-                    lyricsSelected = playerView == PlayerView.Lyrics,
-                    lyricsTint = keyTheme?.accentOn ?: playTint,
-                    lyricsBg = keyTheme?.accent ?: playBg,
-                    onMore = onShowMore,
-                )
             }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SongTitleBlock(
-                    song,
-                    Modifier.weight(1f)
-                        .then(if (titleHidden) Modifier.alpha(0f) else Modifier)
-                        .then(
-                            if (onTitleBounds != null) {
-                                Modifier.onGloballyPositioned { onTitleBounds(it.boundsInRoot()) }
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    textColor = titleColor, dimColor = titleDimColor,
-                    onOpenArtist = openPlayerArtist,
-                    onOpenQueue = onShowQueue,
-                    queueOpen = queueOpen,
-                )
-                TitleActions(
-                    liked, { vm.toggleLike(song.id) },
-                    buttonTint = keyTheme?.onContainer ?: onCover,
-                    buttonBg = buttonBg,
-                    onLyrics = if (showLyricsAction) {
-                        { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
-                    } else null,
-                    lyricsSelected = playerView == PlayerView.Lyrics,
-                    lyricsTint = keyTheme?.accentOn ?: playTint,
-                    lyricsBg = keyTheme?.accent ?: playBg,
-                    onMore = onShowMore,
-                )
-            }
+            SongTitleBlock(
+                song,
+                Modifier.weight(1f)
+                    .then(if (titleHidden) Modifier.alpha(0f) else Modifier)
+                    .then(
+                        if (onTitleBounds != null) {
+                            Modifier.onGloballyPositioned { onTitleBounds(it.boundsInRoot()) }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                textColor = titleColor, dimColor = titleDimColor,
+                onOpenArtist = openPlayerArtist,
+                onOpenQueue = onShowQueue,
+                queueOpen = queueOpen,
+            )
+            TitleActions(
+                liked, { vm.toggleLike(song.id) },
+                buttonTint = keyTheme?.onContainer ?: onCover,
+                buttonBg = buttonBg,
+                onLyrics = if (showLyricsAction) {
+                    { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
+                } else null,
+                lyricsSelected = playerView == PlayerView.Lyrics,
+                lyricsTint = keyTheme?.accentOn ?: playTint,
+                lyricsBg = keyTheme?.accent ?: playBg,
+                onMore = onShowMore,
+            )
         }
     }
-        PlayerPlaybackProgress(
+        PlayerClusterProgress(
             song = song,
             durationMs = song.durationMs.takeIf { it > 0L } ?: state.durationMs,
-            positionMs = pos,
+            playbackPosition = playbackPosition,
             accent = sliderColor,
             primaryText = titleColor,
             secondaryText = titleDimColor,
             onSeek = { target ->
                 vm.player.seekTo(target)
-                onSeekCommitted(target)
+                playbackPosition.longValue = target
             },
         )
         // 大改版 Phase B：主控制三键改 PixelMusic 式悬浮色块——
@@ -2071,21 +2048,12 @@ private fun PlayerControlCluster(
                         .clickable(interactionSource = playInteraction, indication = ripple()) { vm.player.toggle() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    AnimatedContent(
-                        targetState = state.isPlaying,
-                        transitionSpec = {
-                            (fadeIn(TokiMotion.fade()) + scaleIn(TokiMotion.standard(), initialScale = 0.8f)) togetherWith
-                                (fadeOut(TokiMotion.fade()) + scaleOut(TokiMotion.standard(), targetScale = 0.8f))
-                        },
-                        label = "playKeyIcon",
-                    ) { playing ->
-                        Icon(
-                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = playLabel,
-                            tint = playTint,
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
+                    AnimatedPlayPauseGlyph(
+                        playing = state.isPlaying,
+                        actionLabel = playLabel,
+                        tint = playTint,
+                        size = 36.dp,
+                    )
                 }
             }
             }
@@ -2106,6 +2074,55 @@ private fun PlayerControlCluster(
         // Keep the old segment row's height empty to preserve cover/control spacing.
         Spacer(Modifier.height(56.dp * (1f - queueFraction)))
     }
+}
+
+@Composable
+private fun AnimatedPlayPauseGlyph(playing: Boolean, actionLabel: String, tint: Color, size: Dp) {
+    val icon: @Composable (Boolean) -> Unit = { isPlaying ->
+        Icon(
+            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = actionLabel,
+            tint = tint,
+            modifier = Modifier.size(size),
+        )
+    }
+    if (LocalReduceMotion.current) {
+        icon(playing)
+    } else {
+        AnimatedContent(
+            targetState = playing,
+            transitionSpec = {
+                (fadeIn(TokiMotion.fade()) + scaleIn(TokiMotion.standard(), initialScale = 0.8f)) togetherWith
+                    (fadeOut(TokiMotion.fade()) + scaleOut(TokiMotion.standard(), targetScale = 0.8f))
+            },
+            label = "playPauseIcon",
+        ) { icon(it) }
+    }
+}
+
+/**
+ * Keep the fast-changing clock read inside this scope so it does not invalidate
+ * the cover, title transitions, queue or transport controls above it.
+ */
+@Composable
+private fun PlayerClusterProgress(
+    song: Song,
+    durationMs: Long,
+    playbackPosition: MutableLongState,
+    accent: Color,
+    primaryText: Color,
+    secondaryText: Color,
+    onSeek: (Long) -> Unit,
+) {
+    PlayerPlaybackProgress(
+        song = song,
+        durationMs = durationMs,
+        positionMs = playbackPosition.longValue,
+        accent = accent,
+        primaryText = primaryText,
+        secondaryText = secondaryText,
+        onSeek = onSeek,
+    )
 }
 
 /**

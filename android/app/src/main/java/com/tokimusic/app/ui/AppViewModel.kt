@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /** Login state, kept distinct from network state: "offline" must never look like "logged out". */
 enum class AuthState { Unknown, LoggedIn, LoggedOut, Expired, Offline }
@@ -1331,6 +1332,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var qqSmsJob: Job? = null
     private var qqSmsCountdownJob: Job? = null
 
+    // Guard the feed against stale completions when a refresh follows a source/account switch.
+    private var homeLoadGeneration = 0L
+
+    private var homeNeteaseAccount: Long? = null
+    private var homeQqAccount: String? = null
+
     // 第二轮第 6 项 B：启动时按设置应用空间音频开关。
     init {
         player.onPlaybackError = { _userMessage.value = it }
@@ -1360,7 +1367,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _qqLoggedIn.value = store.qqMusicId.isNotBlank()
             viewModelScope.launch { loadHome() }
         } else {
-            refreshSession()
+            viewModelScope.launch { loadSession(refreshLocalMemories = false) }
             refreshQqSession()
         }
         // 0.1.21 播放事件库定期瘦身：距上次整理超过一周才跑（先聚合
@@ -1488,7 +1495,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 it.qqToplist.isNotEmpty()
         }
         val ok = loadHome(refresh = true)
-        loadToplist(force = true)
+        // A successful QQ-only Home fetch also supplies Library's identical chart request.
+        if (_neteaseEnabled.value) loadToplist(force = true)
         // 2026-12-11 第 5 项：下拉刷新同样重算回顾（纯本地，廉价）。
         refreshRetrospectives()
         if (!ok && hadContent) _userMessage.value = AppStrings.getOrFallback(R.string.msg_refresh_failed, "刷新失败，请重试")
@@ -1538,7 +1546,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun loadSession() {
+    private suspend fun loadSession(refreshLocalMemories: Boolean = true): Unit = coroutineScope {
         if (store.cookie.isNotBlank()) api.refreshLogin()
         try {
             val p = api.loginStatus()
@@ -1551,30 +1559,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 用户升级后首次启动都走这里（loadSession）；老用户从本轮
                 // 版本起算，之前无法回补；退出登录不清除。
                 if (store.firstLoginMs == 0L) store.firstLoginMs = System.currentTimeMillis()
-                // 第六轮第 9 项：六路并行（之前串行 7 次往返）——loginStatus
-                // 已出 uid 后，详情 / 歌单 / 喜欢 / 听歌记录 / 等级 / 最近
-                // 全部同时发；等级仍单独 runCatching（取不到为 null，
-                // 不拖垮整批资料库加载）。
-                runCatching {
-                    coroutineScope {
-                        val detailD = async { api.userDetail(p.uid) }
-                        val plsD = async { api.userPlaylists(p.uid) }
-                        val likesD = async { api.likeList(p.uid) }
-                        val recordD = async { api.userRecord(p.uid, weekly = false) }
-                        // 本轮（0124）第 22 项：资料库「歌曲」的最近播放同样改读本机记录（与主页共用 resolveLocalRecent）。
-                        val recentD = async { resolveLocalRecent() }
-                        val detail = detailD.await()
-                        val pls = plsD.await()
-                        val likes = likesD.await()
-                        val record = recordD.await()
-                        val recent = recentD.await()
-                        _profile.value = detail
-                        _myPlaylists.value = pls
-                        // 0.1.17 第 3 项：播种服务端已订阅歌单 id。
-                        refreshSubscribedPlaylistIds()
-                        _likedIds.value = likes.toSet()
-                        _mine.value = MineUiState(detail, likes.size, pls.size, record, recent)
-                    }
+                // Library endpoints don't sit on Home's startup critical path.
+                launch {
+                    yield() // Dispatch the Home requests first, then start Library.
+                    loadSessionLibrary(p)
                 }
             }
         } catch (e: ApiException) {
@@ -1590,17 +1578,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 else -> { _authState.value = AuthState.Offline }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             _authState.value = AuthState.Offline
         }
-        // The uid is only known after login-status resolves, so the login-gated
-        // home sections (daily / radar) load here, not in init's first pass.
+        // Only the account status gates the personalized sections, not Library's
+        // profile / playlists / listening history requests.
         loadHome()
-        // 0.1.20 第 6 项：回顾歌单随启动刷新一次（纯本地数据，不依赖登录）。
-        refreshRetrospectives()
+        // Cold start already launches this in init, including local mode.
+        if (refreshLocalMemories) refreshRetrospectives()
+    }
+
+    private suspend fun loadSessionLibrary(p: UserProfile) {
+        try {
+            coroutineScope {
+                val detailD = async { api.userDetail(p.uid) }
+                val plsD = async { api.userPlaylists(p.uid) }
+                val likesD = async { api.likeList(p.uid) }
+                val recordD = async { api.userRecord(p.uid, weekly = false) }
+                val recentD = async { resolveLocalRecent() }
+                val detail = detailD.await()
+                val pls = plsD.await()
+                val likes = likesD.await()
+                val record = recordD.await()
+                val recent = recentD.await()
+                // Session may have changed while this background load was running.
+                if (_profile.value?.uid != p.uid || _authState.value != AuthState.LoggedIn) return@coroutineScope
+                _profile.value = detail
+                _myPlaylists.value = pls
+                refreshSubscribedPlaylistIds()
+                _likedIds.value = likes.toSet()
+                _mine.value = MineUiState(detail, likes.size, pls.size, record, recent)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A Library error must not prevent the Home feed or alter login state.
+        }
     }
 
     private suspend fun loadHome(refresh: Boolean = false): Boolean {
+        val generation = ++homeLoadGeneration
         if (refresh) {
             // 本轮（0127）第 19 条：手动刷新推进推荐窗口（见下方 copy）。
             recommendRotation++
@@ -1617,6 +1636,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val profile = _profile.value
         val neEnabled = _neteaseEnabled.value
         val qqEnabledNow = _qqEnabled.value
+        val neAccount = profile?.uid?.takeIf { neEnabled }
+        val qqAccount = store.qqMusicId.takeIf { qqEnabledNow }
         return coroutineScope {
             // 本轮（0127）第 19 条：推荐歌单拉满池（limit 30，原 12），
             // 可见窗口在下方 copy 时按 recommendRotation 滚动——服务
@@ -1642,12 +1663,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val pls = plsD.await()
             val news = newsD.await()
             val qqPls = qqPlsD.await()
+            val qqTop = qqTopD.await()
+            val qqNews = qqNewsD.await()
+            ensureActive()
+            if (generation != homeLoadGeneration) return@coroutineScope true
+            if (!neEnabled && qqEnabledNow && !_neteaseEnabled.value && _qqEnabled.value) {
+                // Both screens use the same unmodified chart list in QQ-only mode.
+                if (qqTop != null) {
+                    _toplist.value = qqTop
+                    toplistLoaded = true
+                } else if (refresh) {
+                    // Refresh failed; let the Library entry retry, rather than
+                    // making another identical request as part of this refresh.
+                    toplistLoaded = false
+                }
+            } else if (refresh && !neEnabled && !qqEnabledNow) {
+                _toplist.value = emptyList()
+                toplistLoaded = false
+            }
             val failed = neEnabled && pls == null && news == null
+            val keepNetease = neAccount != null && neAccount == homeNeteaseAccount
+            val keepQq = qqAccount != null && qqAccount == homeQqAccount
+            homeNeteaseAccount = neAccount
+            homeQqAccount = qqAccount
             _home.value = _home.value.copy(
                 loading = false,
                 isPullRefreshing = false,
                 error = failed,
                 loggedIn = profile != null,
+                daily = _home.value.daily.takeIf { keepNetease } ?: emptyList(),
+                radar = _home.value.radar.takeIf { keepNetease } ?: emptyList(),
+                qqDaily = _home.value.qqDaily.takeIf { keepQq } ?: emptyList(),
+                qqRadar = _home.value.qqRadar.takeIf { keepQq } ?: emptyList(),
                 localMode = !neEnabled && !qqEnabledNow,
                 // 本轮（0127）第 19 条：网易云取池的第 recommendRotation
                 // 个 12 张窗口；QQ 整表左旋（步长 6），每次刷新起点不同。
@@ -1657,14 +1704,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 12 ÷ 2 行 = 6 列（窗口截断就是「6 个」的实际来源）。
                 playlistsFull = com.tokimusic.app.ui.home.rotateRecommendList(pls ?: emptyList(), recommendRotation, 12),
                 newSongs = news ?: emptyList(),
-                qqToplist = qqTopD.await() ?: emptyList(),
+                qqToplist = qqTop ?: emptyList(),
                 qqPlaylists = com.tokimusic.app.ui.home.rotateRecommendList(qqPls ?: emptyList(), recommendRotation, 6),
-                qqNewSongs = qqNewsD.await() ?: emptyList(),
-                qqDaily = qqDailyD.await(),
-                qqRadar = qqRadarD.await(),
-            )
-            _home.value = _home.value.copy(
-                daily = dailyD.await(), radar = radarD.await(),
+                qqNewSongs = qqNews ?: emptyList(),
             )
             // 推荐四组先存源原始顺序（开关还原 / 重排的底），再按算法
             // 推荐开关决定是否画像重排（本地模式无推荐流，天然跳过）。
@@ -1673,6 +1715,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 qqPlaylists = _home.value.qqPlaylists, qqNewSongs = _home.value.qqNewSongs,
                 playlistsFull = _home.value.playlistsFull,
             )
+            launch {
+                val daily = dailyD.await()
+                val radar = radarD.await()
+                if (generation == homeLoadGeneration && neEnabled == _neteaseEnabled.value &&
+                    profile?.uid == _profile.value?.uid
+                ) {
+                    _home.update { it.copy(daily = daily, radar = radar) }
+                }
+            }
+            launch {
+                val qqDaily = qqDailyD.await()
+                val qqRadar = qqRadarD.await()
+                if (generation == homeLoadGeneration && qqEnabledNow == _qqEnabled.value &&
+                    qqAccount == store.qqMusicId.takeIf { qqEnabledNow }
+                ) {
+                    _home.update { it.copy(qqDaily = qqDaily, qqRadar = qqRadar) }
+                }
+            }
             if ((neEnabled || qqEnabledNow) && _algorithmRecommendEnabled.value) {
                 runCatching { rerankHomeByTaste() }
             }
