@@ -58,9 +58,12 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -88,6 +91,7 @@ import com.tokimusic.app.data.model.Playlist
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.ui.theme.CjkBoldFamily
+import com.tokimusic.app.ui.theme.InterFamily
 import com.tokimusic.app.ui.theme.fontFamilyForText
 import com.tokimusic.app.ui.theme.withInterRuns
 
@@ -285,6 +289,23 @@ fun resolveArtistTap(
 fun Song.isCurrentOf(current: Song?): Boolean =
     isCurrentSongId(id, source.name, current?.id, current?.source?.name)
 
+/** Measure only when the ordinal digit count or text metrics change, not per lazy row. */
+@Composable
+internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
+    val digits = maxOrdinal.coerceAtLeast(1).toString().length
+    val style = MaterialTheme.typography.labelLarge.copy(
+        fontFamily = InterFamily, fontFeatureSettings = "tnum",
+    )
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    return remember(digits, style, density, measurer) {
+        val widthPx = ('0'..'9').maxOf { digit ->
+            measurer.measure(digit.toString().repeat(digits), style = style, softWrap = false, maxLines = 1).size.width
+        }
+        with(density) { widthPx.toDp() }.coerceAtLeast(20.dp)
+    }
+}
+
 @Composable fun SongRow(song: Song, index: Int? = null, trailingText: String? = null, trailingAction: (@Composable () -> Unit)? = null, onOpenArtist: ((Long) -> Unit)? = null, onLongPress: ((Song) -> Unit)? = null, horizontalPadding: Dp = 24.dp, showSourceBadge: Boolean = false, leading: (@Composable () -> Unit)? = null, titleTrailing: (@Composable () -> Unit)? = null, dimmed: Boolean = false, dimmedLabel: String? = null, isCurrent: Boolean = false, isPlaying: Boolean = false,
     // 2026-12-13 第 4 项：详情页行内文字主题色（标题/歌手/序号/
     // 时长）；null = 原主题色口径，其余调用点不变。
@@ -295,14 +316,23 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     selectedColor: Color? = null, selectedContentColor: Color? = null,
     fadeLongTitle: Boolean = false,
     roundedSelectionProgress: Float? = null,
+    selectedSubtitleColor: Color? = null,
+    onOpenArtistAt: ((Int) -> Unit)? = null,
+    indexWidth: Dp? = null,
+    outerRowInteraction: MutableInteractionSource? = null,
+    highlighted: Boolean = isCurrent,
     onClick: () -> Unit) {
+    val openAlbum = LocalOpenSongAlbum.current?.takeIf { song.hasAlbumDestination() }
+    val rowSubtitleColor = if (highlighted && !dimmed) selectedSubtitleColor ?: subtitleColor else subtitleColor
     // Shared detail lists animate a rounded current-track tile; other lists keep their existing treatment.
     val reduceSelectionMotion = roundedSelectionProgress != null && LocalReduceMotion.current
-    val currentBg by animateColorAsState(
-        targetValue = if (isCurrent) selectedColor ?: MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        animationSpec = if (reduceSelectionMotion) snap() else TokiMotion.colorTween(),
-        label = "songRowCurrentBg",
-    )
+    val currentBg = if (outerRowInteraction == null) {
+        animateColorAsState(
+            targetValue = if (isCurrent) selectedColor ?: MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            animationSpec = if (reduceSelectionMotion) snap() else TokiMotion.colorTween(),
+            label = "songRowCurrentBg",
+        ).value
+    } else Color.Transparent
     val coverCorner = if (roundedSelectionProgress != null) {
         (14f + 5f * roundedSelectionProgress.coerceIn(0f, 1f)).dp
     } else {
@@ -320,12 +350,16 @@ fun Song.isCurrentOf(current: Song?): Boolean =
             song.artists.forEachIndexed { i, artist ->
                 if (i > 0) append(" / ")
                 pushStringAnnotation("artist", artist.id.toString())
+                pushStringAnnotation("artistOffset", i.toString())
                 append(artist.name)
+                pop()
                 pop()
             }
             if (song.albumName.isNotBlank()) {
                 if (song.artists.isNotEmpty()) append(" · ")
+                pushStringAnnotation("album", "1")
                 append(song.albumName)
+                pop()
             }
         }.withInterRuns()
     }
@@ -333,7 +367,7 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     // 0.1.21：dimmed（关源且无本地文件）时整行不可点、不可长按。
     // 按压走 DimIndication 压暗替代 ripple（Cirro），压暗矩形与
     // 整行选中底同宽。
-    val rowInteraction = remember { MutableInteractionSource() }
+    val rowInteraction = outerRowInteraction ?: remember { MutableInteractionSource() }
     val rowModifier = when {
         dimmed -> Modifier.fillMaxWidth()
         onLongPress != null -> Modifier.fillMaxWidth().combinedClickable(
@@ -351,12 +385,26 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     Row(
         rowModifier
             .then(if (roundedSelectionProgress != null) Modifier.semantics { selected = isCurrent } else Modifier)
-            .background(currentBg)
-            .pressDim(rowInteraction)
+            .then(
+                if (outerRowInteraction == null) Modifier.background(currentBg).pressDim(rowInteraction)
+                else Modifier,
+            )
             .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (index != null) { TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(28.dp)) }
+        if (index != null) {
+            val indexStyle = MaterialTheme.typography.labelLarge
+            TokiText(
+                "${index + 1}",
+                style = if (indexWidth != null) indexStyle.copy(fontFeatureSettings = "tnum") else indexStyle,
+                color = rowSubtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(indexWidth ?: 28.dp),
+                textAlign = if (indexWidth != null) TextAlign.End else null,
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (indexWidth != null) Spacer(Modifier.width(8.dp))
+        }
         // 0.1.13 第 23 项：双源同时展示时，封面左上角叠源徽标。
         Box(Modifier.size(48.dp).then(if (dimmed) Modifier.alpha(0.5f) else Modifier)) {
             AsyncImage(song.picUrl, song.name, Modifier.matchParentSize().clip(RoundedCornerShape(coverCorner)), contentScale = ContentScale.Crop)
@@ -404,19 +452,26 @@ fun Song.isCurrentOf(current: Song?): Boolean =
                     titleTrailing()
                 }
             }
-            if (onOpenArtist != null) {
+            if (onOpenArtist != null || onOpenArtistAt != null || openAlbum != null) {
                 ClickableText(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = fontFamilyForText(subtitle.text)),
+                    style = MaterialTheme.typography.bodySmall.copy(color = rowSubtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = fontFamilyForText(subtitle.text)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     onClick = { offset ->
                         val ann = subtitle.getStringAnnotations("artist", offset, offset).firstOrNull()
-                        if (ann != null) ann.item.toLongOrNull()?.let { onOpenArtist(it) } else onClick()
+                        val artistOffset = subtitle.getStringAnnotations("artistOffset", offset, offset)
+                            .firstOrNull()?.item?.toIntOrNull()
+                        when {
+                            openAlbum != null && subtitle.getStringAnnotations("album", offset, offset).isNotEmpty() -> openAlbum(song)
+                            artistOffset != null && onOpenArtistAt != null -> onOpenArtistAt(artistOffset)
+                            ann != null && onOpenArtist != null -> ann.item.toLongOrNull()?.let(onOpenArtist)
+                            else -> onClick()
+                        }
                     },
                 )
             } else {
-                TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = rowSubtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // 0.1.21：关源不可播标注（「本地模式暂不可用」/「源已关闭暂不可用」）。
             if (dimmed && dimmedLabel != null) {
@@ -434,8 +489,8 @@ fun Song.isCurrentOf(current: Song?): Boolean =
             Spacer(Modifier.width(8.dp))
         }
         if (dimmed) Unit
-        else if (trailingText != null) TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
-        else if (song.durationMs > 0) TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (trailingText != null) TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = rowSubtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (song.durationMs > 0) TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = rowSubtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
         if (trailingAction != null) { Spacer(Modifier.width(12.dp)); trailingAction() }
     }
 }

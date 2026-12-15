@@ -65,6 +65,7 @@
     <string name="settings_algo_desc">關閉時按源預設順序推薦；開啟後按口味重排，記錄只存本機。</string>
     <string name="settings_check_update_on_start">啟動時檢查更新</string>
     <string name="settings_check_update_on_start_desc">每次開啟軟體時檢查一次新版本；關閉後只在設定裡手動檢查。</string>
+    <string name="settings_update_title">更新</string>
     <string name="settings_update_latest">已是最新版本</string>
     <string name="settings_update_check_failed">檢查失敗，請稍後重試</string>
     <string name="settings_check_update">檢查更新</string>
@@ -189,7 +190,7 @@
     <string name="library_recent_count">%1$d 首最近播放</string>
     <string name="library_local_desc">讀取 NeteaseMusic / QQMusic 與 Device 的本地檔案</string>
     <string name="library_local_imported">已匯入 %1$d 首</string>
-    <string name="library_play_count">%1$d 次</string>
+    <string name="library_play_count">%1$d×</string>
     <string name="library_no_liked">還沒有喜歡的歌曲，在播放器裡點星標收藏</string>
     <string name="library_no_playlists">還沒有歌單</string>
     <string name="library_no_artists">還沒有關注的歌手</string>

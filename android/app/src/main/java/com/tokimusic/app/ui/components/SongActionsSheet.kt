@@ -2,6 +2,7 @@ package com.tokimusic.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +55,12 @@ import com.tokimusic.app.ui.theme.TokiPlayKey
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
 
 /** 长按歌曲的上下文：当前歌单（没有就是 null）；删歌只在自己的歌单里出现。 */
-data class SongActionsContext(val song: Song, val playlistId: Long? = null, val isOwnPlaylist: Boolean = false)
+data class SongActionsContext(
+    val song: Song,
+    val playlistId: Long? = null,
+    val isOwnPlaylist: Boolean = false,
+    val startWithAdd: Boolean = false,
+)
 
 private enum class SongActionsStep { Actions, Add, About }
 
@@ -76,10 +82,13 @@ fun SongActionsSheet(
     onAddToPlaylist: (Playlist) -> Unit,
     onRemoveFromPlaylist: () -> Unit,
     onDownload: (() -> Unit)? = null,
+    onOpenAlbum: (() -> Unit)? = null,
     hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     val song = context.song
-    var step by remember(song.id) { mutableStateOf(SongActionsStep.Actions) }
+    var step by remember(song.id, context.startWithAdd) {
+        mutableStateOf(if (context.startWithAdd) SongActionsStep.Add else SongActionsStep.Actions)
+    }
     TokiSheetContainer(
         onDismiss = onDismiss,
         hazeState = hazeState,
@@ -174,7 +183,7 @@ fun SongActionsSheet(
                 SongActionsSubHeader(title = stringResource(R.string.sheet_about), onBack = { step = SongActionsStep.Actions })
                 SongInfoRow(stringResource(R.string.sheet_field_title), song.name)
                 SongInfoRow(stringResource(R.string.sheet_field_artist), song.artists.joinToString(" / ") { it.name }.ifBlank { "—" })
-                SongInfoRow(stringResource(R.string.sheet_field_album), song.albumName.ifBlank { "—" })
+                SongInfoRow(stringResource(R.string.sheet_field_album), song.albumName.ifBlank { "—" }, onOpenAlbum)
                 SongInfoRow(stringResource(R.string.sheet_field_duration), if (song.durationMs > 0) formatDuration(song.durationMs) else "—")
             }
         }
@@ -213,9 +222,15 @@ private fun SongActionsSubHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SongInfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SongInfoRow(label: String, value: String, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         TokiText(label, Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TokiText(value, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (onClick != null) Icon(Icons.Rounded.ChevronRight, contentDescription = null)
     }
 }

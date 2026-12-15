@@ -234,6 +234,9 @@ data class DetailCoverTheme(
     val titleDim: Color,
     val accent: Color,
     val accentOn: Color,
+    // Selected tracks are still on the page surface, not on a stronger control tile.
+    val selectedRowContainer: Color = containerStrong,
+    val selectedRowSubtitle: Color = onContainer.copy(alpha = 0.66f),
 )
 
 fun detailCoverTheme(top: Color, bottom: Color, lightMode: Boolean): DetailCoverTheme {
@@ -258,6 +261,9 @@ fun detailCoverTheme(top: Color, bottom: Color, lightMode: Boolean): DetailCover
             titleDim = tone(94f, 44f).copy(alpha = 0.78f),
             accent = tone(40f, 90f),
             accentOn = tone(100f, 8f),
+            // A lighter cover-colored tint separates the selected song without a dark grey block.
+            selectedRowContainer = lchToColor(82f, minOf(chroma * 1.20f, 48f), hue),
+            selectedRowSubtitle = tone(32f, 28f),
         )
     } else {
         DetailCoverTheme(

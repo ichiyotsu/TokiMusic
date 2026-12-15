@@ -176,7 +176,6 @@ import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.theme.ThemePreferences
 import com.tokimusic.app.ui.theme.TokiUiHolder
 import com.tokimusic.app.BuildConfig
-import com.tokimusic.app.update.LatestRelease
 import com.tokimusic.app.update.UpdateCheckResult
 import com.tokimusic.app.update.UpdateChecker
 import com.tokimusic.app.update.UpdatePrompt
@@ -314,13 +313,6 @@ fun SettingsPage(
     val customUserId by vm.customUserId.collectAsState()
     var showLogin by remember { mutableStateOf(false) }
     var showQqLogin by remember { mutableStateOf(false) }
-    var availableUpdate by remember { mutableStateOf<LatestRelease?>(null) }
-    var checkingForUpdate by remember { mutableStateOf(false) }
-    LaunchedEffect(sub) {
-        if (sub != SettingsSub.About) availableUpdate = null
-    }
-    val updateScope = rememberCoroutineScope()
-    val updateContext = LocalContext.current
     // 大排查 S3：音质偏好是 SharedPreferences 直值（不是 Compose
     // 状态），音频页用这份本地 state 驱动单选——直接读偏好点选后不
     // 触发重组，圆点看起来没动。放这里（SettingsPage 的组合作用域），
@@ -432,24 +424,7 @@ fun SettingsPage(
                         SettingsSub.StatusBarLyrics -> item {
                             StatusBarLyricsControls(vm) { sub = SettingsSub.Playback }
                         }
-                        SettingsSub.About -> aboutSection(vm) {
-                            if (!checkingForUpdate) {
-                                checkingForUpdate = true
-                                updateScope.launch {
-                                    try {
-                                        when (val result = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)) {
-                                            is UpdateCheckResult.UpdateAvailable -> if (sub == SettingsSub.About) {
-                                                availableUpdate = result.release
-                                            }
-                                            UpdateCheckResult.UpToDate -> Toast.makeText(updateContext, updateContext.getString(R.string.settings_update_latest), Toast.LENGTH_SHORT).show()
-                                            UpdateCheckResult.Failed -> Toast.makeText(updateContext, updateContext.getString(R.string.settings_update_check_failed), Toast.LENGTH_SHORT).show()
-                                        }
-                                    } finally {
-                                        checkingForUpdate = false
-                                    }
-                                }
-                            }
-                        }
+                        SettingsSub.About -> aboutSection(vm)
                         SettingsSub.Account -> accountSection(vm)
                     }
                 }
@@ -515,11 +490,7 @@ fun SettingsPage(
             }
         }
     }
-    if (sub == SettingsSub.About) {
-        availableUpdate?.let {
-            UpdatePrompt(it, currentVersion = vm.versionName, hazeState = hazeState) { availableUpdate = null }
-        }
-    }
+
 }
 
 /** 第六轮第 19 项：源开关 / 退出登录的二次确认（弹窗，Q12-2）。 */
@@ -1029,46 +1000,89 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
     }
 }
 
-private fun LazyListScope.aboutSection(vm: AppViewModel, onCheckUpdate: () -> Unit) {
-    item {
-        val context = LocalContext.current
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SettingsSubCard(SegmentPosition.First, onClick = onCheckUpdate) {
-                SettingsRow(
-                    stringResource(R.string.settings_check_update),
-                    stringResource(R.string.settings_current_version, vm.versionName),
-                    horizontalPadding = 0.dp,
-                )
-            }
-            // About: version read from BuildConfig via ViewModel, never hardcoded.
-            // 0.1.15 第 21 项：更新组中间项。
-            SettingsSubCard(SegmentPosition.Middle) {
-                SettingsRow(
-                    stringResource(R.string.settings_about),
-                    stringResource(R.string.settings_about_version, vm.versionName, TokiUiHolder.semantic.version),
-                    horizontalPadding = 0.dp,
-                )
-            }
-            // 第五轮第 4 项：导出崩溃日志（cacheDir/crash/）。点投放闪退的堆栈
-            // 靠它发回定位；没有记录时提示暂无。
-            val crashCount = remember { CrashLog.listCrashFiles(context).size }
-            // 0.1.15 第 21 项：更新组末项。
-            // 0.1.17 第 7 项：整卡可点（同上）。
-            SettingsSubCard(
-                SegmentPosition.Last,
+private fun LazyListScope.aboutSection(vm: AppViewModel) {
+    item(key = "about-info") {
+        AboutInfoCard {
+            TokiText(stringResource(R.string.settings_about_page), style = MaterialTheme.typography.titleLarge)
+            TokiText("TokiMusic", style = MaterialTheme.typography.headlineMedium)
+            TokiText(stringResource(R.string.settings_about_version, vm.versionName, TokiUiHolder.semantic.version))
+            TokiText(
+                "versionCode ${BuildConfig.VERSION_CODE}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+    item(key = "about-update") {
+        val scope = rememberCoroutineScope()
+        var expanded by remember { mutableStateOf(false) }
+        var checking by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf<UpdateCheckResult?>(null) }
+        AboutInfoCard {
+            TokiText(stringResource(R.string.settings_update_title), style = MaterialTheme.typography.titleLarge)
+            Button(
+                enabled = !checking && result !is UpdateCheckResult.UpdateAvailable,
                 onClick = {
-                    if (!CrashLog.shareLatestCrash(context)) {
-                        Toast.makeText(context, context.getString(R.string.settings_no_crash_log), Toast.LENGTH_SHORT).show()
+                    expanded = true
+                    checking = true
+                    scope.launch {
+                        try {
+                            result = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)
+                        } finally {
+                            checking = false
+                        }
                     }
                 },
-            ) {
-                SettingsRow(
-                    stringResource(R.string.settings_export_crash_log),
-                    if (crashCount > 0) stringResource(R.string.settings_crash_count, crashCount) else stringResource(R.string.settings_no_crash_records),
-                    horizontalPadding = 0.dp,
-                )
+            ) { TokiText(stringResource(R.string.settings_check_update)) }
+            AnimatedVisibility(visible = expanded) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (checking) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    when (val state = result) {
+                        is UpdateCheckResult.UpdateAvailable -> {
+                            UpdatePrompt(state.release, currentVersion = vm.versionName, embedded = true) {
+                                expanded = false
+                                result = null
+                            }
+                        }
+                        UpdateCheckResult.UpToDate -> TokiText(stringResource(R.string.settings_update_latest))
+                        UpdateCheckResult.Failed -> TokiText(
+                            stringResource(R.string.settings_update_check_failed),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        null -> Unit
+                    }
+                }
             }
         }
+    }
+    item(key = "about-crash-log") {
+        val context = LocalContext.current
+        val crashCount = remember { CrashLog.listCrashFiles(context).size }
+        SettingsSubCard(
+            onClick = {
+                if (!CrashLog.shareLatestCrash(context)) {
+                    Toast.makeText(context, context.getString(R.string.settings_no_crash_log), Toast.LENGTH_SHORT).show()
+                }
+            },
+        ) {
+            SettingsRow(
+                stringResource(R.string.settings_export_crash_log),
+                if (crashCount > 0) stringResource(R.string.settings_crash_count, crashCount) else stringResource(R.string.settings_no_crash_records),
+                horizontalPadding = 0.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutInfoCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 

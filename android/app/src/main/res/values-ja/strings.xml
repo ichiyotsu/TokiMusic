@@ -73,6 +73,7 @@
     <string name="settings_algo_desc">オフはソース既定順、オンは好みに合わせて並び替え。記録は端末内のみ。</string>
     <string name="settings_check_update_on_start">起動時にアップデートを確認</string>
     <string name="settings_check_update_on_start_desc">アプリを開くたびに新しいバージョンを1回確認します。オフの場合は設定から手動でのみ確認します。</string>
+    <string name="settings_update_title">アップデート</string>
     <string name="settings_update_latest">最新バージョンです</string>
     <string name="settings_update_check_failed">確認に失敗しました。しばらくしてから再試行してください</string>
     <string name="settings_check_update">アップデートを確認</string>
@@ -217,7 +218,7 @@
     <string name="library_recent_count">最近再生 %1$d曲</string>
     <string name="library_local_desc">NeteaseMusic / QQMusic と Device のローカルファイルを読み取ります</string>
     <string name="library_local_imported">%1$d曲をインポート済み</string>
-    <string name="library_play_count">%1$d回</string>
+    <string name="library_play_count">%1$d×</string>
     <string name="library_no_liked">お気に入りの曲はまだありません。プレーヤーで星をタップすると追加できます</string>
     <string name="library_no_playlists">プレイリストはまだありません</string>
     <string name="library_no_artists">フォロー中のアーティストはまだいません</string>

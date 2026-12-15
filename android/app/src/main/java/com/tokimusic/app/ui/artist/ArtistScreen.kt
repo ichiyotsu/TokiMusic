@@ -62,7 +62,7 @@ import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.player.DetailPlayButtonState
 import com.tokimusic.app.player.detailPlayButtonState
 import com.tokimusic.app.ui.components.TokiDialog
-import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.rememberCoverColors
@@ -374,14 +374,14 @@ fun ArtistScreen(
             if (section == ArtistSection.Songs) {
                 // QQ 模式：行内歌手名点按按 Long id 标注，查本页
                 // 歌曲的歌手 mid 后进 QQ 歌手页（0.1.15 第 2 项）。
-                val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(allSongs, id, onOpenArtist, onOpenQqArtist) }
                 detailTrackItems(allSongs, wide = pad) { song, i, segmentIndex, segmentSize ->
                     DetailSongRow(
                         song, i, allSongs.size,
                         segmentIndex = segmentIndex,
                         segmentSize = segmentSize,
                         rowBackground = coverColors.onCoverButtonBg(),
-                        onOpenArtist = openArtistForRows,
+                        onOpenArtist = {},
+                        onOpenArtistAt = { index -> resolveArtistTapAt(song, index, onOpenArtist, onOpenQqArtist) },
                         // 2026-12-11 第 2 项：长按行内展开三按钮。
                         onLongPress = { expandedIndex = if (expandedIndex == i) null else i },
                         expanded = expandedIndex == i,
@@ -389,9 +389,12 @@ fun ArtistScreen(
                         isCurrent = song.isCurrentOf(playerState.current),
                         isPlaying = playerState.isPlaying,
                         theme = detailTheme,
-                        onPlayNext = { vm.playNext(song); expandedIndex = null },
+                        onAddToPlaylist = { expandedIndex = null; vm.openAddSongToPlaylist(song) },
                         onToggleLike = { vm.toggleLike(song.id) },
-                        onMore = { expandedIndex = null; vm.openSongActions(song) },
+                        onPlayAction = {
+                            expandedIndex = null
+                            vm.play(allSongs, i, a?.name, sourceKey = artistPageKey)
+                        },
                         onClick = {
                             if (expandedIndex == i) {
                                 expandedIndex = null

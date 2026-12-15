@@ -61,6 +61,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.tokimusic.app.ui.components.LocalOpenSongAlbum
+import com.tokimusic.app.ui.components.hasAlbumDestination
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -95,6 +97,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tokimusic.app.R
+import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
 import com.tokimusic.app.data.model.PlaylistGroup
@@ -240,8 +243,6 @@ fun TokiMusicApp(
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
         var showSearch by rememberSaveable { mutableStateOf(false) }
-        var submittedSearch by remember { mutableStateOf<com.tokimusic.app.ui.search.SearchHistoryEntry?>(null) }
-        var searchResultsOpen by remember { mutableStateOf(false) }
         var mixesOpen by rememberSaveable { mutableStateOf(false) }
         var mixHeaderVisible by remember { mutableStateOf(false) }
         var playlistId by remember { mutableStateOf<Long?>(null) }
@@ -399,7 +400,23 @@ fun TokiMusicApp(
         val hazeState = rememberHazeState()
         val nativeWordLyricKeys by vm.nativeWordLyricKeys.collectAsState()
         val verifiedDownloadKeys by vm.verifiedDownloadBadgeKeys.collectAsState(initial = emptySet())
+        val openSongAlbum: (Song) -> Unit = remember(vm) {
+            { selected ->
+                if (selected.hasAlbumDestination()) {
+                    vm.closeSongActions()
+                    showPlayer = false
+                    if (selected.source == MusicSource.NETEASE) {
+                        qqAlbumMid = null
+                        albumId = selected.albumId
+                    } else {
+                        albumId = null
+                        qqAlbumMid = selected.albumMid
+                    }
+                }
+            }
+        }
         CompositionLocalProvider(
+            LocalOpenSongAlbum provides openSongAlbum,
             LocalPopupBackdrop provides hazeState,
             com.tokimusic.app.ui.components.LocalNativeWordLyricKeys provides nativeWordLyricKeys,
             com.tokimusic.app.ui.components.LocalVerifiedDownloadKeys provides verifiedDownloadKeys,
@@ -494,7 +511,6 @@ fun TokiMusicApp(
             statsOpen -> stringResource(R.string.app_listening_time)
             levelOpen -> stringResource(R.string.app_music_level)
             librarySection != null -> stringResource(librarySection!!.titleRes)
-            searchResultsOpen -> stringResource(R.string.search_results)
             mixesOpen -> stringResource(R.string.home_mix_title)
             dest == Dest.Home -> defaultHomeSectionTitle
             dest == Dest.Explore -> stringResource(R.string.nav_explore)
@@ -511,7 +527,7 @@ fun TokiMusicApp(
         // 第五轮第 9 项（用户确认）：底栏隐藏所有二级页都一样做——导航胶囊
         // 只在三个 tab 页显示；MiniPlayer 仍留在底边（见 BottomChrome）。
         val isSecondLevel = albumId != null || qqAlbumMid != null || artistId != null || qqArtistMid != null || playlistId != null ||
-            statsOpen || levelOpen || librarySection != null || searchResultsOpen || mixesOpen
+            statsOpen || levelOpen || librarySection != null || mixesOpen
         // 手机 sheet 化后底栏常驻（nav 随 progress 淡出/下沉、Mini
         // 由 sheet 承担、BottomChrome 只留占位）；Pad 仍整栏隐藏。
         val chromeVisible = if (pad) !showPlayer else true
@@ -542,7 +558,6 @@ fun TokiMusicApp(
             statsOpen -> ({ statsOpen = false })
             levelOpen -> ({ levelOpen = false })
             librarySection != null -> ({ librarySection = null })
-            searchResultsOpen -> ({ searchResultsOpen = false; vm.closeSearchResults() })
             mixesOpen -> ({ mixesOpen = false })
             else -> null
         }
@@ -650,7 +665,6 @@ fun TokiMusicApp(
             statsOpen -> "stats"
             levelOpen -> "level"
             librarySection != null -> "section:$librarySection"
-            searchResultsOpen -> "search-results"
             mixesOpen -> MIX_PLAYLIST_ROUTE
             else -> dest
         }
@@ -1213,8 +1227,8 @@ fun TokiMusicApp(
                                                         vm, pid, bottomPadding,
                                                         onTitle = { playlistTitle = it },
                                                         onHeaderVisible = { detailHeaderVisible = it },
-                                                        onOpenArtist = { artistId = it },
-                                                        onOpenQqArtist = { qqArtistMid = it },
+                                                        onOpenArtist = { artistId = it; qqArtistMid = null },
+                                                        onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                                         onFavoriteAction = { playlistFavAction = it },
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
                                                             onScrolledChange = { detailScrolled = it },
@@ -1227,9 +1241,9 @@ fun TokiMusicApp(
                                                     vm, pid, bottomPadding,
                                                     onTitle = { playlistTitle = it },
                                                     onHeaderVisible = { detailHeaderVisible = it },
-                                                    onOpenArtist = { artistId = it },
+                                                    onOpenArtist = { artistId = it; qqArtistMid = null },
                                                     // 0.1.15 第 2 项：QQ 歌单里歌曲的歌手按 mid 进 QQ 歌手页。
-                                                    onOpenQqArtist = { qqArtistMid = it },
+                                                    onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                                     // 0.1.13 第 25 项：收藏态上报给顶栏右侧按钮。
                                                     onFavoriteAction = { playlistFavAction = it },
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
@@ -1277,9 +1291,9 @@ fun TokiMusicApp(
                                                 mixesOpen = true
                                             },
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
-                                            onOpenArtist = { artistId = it },
+                                            onOpenArtist = { artistId = it; qqArtistMid = null },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
-                                            onOpenQqArtist = { qqArtistMid = it },
+                                            onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                             // 本轮（0130）第 2 条：Pad 推荐块定宽。
                                             pad = pad,
                                         )
@@ -1291,8 +1305,8 @@ fun TokiMusicApp(
                                             onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
                                             heroSharedScope = if (pad || !sharedPageMotion) null else this@SharedTransitionLayout,
                                             heroVisibilityScope = if (pad || !sharedPageMotion) null else pageAnimScope,
-                                            onOpenArtist = { artistId = it },
-                                            onOpenQqArtist = { qqArtistMid = it },
+                                            onOpenArtist = { artistId = it; qqArtistMid = null },
+                                            onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                             pad = pad,
                                         )
                                         key == MIX_PLAYLIST_ROUTE -> MixPlaylistScreen(
@@ -1303,18 +1317,9 @@ fun TokiMusicApp(
                                             onHeaderVisible = { mixHeaderVisible = it },
                                             onCoverColors = { detailCoverReport = MIX_PLAYLIST_ROUTE to it },
                                             onScrolledChange = { detailScrolled = it },
-                                            onOpenArtist = { artistId = it },
-                                            onOpenQqArtist = { qqArtistMid = it },
+                                            onOpenArtist = { artistId = it; qqArtistMid = null },
+                                            onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                         )
-                                        key == "search-results" -> submittedSearch?.let { request ->
-                                            com.tokimusic.app.ui.search.SearchResultsPage(
-                                                vm, request.query, request.filter, topPadding, bottomPadding,
-                                                onEdit = { showSearch = true },
-                                                onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Other },
-                                                onOpenArtist = { artistId = it },
-                                                onOpenQqArtist = { qqArtistMid = it },
-                                            )
-                                        }
                                         else -> Box(Modifier.fillMaxSize().background(tokiPageBackground())) {
                                         LibraryScreen(
                                             vm, topPadding, bottomPadding,
@@ -1328,10 +1333,10 @@ fun TokiMusicApp(
                                             onCloseSection = { librarySection = null },
                                             onOpenListeningStats = { statsOpen = true },
                                             onOpenLevelDetail = { levelOpen = true },
-                                            onOpenArtist = { artistId = it },
+                                            onOpenArtist = { artistId = it; qqArtistMid = null },
                                             onOpenAlbum = { albumId = it },
                                             // 0.1.15 资料库同步：QQ 关注歌手按 mid 进 QQ 歌手页。
-                                            onOpenQqArtist = { qqArtistMid = it },
+                                            onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                             // 0.1.20 第 4 项：悬浮标题跟随资料库分区滚动。
                                             // 本轮（0132）第 10 条：Pad 4:6 分栏。
                                             pad = pad,
@@ -1534,6 +1539,7 @@ fun TokiMusicApp(
                 onDownload = if (ctx.song.source == MusicSource.NETEASE || ctx.song.source == MusicSource.QQ) {
                     { vm.downloadSong(ctx.song); vm.closeSongActions() }
                 } else null,
+                onOpenAlbum = if (ctx.song.hasAlbumDestination()) ({ openSongAlbum(ctx.song) }) else null,
                 hazeState = hazeState,
             )
         }
@@ -1574,13 +1580,18 @@ fun TokiMusicApp(
             com.tokimusic.app.ui.search.SearchOverlay(
                 vm = vm,
                 hazeState = hazeState,
-                initialSearch = submittedSearch.takeIf { searchResultsOpen },
-                onDismiss = { showSearch = false },
-                onSubmit = { request ->
-                    vm.submitSearch(request)
-                    submittedSearch = request
-                    searchResultsOpen = true
-                    showSearch = false
+                onDismiss = { showSearch = false; vm.closeSearchResults() },
+                onOpenPlaylist = {
+                    showSearch = false; vm.closeSearchResults()
+                    playlistId = it; playlistOrigin = PlaylistOrigin.Other
+                },
+                onOpenArtist = {
+                    showSearch = false; vm.closeSearchResults()
+                    artistId = it; qqArtistMid = null
+                },
+                onOpenQqArtist = {
+                    showSearch = false; vm.closeSearchResults()
+                    qqArtistMid = it; artistId = null
                 },
             )
         }

@@ -116,7 +116,7 @@ import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import com.tokimusic.app.ui.theme.rememberCoverColors
 import com.tokimusic.app.ui.components.SourceBadge
-import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.components.TokiText
@@ -639,7 +639,6 @@ internal fun NewSongsSourceLabel(text: String) {
 internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Long) -> Unit, onOpenQqArtist: (String) -> Unit = {}) {
     // 0.1.15 第 2 项：QQ 新歌的歌手名按 mid 进 QQ 歌手页（按行所在
     // 列表分流——0.1.19 起每块是单源列表，逻辑不变）。
-    val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(songs, id, onOpenArtist, onOpenQqArtist) }
     val playerState by vm.player.state.collectAsState()
     // 0127 第 9 条：播放上下文文案在组合作用域先解析（点击 lambda 里不能调 stringResource）。
     val recommendPlayContext = stringResource(R.string.home_recommend_songs)
@@ -680,14 +679,14 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
             ) {
                 SongRow(
                     song,
-                    onOpenArtist = openArtistForRows,
+                    onOpenArtistAt = { index -> resolveArtistTapAt(song, index, onOpenArtist, onOpenQqArtist) },
                     onLongPress = { vm.openSongActions(it) },
                     horizontalPadding = 0.dp,
                     isCurrent = isCurrent,
                     isPlaying = playerState.isPlaying,
-                    selectedColor = selectedTheme?.containerStrong,
+                    selectedColor = selectedTheme?.selectedRowContainer,
                     titleColor = selectedTheme?.onContainer,
-                    subtitleColor = selectedTheme?.onContainer?.copy(alpha = 0.66f),
+                    selectedSubtitleColor = selectedTheme?.selectedRowSubtitle,
                     roundedSelectionProgress = selectionProgress,
                     trailingAction = { SmallRoundPlayButton { vm.play(songs, index, recommendPlayContext) } },
                 ) { vm.play(songs, index, recommendPlayContext) }

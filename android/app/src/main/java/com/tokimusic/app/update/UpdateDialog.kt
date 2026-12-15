@@ -68,8 +68,9 @@ fun UpdateDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     hazeState: dev.chrisbanes.haze.HazeState? = null,
+    embedded: Boolean = false,
 ) {
-    TokiSheetContainer(onDismiss = onDismiss, hazeState = hazeState) {
+    val content: @Composable () -> Unit = {
         // 本轮第 3 条：beta/alpha 版本同样是正常更新，但标题明示
         // 「发现测试版本」；正式版维持「发现新版本」。
         val testVersion = isTestVersion(release.version)
@@ -134,17 +135,28 @@ fun UpdateDialog(
                     TokiText(stringResource(R.string.update_now))
                 }
             }
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            if (!embedded) TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 TokiText(stringResource(R.string.update_later))
             }
         }
+    }
+    if (embedded) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    } else {
+        TokiSheetContainer(onDismiss = onDismiss, hazeState = hazeState) { content() }
     }
 }
 
 /** 带下载状态的提醒弹窗：设置页手动检查与启动自动检查共用。
  * 点“立即更新”后先确认“安装未知应用”权限，再下载并调起安装器。 */
 @Composable
-fun UpdatePrompt(release: LatestRelease, currentVersion: String, hazeState: dev.chrisbanes.haze.HazeState? = null, onDismiss: () -> Unit) {
+fun UpdatePrompt(
+    release: LatestRelease,
+    currentVersion: String,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
+    embedded: Boolean = false,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var downloading by remember { mutableStateOf(false) }
@@ -193,6 +205,7 @@ fun UpdatePrompt(release: LatestRelease, currentVersion: String, hazeState: dev.
             }
         },
         hazeState = hazeState,
+        embedded = embedded,
         onDismiss = onDismiss,
     )
 }

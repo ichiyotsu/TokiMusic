@@ -55,7 +55,7 @@ import androidx.compose.runtime.collectAsState
 import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.formatTotalDurationMs
-import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.TokiPlayKey
@@ -224,7 +224,6 @@ fun AlbumDetailScreen(
             )
         },
         listContent = {
-            val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(tracks, id, onOpenArtist, onOpenQqArtist) }
             if (detail != null && tracks.isEmpty()) {
                 item {
                     TokiText(
@@ -239,16 +238,20 @@ fun AlbumDetailScreen(
                 com.tokimusic.app.ui.components.DetailSongRow(
                     song, i, tracks.size,
                     rowBackground = coverColors.onCoverButtonBg(),
-                    onOpenArtist = openArtistForRows,
+                    onOpenArtist = {},
+                    onOpenArtistAt = { index -> resolveArtistTapAt(song, index, onOpenArtist, onOpenQqArtist) },
                     onLongPress = { expandedIndex = if (expandedIndex == i) null else i },
                     expanded = expandedIndex == i,
                     liked = song.id in likedIds,
                     isCurrent = song.isCurrentOf(playerState.current),
                     isPlaying = playerState.isPlaying,
                     theme = detailTheme,
-                    onPlayNext = { vm.playNext(song); expandedIndex = null },
+                    onAddToPlaylist = { expandedIndex = null; vm.openAddSongToPlaylist(song) },
                     onToggleLike = { vm.toggleLike(song.id) },
-                    onMore = { expandedIndex = null; vm.openSongActions(song) },
+                    onPlayAction = {
+                        expandedIndex = null
+                        vm.play(tracks, i, album.name)
+                    },
                     onClick = {
                         expandedIndex = null
                         vm.play(tracks, i, album.name)

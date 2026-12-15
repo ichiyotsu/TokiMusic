@@ -138,6 +138,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
@@ -1005,6 +1006,10 @@ fun PlayerScreen(
     val panelLightMode = !LocalDarkTheme.current
     val panelBg = androidx.compose.ui.graphics.lerp(playerTheme.container, coverColors.bottom, 0.35f)
     val panelText = if (panelLightMode) playerTheme.onContainer else playerTheme.title
+    // Neutral lyrics controls share a pale cover-tinted surface and a softer edge.
+    val lightLyricButtonBg = lerp(playerTheme.container, Color.White, 0.30f)
+    val lightLyricButtonInk = playerColorWithContrast(playerTheme.onContainer, lightLyricButtonBg, 4.5f)
+    val lightLyricButtonEdge = lightLyricButtonInk.copy(alpha = 0.13f)
     val panelTextDim = if (panelLightMode) {
         playerTheme.onContainer.copy(alpha = 0.7f)
     } else {
@@ -1122,8 +1127,9 @@ fun PlayerScreen(
                                 TokiLongPressLabel(closeLabel) {
                                     CircleArtButton(
                                         icon = Icons.Rounded.Close,
-                                        tint = playerTheme.onContainer,
-                                        bgColor = buttonBg,
+                                        tint = if (panelLightMode) lightLyricButtonInk else playerTheme.onContainer,
+                                        bgColor = if (panelLightMode) lightLyricButtonBg else buttonBg,
+                                        edge = if (panelLightMode) lightLyricButtonEdge else Color.Transparent,
                                         label = closeLabel,
                                     ) { playerView = PlayerView.Cover }
                                 }
@@ -1287,7 +1293,9 @@ fun PlayerScreen(
                 // 更多、播放/暂停（图一最右）。
                 TitleActions(
                     liked, { vm.toggleLike(song.id) },
-                    buttonTint = playerTheme.onContainer, buttonBg = buttonBg,
+                    buttonTint = if (!forQueue && panelLightMode) lightLyricButtonInk else playerTheme.onContainer,
+                    buttonBg = if (!forQueue && panelLightMode) lightLyricButtonBg else buttonBg,
+                    secondaryEdge = if (!forQueue && panelLightMode) lightLyricButtonEdge else null,
                 ) { onShowMore() }
                 Spacer(Modifier.width(12.dp))
                 TokiLongPressLabel(playLabel) {
@@ -1986,7 +1994,16 @@ private fun PlayerControlCluster(
     // 浅字）、进度条 thumb/已播段用 accent，未播段 accent 淡版。
     val titleColor = keyTheme?.title ?: onCover
     val titleDimColor = keyTheme?.titleDim ?: onCoverDim
-    val sliderColor = keyTheme?.accent ?: onCover
+    val sliderAccent = keyTheme?.accent ?: onCover
+    // The controls sit in the lower part of the rendered cover gradient.
+    // A light app theme can still have dark artwork behind the seek bar.
+    val sliderBackdrop = coverColors?.colorAt(0.72f) ?: MaterialTheme.colorScheme.surface
+    val sliderColors = remember(sliderAccent, sliderBackdrop) {
+        val thumb = playerColorWithContrast(sliderAccent, sliderBackdrop, 7f)
+        val active = playerColorWithContrast(lerp(sliderAccent, sliderBackdrop, 0.18f), sliderBackdrop, 4.5f)
+        val inactive = playerColorWithContrast(lerp(sliderBackdrop, active, 0.48f), sliderBackdrop, 2.25f)
+        PlayerSeekColors(active, inactive, thumb)
+    }
     Column(
         Modifier.clickable(interactionSource = shield, indication = null) {},
         verticalArrangement = Arrangement.spacedBy(if (compactControls) 4.dp else 10.dp),
@@ -2059,7 +2076,7 @@ private fun PlayerControlCluster(
             song = song,
             durationMs = song.durationMs.takeIf { it > 0L } ?: state.durationMs,
             playbackPosition = playbackPosition,
-            accent = sliderColor,
+            seekColors = sliderColors,
             primaryText = titleColor,
             secondaryText = titleDimColor,
             onSeek = { target ->
@@ -2169,6 +2186,25 @@ private fun AnimatedPlayPauseGlyph(playing: Boolean, actionLabel: String, tint: 
     }
 }
 
+private fun playerColorWithContrast(seed: Color, backdrop: Color, minimum: Float): Color {
+    val base = backdrop.luminance()
+    fun contrast(color: Color): Float {
+        val foreground = color.luminance()
+        return (maxOf(foreground, base) + 0.05f) / (minOf(foreground, base) + 0.05f)
+    }
+    val ink = seed.copy(alpha = 1f)
+    if (contrast(ink) >= minimum) return ink
+    val anchor = if (contrast(Color.White) >= contrast(Color.Black)) Color.White else Color.Black
+    if (contrast(anchor) <= minimum) return anchor
+    var low = 0f
+    var high = 1f
+    repeat(10) {
+        val amount = (low + high) / 2f
+        if (contrast(lerp(ink, anchor, amount)) >= minimum) high = amount else low = amount
+    }
+    return lerp(ink, anchor, high)
+}
+
 /**
  * Keep the fast-changing clock read inside this scope so it does not invalidate
  * the cover, title transitions, queue or transport controls above it.
@@ -2178,7 +2214,7 @@ private fun PlayerClusterProgress(
     song: Song,
     durationMs: Long,
     playbackPosition: MutableLongState,
-    accent: Color,
+    seekColors: PlayerSeekColors,
     primaryText: Color,
     secondaryText: Color,
     onSeek: (Long) -> Unit,
@@ -2187,7 +2223,7 @@ private fun PlayerClusterProgress(
         song = song,
         durationMs = durationMs,
         positionMs = playbackPosition.longValue,
-        accent = accent,
+        seekColors = seekColors,
         primaryText = primaryText,
         secondaryText = secondaryText,
         onSeek = onSeek,
@@ -2495,15 +2531,16 @@ private fun RowScope.TitleActions(
     lyricsSelected: Boolean = false,
     lyricsTint: Color = buttonTint,
     lyricsBg: Color = buttonBg,
+    secondaryEdge: Color? = null,
     onMore: () -> Unit,
 ) {
     // Keep the hue, but separate the button surfaces from low-chroma covers.
     // Mixing towards the paired ink naturally lightens dark palettes and
     // deepens light ones, without dimming the symbols or the selected state.
-    val visibleButtonBg = if (buttonBg.alpha > 0.30f) {
+    val visibleButtonBg = if (secondaryEdge != null) buttonBg else if (buttonBg.alpha > 0.30f) {
         lerp(buttonBg.copy(alpha = 0.96f), buttonTint.copy(alpha = 0.96f), 0.18f)
     } else buttonBg
-    val visibleEdge = buttonTint.copy(alpha = 0.28f)
+    val visibleEdge = secondaryEdge ?: buttonTint.copy(alpha = 0.28f)
     TokiLongPressLabel(if (liked) stringResource(R.string.player_unlike) else stringResource(R.string.player_like)) {
         CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = visibleButtonBg, edge = visibleEdge, onClick = onToggleLike)
     }

@@ -990,6 +990,7 @@ class QqClient(
             name = name,
             artists = artists,
             albumName = albumObj?.optString("name", "").orEmpty(),
+            albumMid = albumMid,
             picUrl = qqAlbumCoverUrl(albumMid),
             durationMs = obj.optInt("interval", 0) * 1000L,
             source = MusicSource.QQ,

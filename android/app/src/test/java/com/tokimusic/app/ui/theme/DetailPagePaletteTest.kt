@@ -53,6 +53,28 @@ class DetailPagePaletteTest {
         }
     }
 
+    @Test
+    fun lightSelectionIsCoverTintedAndReadableWithoutChangingDarkSelection() {
+        val warm = Color(0xFFB59460)
+        val cool = Color(0xFF366CD5)
+        for (seed in listOf(warm, cool, Color.Black, Color.White, Color.Red, Color.Green, Color.Blue)) {
+            val cover = CoverColors(seed, seed)
+            val light = detailPagePalette(cover, lightMode = true)
+            val dark = detailPagePalette(cover, lightMode = false).controls
+            val tile = light.controls.selectedRowContainer
+            assertTrue(tile.relativeLuminance() > light.controls.containerStrong.relativeLuminance())
+            assertTrue(tile.relativeLuminance() < light.background.relativeLuminance())
+            assertTrue(contrast(light.controls.onContainer, tile) >= 4.5)
+            assertTrue(contrast(light.controls.selectedRowSubtitle, tile) >= 4.5)
+            assertTrue(dark.selectedRowContainer == dark.containerStrong)
+            assertTrue(dark.selectedRowSubtitle == dark.onContainer.copy(alpha = 0.66f))
+        }
+        val warmTile = detailCoverTheme(warm, warm, lightMode = true).selectedRowContainer
+        val coolTile = detailCoverTheme(cool, cool, lightMode = true).selectedRowContainer
+        assertTrue(warmTile.red > warmTile.blue)
+        assertTrue(coolTile.blue > coolTile.red)
+    }
+
     private fun contrast(a: Color, b: Color): Double {
         val first = a.relativeLuminance()
         val second = b.relativeLuminance()

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.components.Avatar
 import com.tokimusic.app.ui.components.PlaylistCard
 import com.tokimusic.app.ui.components.SongRow
@@ -85,6 +86,7 @@ fun SearchResultsPage(
     onOpenPlaylist: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit,
+    showQueryHeader: Boolean = true,
 ) {
     val home by vm.home.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
@@ -101,9 +103,9 @@ fun SearchResultsPage(
         contentPadding = PaddingValues(top = topPadding + 12.dp, bottom = bottomPadding + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        if (showQueryHeader || bothEnabled) item {
             SearchCard(cardColor) {
-                Row(
+                if (showQueryHeader) Row(
                     Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -163,7 +165,7 @@ fun SearchResultsPage(
                                 SongRow(
                                     song,
                                     horizontalPadding = 16.dp,
-                                    onOpenArtist = onOpenArtist,
+                                    onOpenArtistAt = { resolveArtistTapAt(song, it, onOpenArtist, onOpenQqArtist) },
                                     onLongPress = { vm.openSongActions(it) },
                                     showSourceBadge = bothEnabled,
                                     isCurrent = song.isCurrentOf(playerState.current),
@@ -289,7 +291,7 @@ fun SearchResultsPage(
                                 SongRow(
                                     song,
                                     horizontalPadding = 16.dp,
-                                    onOpenArtist = onOpenArtist,
+                                    onOpenArtistAt = { resolveArtistTapAt(song, it, onOpenArtist, onOpenQqArtist) },
                                     onLongPress = { vm.openSongActions(it) },
                                     showSourceBadge = bothEnabled,
                                     isCurrent = song.isCurrentOf(playerState.current),

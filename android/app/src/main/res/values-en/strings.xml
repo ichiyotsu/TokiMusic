@@ -73,6 +73,7 @@
     <string name="settings_algo_desc">Off: source default order. On: reordered to your taste; records stay on-device.</string>
     <string name="settings_check_update_on_start">Check for updates on launch</string>
     <string name="settings_check_update_on_start_desc">Checks for a new version once each time you open the app. When off, checks happen only manually in Settings.</string>
+    <string name="settings_update_title">Updates</string>
     <string name="settings_update_latest">You are on the latest version</string>
     <string name="settings_update_check_failed">Check failed. Please try again later</string>
     <string name="settings_check_update">Check for updates</string>
@@ -217,7 +218,7 @@
     <string name="library_recent_count">%1$d recently played</string>
     <string name="library_local_desc">Reads local files from NeteaseMusic / QQMusic and Device</string>
     <string name="library_local_imported">%1$d imported</string>
-    <string name="library_play_count">%1$d plays</string>
+    <string name="library_play_count">%1$d×</string>
     <string name="library_no_liked">No liked songs yet. Tap the star in the player to like a song</string>
     <string name="library_no_playlists">No playlists yet</string>
     <string name="library_no_artists">No followed artists yet</string>

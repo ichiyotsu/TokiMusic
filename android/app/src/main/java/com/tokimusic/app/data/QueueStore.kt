@@ -22,7 +22,14 @@ fun encodeQueue(songs: List<Song>): String {
                 .put("id", s.id)
                 .put("name", s.name)
                 .put("artist", s.artistText)
+                .put("artists", JSONArray().apply {
+                    s.artists.forEach { artist ->
+                        put(JSONObject().put("id", artist.id).put("name", artist.name).put("mid", artist.mid))
+                    }
+                })
                 .put("album", s.albumName)
+                .put("albumId", s.albumId)
+                .put("albumMid", s.albumMid)
                 .put("pic", s.picUrl)
                 .put("duration", s.durationMs)
                 .put("source", s.source.name)
@@ -47,8 +54,18 @@ fun decodeQueue(json: String): List<Song> {
             Song(
                 id = o.optLong("id", 0),
                 name = name,
-                artists = o.optString("artist", "").split(" / ").filter { it.isNotBlank() }.map { Artist(0, it) },
+                artists = o.optJSONArray("artists")?.let { stored ->
+                    (0 until stored.length()).mapNotNull { index ->
+                        val item = stored.optJSONObject(index) ?: return@mapNotNull null
+                        val artistName = item.optString("name")
+                        if (artistName.isBlank()) null
+                        else Artist(item.optLong("id"), artistName, mid = item.optString("mid"))
+                    }
+                }?.takeIf { it.isNotEmpty() }
+                    ?: o.optString("artist", "").split(" / ").filter { it.isNotBlank() }.map { Artist(0, it) },
                 albumName = o.optString("album", ""),
+                albumId = o.optLong("albumId"),
+                albumMid = o.optString("albumMid"),
                 picUrl = o.optString("pic", ""),
                 durationMs = o.optLong("duration", 0),
                 source = source,

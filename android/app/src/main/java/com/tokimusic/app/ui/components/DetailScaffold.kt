@@ -1,6 +1,7 @@
 package com.tokimusic.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
@@ -33,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
@@ -59,6 +61,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Outline
@@ -80,6 +83,7 @@ import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.ui.pressBigButton
+import com.tokimusic.app.ui.pressDim
 import com.tokimusic.app.ui.pressRebound
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalReduceMotion
@@ -517,6 +521,7 @@ fun DetailSongRow(
     size: Int,
     rowBackground: Color,
     onOpenArtist: (Long) -> Unit,
+    onOpenArtistAt: ((Int) -> Unit)? = null,
     onLongPress: (Song) -> Unit,
     dimmed: Boolean = false,
     dimmedLabel: String? = null,
@@ -526,21 +531,32 @@ fun DetailSongRow(
     isPlaying: Boolean = false,
     theme: DetailCoverTheme? = null,
     trailingText: String? = null,
-    onPlayNext: () -> Unit = {},
+    onAddToPlaylist: () -> Unit = {},
     onToggleLike: () -> Unit = {},
-    onMore: () -> Unit = {},
+    onPlayAction: () -> Unit = {},
     segmentIndex: Int = index,
     segmentSize: Int = size,
     showSourceBadge: Boolean = false,
+    indexWidth: Dp? = null,
     onClick: () -> Unit,
 ) {
     // 2026-12-13 第 2 项：列表底改磨砂玻璃——主题色 veil 更透
     // （α0.26，低于全局 chrome 的 0.45），采样详情渐变真模糊；
     // 无主题/不在模板内时回退调用方实色。
     val detailHaze = com.tokimusic.app.ui.theme.LocalDetailHazeState.current
+    val actionsVisible = expanded && !dimmed
+    val highlighted = isCurrent || actionsVisible
+    val rowInteraction = remember { MutableInteractionSource() }
     val selectionProgress = animateSongRowSelection(isCurrent)
+    val cardProgress = maxOf(selectionProgress, animateSongRowSelection(actionsVisible))
+    val cardTint = animateColorAsState(
+        targetValue = if (highlighted) theme?.selectedRowContainer ?: MaterialTheme.colorScheme.primaryContainer
+            else Color.Transparent,
+        animationSpec = if (LocalReduceMotion.current) snap() else TokiMotion.colorTween(),
+        label = "detailSongCardTint",
+    )
     Box(
-        Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize), selectionProgress)
+        Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize), cardProgress)
             .then(
                 when {
                     theme != null && detailHaze != null ->
@@ -550,10 +566,12 @@ fun DetailSongRow(
                 },
             ),
     ) {
-        Column {
+        // Paint and press-dim one clipped surface, including the animated action area.
+        Column(Modifier.fillMaxWidth().drawBehind { drawRect(cardTint.value) }.pressDim(rowInteraction)) {
             SongRow(
                 song, index, trailingText = trailingText,
                 onOpenArtist = onOpenArtist,
+                onOpenArtistAt = onOpenArtistAt,
                 horizontalPadding = 16.dp,
                 showSourceBadge = showSourceBadge,
                 onLongPress = onLongPress,
@@ -565,14 +583,17 @@ fun DetailSongRow(
                 // （onContainer 带色相，副文降一档透明度）。
                 titleColor = theme?.onContainer,
                 subtitleColor = theme?.onContainer?.copy(alpha = 0.66f),
-                selectedColor = theme?.containerStrong,
+                selectedSubtitleColor = theme?.selectedRowSubtitle,
                 fadeLongTitle = true,
                 roundedSelectionProgress = selectionProgress,
+                indexWidth = indexWidth,
+                outerRowInteraction = rowInteraction,
+                highlighted = highlighted,
             ) { onClick() }
             // 长按行内展开（Cirro animateBounds 配方）：bounds
             // spring 300/0.1 进、内容 fade200；收起 exitTween150。
             AnimatedVisibility(
-                visible = expanded && !dimmed,
+                visible = actionsVisible,
                 enter = expandVertically(TokiMotion.standard()) + fadeIn(TokiMotion.fade()),
                 exit = shrinkVertically(TokiMotion.exitTween()) + fadeOut(TokiMotion.exitTween()),
             ) {
@@ -581,12 +602,12 @@ fun DetailSongRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     InlineSongAction(
-                        label = stringResource(R.string.player_play_next),
-                        icon = Icons.Rounded.SkipNext,
+                        label = stringResource(R.string.detail_inline_add_playlist),
+                        icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                         container = theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh,
                         content = theme?.onContainer ?: MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
-                        onClick = onPlayNext,
+                        onClick = onAddToPlaylist,
                     )
                     InlineSongAction(
                         label = if (liked) stringResource(R.string.sheet_favorited) else stringResource(R.string.sheet_favorite),
@@ -605,12 +626,12 @@ fun DetailSongRow(
                         onClick = onToggleLike,
                     )
                     InlineSongAction(
-                        label = stringResource(R.string.player_more),
-                        icon = Icons.Rounded.MoreHoriz,
+                        label = stringResource(R.string.common_play),
+                        icon = Icons.Rounded.PlayArrow,
                         container = theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh,
                         content = theme?.onContainer ?: MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
-                        onClick = onMore,
+                        onClick = onPlayAction,
                     )
                 }
             }

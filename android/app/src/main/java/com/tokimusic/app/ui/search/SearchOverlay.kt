@@ -4,7 +4,6 @@ import android.view.WindowManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -70,7 +69,6 @@ import com.tokimusic.app.ui.components.PadPopupWidthFraction
 import com.tokimusic.app.ui.components.PopupCornerRadius
 import com.tokimusic.app.ui.components.PopupEdgeInset
 import com.tokimusic.app.ui.components.usePadPopupRegion
-import com.tokimusic.app.ui.theme.tokiSheetGlassModifier
 import com.tokimusic.app.ui.components.TokiGlassDropdown
 import com.tokimusic.app.ui.components.dropdownRegionInWindow
 import com.tokimusic.app.ui.components.TokiText
@@ -87,12 +85,13 @@ import dev.chrisbanes.haze.blur.hazeBlur
 internal fun SearchOverlay(
     vm: AppViewModel,
     hazeState: HazeState,
-    initialSearch: SearchHistoryEntry?,
     onDismiss: () -> Unit,
-    onSubmit: (SearchHistoryEntry) -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenArtist: (Long) -> Unit,
+    onOpenQqArtist: (String) -> Unit,
 ) {
     val home by vm.home.collectAsState()
-    val history = remember { vm.readSearchHistory() }
+
     val reduceMotion = LocalReduceMotion.current
     val padRegion = usePadPopupRegion()
     // Keep the blur in the activity's own window, sharing its backdrop. Only
@@ -121,9 +120,11 @@ internal fun SearchOverlay(
                 clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             }
         }
-        var query by rememberSaveable { mutableStateOf(initialSearch?.query.orEmpty()) }
+        var submitted by remember { mutableStateOf<SearchHistoryEntry?>(null) }
+        val history = remember(submitted) { vm.readSearchHistory() }
+        var query by rememberSaveable { mutableStateOf("") }
         var filter by rememberSaveable {
-            mutableStateOf(initialSearch?.filter ?: history.firstOrNull()?.filter ?: SearchFilter.Songs)
+            mutableStateOf(history.firstOrNull()?.filter ?: SearchFilter.Songs)
         }
         var optionsOpen by remember { mutableStateOf(false) }
         var dropdownRegion by remember { mutableStateOf<IntRect?>(null) }
@@ -144,6 +145,7 @@ internal fun SearchOverlay(
         LaunchedEffect(Unit) {
             shown = true
             if (!home.localMode) {
+                androidx.compose.runtime.withFrameNanos { }
                 focus.requestFocus()
                 keyboard?.show()
             }
@@ -151,7 +153,11 @@ internal fun SearchOverlay(
         val submit: (SearchHistoryEntry) -> Unit = { entry ->
             if (entry.query.isNotBlank() && !home.localMode) {
                 keyboard?.hide()
-                onSubmit(entry.copy(query = entry.query.trim()))
+                val clean = entry.copy(query = entry.query.trim())
+                query = clean.query
+                filter = clean.filter
+                submitted = clean
+                vm.submitSearch(clean)
             }
         }
 
@@ -166,40 +172,101 @@ internal fun SearchOverlay(
             ) {
                 val shape = RoundedCornerShape(PopupCornerRadius)
                 Column(
-                    Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                    Modifier.widthIn(max = 680.dp).fillMaxSize()
                         .graphicsLayer {
                             alpha = entrance
                             translationY = (1f - entrance) * 12.dp.toPx()
                         }
-                        .clip(shape)
-                        .then(tokiSheetGlassModifier(hazeState))
-                        // Record the readable foreground for the filter menu, not its blur effect.
-                        .hazeSource(menuHaze)
-                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.64f))
-                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f), shape)
-                        .pointerInput(Unit) { detectTapGestures(onTap = {}) }
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .hazeSource(menuHaze),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.search_close))
-                        }
+                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         TokiText(
                             stringResource(R.string.nav_search),
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.headlineSmall,
+                            Modifier.align(Alignment.Center)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 24.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.titleMedium,
                         )
+                        FilledTonalIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd)) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.search_close))
+                        }
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f).clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f))
+                            .pointerInput(Unit) { detectTapGestures(onTap = {}) },
+                    ) {
+                        val request = submitted
+                        if (request != null) {
+                            SearchResultsPage(
+                                vm, request.query, request.filter, 0.dp, 0.dp,
+                                onEdit = { focus.requestFocus(); keyboard?.show() },
+                                onOpenPlaylist = onOpenPlaylist,
+                                onOpenArtist = onOpenArtist,
+                                onOpenQqArtist = onOpenQqArtist,
+                                showQueryHeader = false,
+                            )
+                        } else if (history.isNotEmpty()) {
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                                TokiText(
+                                    stringResource(R.string.search_history),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                                history.forEach { entry ->
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                                            .clickable(enabled = !home.localMode) { submit(entry) }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        TokiText(entry.query, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        TokiText(stringResource(entry.filter.labelRes), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.weight(1f).focusRequester(focus),
+                            leadingIcon = { Icon(filter.icon(), contentDescription = stringResource(filter.labelRes)) },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.search_clear))
+                                    }
+                                }
+                            },
+                            placeholder = {
+                                TokiText(stringResource(if (home.localMode) R.string.search_hint_local_mode else filter.hintRes()))
+                            },
+                            shape = RoundedCornerShape(28.dp),
+                            singleLine = true,
+                            enabled = !home.localMode,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { submit(SearchHistoryEntry(query, filter)) }),
+                        )
+                        IconButton(onClick = { submit(SearchHistoryEntry(query, filter)) }, enabled = query.isNotBlank() && !home.localMode) {
+                            Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.nav_search))
+                        }
                         Box {
-                            TextButton(onClick = { optionsOpen = true }, enabled = !home.localMode) {
-                                TokiText(stringResource(R.string.search_options))
+                            IconButton(onClick = { optionsOpen = true }, enabled = !home.localMode) {
                                 Icon(
                                     Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(R.string.search_options),
                                     modifier = Modifier.graphicsLayer { rotationZ = filterRotation },
                                 )
                             }
@@ -213,59 +280,6 @@ internal fun SearchOverlay(
                                 region = dropdownRegion,
                                 hazeState = menuHaze,
                             )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                        leadingIcon = { Icon(filter.icon(), contentDescription = stringResource(filter.labelRes)) },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.search_clear))
-                                }
-                            }
-                        },
-                        placeholder = {
-                            TokiText(stringResource(if (home.localMode) R.string.search_hint_local_mode else filter.hintRes()))
-                        },
-                        shape = RoundedCornerShape(28.dp),
-                        singleLine = true,
-                        enabled = !home.localMode,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submit(SearchHistoryEntry(query, filter)) }),
-                    )
-                    FilledTonalIconButton(
-                        onClick = { submit(SearchHistoryEntry(query, filter)) },
-                        enabled = query.isNotBlank() && !home.localMode,
-                        modifier = Modifier.align(Alignment.End),
-                    ) {
-                        Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.nav_search))
-                    }
-                    if (history.isNotEmpty()) {
-                        TokiText(
-                            stringResource(R.string.search_history),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                        history.forEach { entry ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                                    .clickable(enabled = !home.localMode) { submit(entry) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(20.dp))
-                                TokiText(entry.query, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                TokiText(
-                                    stringResource(entry.filter.labelRes),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
                     }
                 }

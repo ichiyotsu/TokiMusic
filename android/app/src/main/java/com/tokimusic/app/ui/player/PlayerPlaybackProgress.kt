@@ -32,6 +32,8 @@ import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.rememberPlayerThumbLiftScale
 import kotlinx.coroutines.delay
 
+internal data class PlayerSeekColors(val active: Color, val inactive: Color, val thumb: Color)
+
 /** Main-player seek bar with a guard against stale playback ticks after a seek. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,7 +41,7 @@ internal fun PlayerPlaybackProgress(
     song: Song,
     durationMs: Long,
     positionMs: Long,
-    accent: Color,
+    seekColors: PlayerSeekColors,
     primaryText: Color,
     secondaryText: Color,
     modifier: Modifier = Modifier,
@@ -75,9 +77,9 @@ internal fun PlayerPlaybackProgress(
             onValueChangeFinished = commitSeek,
             modifier = Modifier.fillMaxWidth(),
             colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = accent.copy(alpha = 0.32f),
+                thumbColor = seekColors.thumb,
+                activeTrackColor = seekColors.active,
+                inactiveTrackColor = seekColors.inactive,
             ),
             interactionSource = interaction,
             thumb = {
@@ -85,7 +87,7 @@ internal fun PlayerPlaybackProgress(
                 Box(
                     Modifier.size(width = 4.dp, height = 28.dp)
                         .graphicsLayer { scaleX = lift; scaleY = lift }
-                        .background(accent.copy(alpha = if (enabled) 1f else 0.38f), RoundedCornerShape(2.dp)),
+                        .background(seekColors.thumb.copy(alpha = if (enabled) 1f else 0.38f), RoundedCornerShape(2.dp)),
                 )
             },
         )

@@ -99,7 +99,7 @@ import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SourceBadge
 import com.tokimusic.app.ui.components.formatHours
-import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.components.TokiText
 
@@ -387,7 +387,7 @@ internal fun LazyListScope.librarySectionItems(
     wide: Boolean = false,
 ) {
     when (section) {
-        LibrarySection.Liked -> librarySongItems(sectionLikedSongs, R.string.library_no_liked, wide, { id -> resolveArtistTap(sectionLikedSongs, id, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
+        LibrarySection.Liked -> librarySongItems(sectionLikedSongs, R.string.library_no_liked, wide, { song, index -> resolveArtistTapAt(song, index, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
             val playable = sectionLikedSongs.filter { vm.songBlockedLabel(it) == null }
             val idx = playable.indexOf(song)
             if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_liked, "收藏"))
@@ -415,7 +415,7 @@ internal fun LazyListScope.librarySectionItems(
             },
         )
         LibrarySection.Albums -> albumsSection(sectionAlbums, wide, onOpenAlbum)
-        LibrarySection.Songs -> librarySongItems(recentSongs, R.string.library_no_recent, wide, { id -> resolveArtistTap(recentSongs, id, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
+        LibrarySection.Songs -> librarySongItems(recentSongs, R.string.library_no_recent, wide, { song, index -> resolveArtistTapAt(song, index, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
             val playable = recentSongs.filter { vm.songBlockedLabel(it) == null }
             val idx = playable.indexOf(song)
             if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_songs, "歌曲"))
@@ -525,7 +525,7 @@ private fun LazyListScope.librarySongItems(
     songs: List<Song>,
     @androidx.annotation.StringRes emptyLabel: Int,
     wide: Boolean,
-    onOpenArtist: (Long) -> Unit,
+    onOpenArtistAt: (Song, Int) -> Unit,
     showSourceBadge: Boolean,
     onLongPressSong: (Song) -> Unit,
     blockedLabel: (Song) -> String?,
@@ -550,7 +550,8 @@ private fun LazyListScope.librarySongItems(
                 index = index,
                 size = songs.size,
                 rowBackground = MaterialTheme.colorScheme.surfaceContainer,
-                onOpenArtist = onOpenArtist,
+                onOpenArtist = {},
+                onOpenArtistAt = { onOpenArtistAt(song, it) },
                 onLongPress = onLongPressSong,
                 dimmed = blocked != null,
                 dimmedLabel = blocked,

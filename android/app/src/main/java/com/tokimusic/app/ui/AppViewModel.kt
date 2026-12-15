@@ -32,6 +32,7 @@ import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.data.playlistFavoriteKey
 import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.player.shuffleStartIndex
+import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SongActionsContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -891,6 +892,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Recover a tapped artist from old history that only cached display names. */
+    internal suspend fun retrospectiveArtistTarget(song: Song, index: Int): ArtistTapTarget {
+        val picked = song.artists.getOrNull(index) ?: return ArtistTapTarget.Unsupported
+        fun onSource(source: MusicSource, artist: Artist): ArtistTapTarget = when (source) {
+            MusicSource.NETEASE -> artist.id.takeIf { it > 0 }?.let({ ArtistTapTarget.Netease(it) }) ?: ArtistTapTarget.Unsupported
+            MusicSource.QQ -> artist.mid.takeIf { it.isNotBlank() }?.let({ ArtistTapTarget.Qq(it) }) ?: ArtistTapTarget.Unsupported
+            else -> ArtistTapTarget.Unsupported
+        }
+        val direct = onSource(song.source, picked)
+        if (direct != ArtistTapTarget.Unsupported) return direct
+        val local = if (song.source == MusicSource.LOCAL) _localTracks.value.firstOrNull { it.uri == song.sourceId } else null
+        val source = when (local?.originSource) {
+            "NETEASE" -> MusicSource.NETEASE
+            "QQ" -> MusicSource.QQ
+            else -> song.source
+        }
+        if (source !in setOf(MusicSource.NETEASE, MusicSource.QQ) || isLocalModeNow() || isSourceDisabled(source)) {
+            return ArtistTapTarget.Unsupported
+        }
+        val neteaseId = (local?.originId ?: song.id.toString()).toLongOrNull()
+        val qqMid = local?.originId ?: song.sourceId
+        val songKey = when (source) {
+            MusicSource.NETEASE -> neteaseId?.takeIf { it > 0 }
+            MusicSource.QQ -> qqMid.takeIf { it.isNotBlank() }?.let({ com.tokimusic.app.data.model.qqSongId(it) })
+            else -> null
+        }
+        val cached = songKey?.let { withContext(Dispatchers.IO) { songCache.get(source, it) } }
+        fun resolveIn(track: Song?): ArtistTapTarget {
+            val matches = track?.artists.orEmpty().filter { it.name.trim().equals(picked.name.trim(), ignoreCase = true) }
+            return matches.map { onSource(source, it) }.filter { it != ArtistTapTarget.Unsupported }
+                .distinct().singleOrNull() ?: ArtistTapTarget.Unsupported
+        }
+        val cachedMatch = resolveIn(cached)
+        if (cachedMatch != ArtistTapTarget.Unsupported) return cachedMatch
+        val online = when {
+            source == MusicSource.NETEASE && neteaseId != null && neteaseId > 0 ->
+                runCatching { api.songDetail(listOf(neteaseId)).firstOrNull { it.id == neteaseId } }.getOrNull()
+            source == MusicSource.QQ && qqMid.isNotBlank() ->
+                runCatching { qqClient.searchSongs(song.name, limit = 12).firstOrNull { it.sourceId == qqMid } }.getOrNull()
+            else -> null
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val verified = resolveIn(online)
+        if (verified != ArtistTapTarget.Unsupported && online != null) {
+            withContext(Dispatchers.IO) { songCache.putAll(listOf(online)) }
+        }
+        return verified
+    }
+
     /** 回顾歌单详情（虚拟 id → 月份）：PlaylistsScreen 的详情分支用。 */
     fun retrospectiveDetail(monthKey: Int): Pair<Playlist, List<Song>>? {
         val songs = _home.value.retrospectives.firstOrNull { it.first == monthKey }?.second ?: return null
@@ -1307,6 +1357,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _songActions = MutableStateFlow<SongActionsContext?>(null); val songActions: StateFlow<SongActionsContext?> = _songActions
     fun openSongActions(song: Song, playlistId: Long? = null, isOwnPlaylist: Boolean = false) {
         _songActions.value = SongActionsContext(song, playlistId, isOwnPlaylist)
+    }
+    fun openAddSongToPlaylist(song: Song) {
+        _songActions.value = SongActionsContext(song, startWithAdd = true)
     }
     fun closeSongActions() { _songActions.value = null }
     private val _playlistVersion = MutableStateFlow(0); val playlistVersion: StateFlow<Int> = _playlistVersion

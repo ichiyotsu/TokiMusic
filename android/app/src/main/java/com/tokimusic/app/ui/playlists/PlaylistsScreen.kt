@@ -9,6 +9,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material3.*
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,12 +33,14 @@ import com.tokimusic.app.ui.LOCAL_QQ_PLAYLIST_ID
 import com.tokimusic.app.ui.components.DetailPlayControls
 import com.tokimusic.app.ui.components.DetailInfoHeader
 import com.tokimusic.app.ui.components.detailTrackItems
+import com.tokimusic.app.ui.components.rememberSongIndexWidth
+import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.DetailScaffold
 import com.tokimusic.app.ui.components.DetailSongRow
 import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.DetailTitle
 import com.tokimusic.app.ui.components.formatTotalDurationMs
-import com.tokimusic.app.ui.components.resolveArtistTap
+import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailPagePalette
 import com.tokimusic.app.ui.theme.rememberCoverColors
@@ -95,6 +99,8 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     val home by vm.home.collectAsState()
     val memoryMonth = com.tokimusic.app.player.Retrospective.monthKeyOfPlaylist(playlistId)
     val memoryCounts = memoryMonth?.let { home.retrospectiveCounts[it] }.orEmpty()
+    val artistScope = rememberCoroutineScope()
+    val missingArtist = stringResource(R.string.memory_artist_unavailable)
     val memoryTracks = memoryMonth?.let { month -> home.retrospectives.firstOrNull { it.first == month }?.second }
     val profile by vm.profile.collectAsState()
     // 0127 第 9 条：虚拟歌单名在组合作用域先解析（LaunchedEffect 里不能调 stringResource）。
@@ -177,6 +183,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     val downloadProgressMap by vm.downloadProgress.collectAsState()
     val downloadedEntries by vm.downloadedPlaylists.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
+    val indexWidth = rememberSongIndexWidth(tracks.size)
     val totalMs = tracks.sumOf { it.durationMs }
     val count = if (tracks.isNotEmpty()) tracks.size else pl.trackCount
     // 0.1.12：收藏态与播放模式（控制行用）。
@@ -318,7 +325,6 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
             )
         },
         listContent = {
-            val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(tracks, id, onOpenArtist, onOpenQqArtist) }
             if (detail != null && tracks.isEmpty()) {
                 item {
                     TokiText(
@@ -337,10 +343,20 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
             detailTrackItems(tracks, wide = pad) { song, i, segmentIndex, segmentSize ->
                 DetailSongRow(
                     song, i, tracks.size,
+                    indexWidth = indexWidth,
                     segmentIndex = segmentIndex,
                     segmentSize = segmentSize,
                     rowBackground = coverColors.onCoverButtonBg(),
-                    onOpenArtist = openArtistForRows,
+                    onOpenArtist = {},
+                    onOpenArtistAt = if (memoryMonth != null) { index ->
+                        artistScope.launch {
+                            when (val target = vm.retrospectiveArtistTarget(song, index)) {
+                                is ArtistTapTarget.Netease -> onOpenArtist(target.id)
+                                is ArtistTapTarget.Qq -> onOpenQqArtist(target.mid)
+                                ArtistTapTarget.Unsupported -> vm.showMessage(missingArtist)
+                            }
+                        }
+                    } else { index -> resolveArtistTapAt(song, index, onOpenArtist, onOpenQqArtist) },
                     // 2026-12-11 第 2 项：长按行内展开三按钮，不再直弹面板。
                     onLongPress = { expandedIndex = if (expandedIndex == i) null else i },
                     dimmed = blockedLabels[i] != null,
@@ -351,9 +367,13 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                     isPlaying = playerState.isPlaying,
                     theme = detailTheme,
                     trailingText = memoryCounts[song.source to song.id]?.let { stringResource(R.string.library_play_count, it) },
-                    onPlayNext = { vm.playNext(song); expandedIndex = null },
+                    onAddToPlaylist = { expandedIndex = null; vm.openAddSongToPlaylist(song) },
                     onToggleLike = { vm.toggleLike(song.id) },
-                    onMore = { expandedIndex = null; vm.openSongActions(song, playlistId, isOwnPlaylist) },
+                    onPlayAction = {
+                        expandedIndex = null
+                        val at = playableTracks.indexOf(song)
+                        if (at >= 0) vm.play(playableTracks, at, pl.name, sourceKey = "playlist:$playlistId")
+                    },
                     onClick = {
                         if (expandedIndex == i) {
                             expandedIndex = null

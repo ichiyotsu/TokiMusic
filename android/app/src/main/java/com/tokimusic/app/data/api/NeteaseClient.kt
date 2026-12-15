@@ -86,7 +86,6 @@ class NeteaseClient(
          * APP_CONF.checkToken（每个部署都用同一个公开值，不是账号凭证）；
          * 上游 playlist_subscribe 模块订阅时带它、取消订阅不带。
          */
-        private const val PLAYLIST_CHECK_TOKEN = "9ca17ae2e6ffcda170e2e6ee8af14fbabdb988f225b3868eb2c15a879b9a83d274a790ac8ff54a97b889d5d42af0feaec3b92af58cff99c470a7eafd88f75e839a9ea7c14e909da883e83fb692a3abdb6b92adee9e"
         /** Login URL the QR code encodes (upstream login_qr_create, pc platform). */
         fun qrLoginUrl(key: String): String = "https://music.163.com/login?codekey=$key"
     }
@@ -344,7 +343,7 @@ class NeteaseClient(
         val ar = o.optJSONArray("ar") ?: o.optJSONArray("artists") ?: JSONArray()
         val artists = (0 until ar.length()).map { Artist(ar.getJSONObject(it).optLong("id"), ar.getJSONObject(it).optString("name")) }
         val al = o.optJSONObject("al") ?: o.optJSONObject("album")
-        return Song(o.optLong("id"), o.optString("name"), artists, al?.optString("name") ?: "", al?.optString("picUrl") ?: "", o.optLong("dt", o.optLong("duration")), o.optInt("fee"), publishTime = o.optLong("publishTime", 0), genre = explicitGenre(o))
+        return Song(o.optLong("id"), o.optString("name"), artists, al?.optString("name") ?: "", al?.optString("picUrl") ?: "", o.optLong("dt", o.optLong("duration")), o.optInt("fee"), publishTime = o.optLong("publishTime", 0), genre = explicitGenre(o), albumId = al?.optLong("id", 0) ?: 0L)
     }
     private fun parsePlaylist(o: JSONObject): Playlist {
         val creator = o.optJSONObject("creator")
@@ -543,14 +542,12 @@ class NeteaseClient(
         }.getOrDefault(false)
 
     // 0.1.17 第 3 项：收藏 / 取消收藏歌单（上游 playlist_subscribe 模块：
-    // /api/playlist/subscribe|unsubscribe，eapi；订阅时带 checkToken，
-    // 取消订阅不带；失败返回 false，不抛异常）。
+    // 不附带固定的校验凭证；如果服务端要求额外校验，交给原有失败提示。
     override suspend fun playlistSub(id: Long, subscribe: Boolean): Boolean =
         runCatching {
-            val data = if (subscribe) obj("id" to id, "checkToken" to PLAYLIST_CHECK_TOKEN) else obj("id" to id)
             post(
                 if (subscribe) "/api/playlist/subscribe" else "/api/playlist/unsubscribe",
-                data,
+                obj("id" to id),
                 Crypto.EAPI,
             ).body.optInt("code") == 200
         }.getOrDefault(false)
