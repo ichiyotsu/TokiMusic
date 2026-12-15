@@ -68,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -129,7 +130,7 @@ import com.tokimusic.app.ui.player.PlayerQueueStage
 import com.tokimusic.app.ui.player.PlayerScreen
 import com.tokimusic.app.ui.player.PlayerSheet
 import com.tokimusic.app.ui.playlists.PlaylistDetailScreen
-import com.tokimusic.app.ui.settings.SettingsOverlay
+import com.tokimusic.app.ui.settings.SettingsPage
 import androidx.compose.ui.text.font.FontWeight
 import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.theme.ThemePreferences
@@ -155,6 +156,7 @@ import com.tokimusic.app.update.UpdateChecker
 import com.tokimusic.app.update.UpdatePrompt
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -275,6 +277,8 @@ fun TokiMusicApp(
         // 第六轮第 29 项：播放器页开关可保存——进程重建 / 从通知点进后仍回到
         // 播放器页；歌词视图与沉浸态在 PlayerScreen 里同样可保存。
         var showPlayer by rememberSaveable { mutableStateOf(openPlayerInitially) }
+        var homePlayerCoverOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        var padMiniArtworkBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         LaunchedEffect(showPlayer) { if (!showPlayer) playerQueueStage = PlayerQueueStage.Closed }
         LaunchedEffect(openPlayerRequests) {
             openPlayerRequests?.collect { if (it) showPlayer = true }
@@ -292,8 +296,7 @@ fun TokiMusicApp(
             qqArtistMid = null
             if (artistFromPlayer) { artistFromPlayer = false; showPlayer = true }
         }
-        // 设置页：底部弹窗（第二轮第 4 项，TokiNote SheetContainer 配方），
-        // 不再是独立全屏页。搜索输入也在浮层，仅提交后进入结果页。
+        // 「我的」走全屏页面栈，关闭后回到原页面。
         var showSettings by remember { mutableStateOf(false) }
         // 本轮（0127）第 12 条：MiniPlayer Pro 面板（长按 MiniPlayer
         // 1.5 秒触发，顶部半屏展开；状态在根层，面板画在根 Box 上）。
@@ -319,6 +322,12 @@ fun TokiMusicApp(
         // Seed the newly mounted phone sheet from its target, not its stale drag progress.
         val playerSheetProgress = remember(pad) {
             Animatable(if (showPlayer && !pad) 1f else 0f)
+        }
+        LaunchedEffect(showPlayer, pad) {
+            if (!showPlayer) {
+                if (!pad) snapshotFlow { playerSheetProgress.value }.first { it < 0.001f }
+                homePlayerCoverOrigin = null
+            }
         }
         // nav 胶囊量测高（BottomChrome 回报、只增不减缓存）：sheet
         // collapsed 矩形在一级页时锚在 nav 上方，底边距 = 导航
@@ -377,7 +386,13 @@ fun TokiMusicApp(
         val neteaseEnabled by vm.neteaseEnabled.collectAsState()
         val qqEnabled by vm.qqEnabled.collectAsState()
         val hazeState = rememberHazeState()
-        CompositionLocalProvider(LocalPopupBackdrop provides hazeState) {
+        val nativeWordLyricKeys by vm.nativeWordLyricKeys.collectAsState()
+        val verifiedDownloadKeys by vm.verifiedDownloadBadgeKeys.collectAsState(initial = emptySet())
+        CompositionLocalProvider(
+            LocalPopupBackdrop provides hazeState,
+            com.tokimusic.app.ui.components.LocalNativeWordLyricKeys provides nativeWordLyricKeys,
+            com.tokimusic.app.ui.components.LocalVerifiedDownloadKeys provides verifiedDownloadKeys,
+        ) {
         // More/Listen Together sample the phone player visible over the main chrome source.
         val phonePlayerModalHaze = rememberHazeState()
         val capturePhonePlayer = !pad && showPlayer && (playerShowMore || playerShowListenTogether)
@@ -493,7 +508,7 @@ fun TokiMusicApp(
         // 五页固定悬浮标题：含「我的」在内五页共用根层这一套，
         // 始终固定显示（详情页标题 chip 的滚动淡入是二级页口径，
         // 不在此列）。
-        val headerVisible = chromeVisible
+        val headerVisible = chromeVisible && !showSettings
         val effectiveTitleAlpha = headerAlpha
         // 本轮（0133）第 3 项：悬浮标题显示的是一级页页名
         // （Home / Library）时用 Fredoka SemiBold；分区标题与
@@ -506,6 +521,7 @@ fun TokiMusicApp(
         )
         val bottomNavVisible = if (pad) !showPlayer && !isSecondLevel else !isSecondLevel
         val onBack: (() -> Unit)? = when {
+            showSettings -> null // SettingsPage owns its subsection and page back actions.
             showPlayer && playerQueueStage.isOpen -> ({ playerQueueStage = playerQueueStage.collapse() })
             showPlayer -> ({ showPlayer = false })
             albumId != null -> ({ albumId = null })
@@ -612,6 +628,7 @@ fun TokiMusicApp(
         // 第五轮第 1 项：资料库分段页也编进 pageKey（否则分段页进出没有
         // 动画触发点——pageKey 之前一直是 dest，分段切换不触发 AnimatedContent）。
         val pageKey: Any = when {
+            showSettings -> "mine"
             // Phase C 第 2 步：手机播放器不再是页面（sheet 覆盖层，
             // 底层页保持组合）；Pad 仍走 "player" 页。
             showPlayer && pad -> "player"
@@ -660,10 +677,6 @@ fun TokiMusicApp(
                                     onHeightMeasured = { topBarHeight = it },
                                     hazeState = hazeState,
                                     strong = true,
-                                    // 0.1.19 第 1 项：顶栏只在设置打开时才注册
-                                    // 成 haze 源（平时注册会抑制 chip 自身的
-                                    // 磨砂，见 OverlayTitleHeader 的注释）。
-                                    captureForBackdrop = showSettings,
                                     // 本轮（0125）第 3 项：等级页的 beta 徽章
                                     // 放进悬浮标题栏（标题文字正后方），页面
                                     // 内容区不再单独放标题行。
@@ -943,8 +956,8 @@ fun TokiMusicApp(
                                                 s.startsWith("playlist:") || s.startsWith("section:") ||
                                                 s == "stats" || s == "level" || s == "netease-report" || s == "search-results" || s == "mix-overview"
                                         }
-                                        val toDetail = isDetailKey(targetState) && !isDetailKey(initialState) && initialState != "player"
-                                        val fromDetail = isDetailKey(initialState) && !isDetailKey(targetState) && targetState != "player"
+                                        val toDetail = targetState == "mine" || (isDetailKey(targetState) && !isDetailKey(initialState) && initialState != "player")
+                                        val fromDetail = initialState == "mine" || (isDetailKey(initialState) && !isDetailKey(targetState) && targetState != "player")
                                         // 第六轮第 12 项：tab 间切换按 tab 顺序方向滑入 24dp
                                         // + 淡入淡出（Home → Library 从右进、向左出，反向对
                                         // 称）；同 tab 重复点不触发（pageKey 不变）；从二级页
@@ -1057,6 +1070,14 @@ fun TokiMusicApp(
                                     // 作用域遮蔽，共享转场要用的就是这一层。
                                     val pageAnimScope = this
                                     when {
+                                        key == "mine" -> SettingsPage(
+                                            vm = vm,
+                                            theme = theme,
+                                            onTheme = updateTheme,
+                                            onClose = { showSettings = false },
+                                            pad = pad,
+                                            active = showSettings,
+                                        )
                                         // 第二轮第 2 项：播放器是圆角面板形态——顶部圆角加大、
                                         // 高度略低于全屏（顶部留 28dp），面板内重新排布封面与按钮。
                                         // 第三轮第 21 项：外层满屏 Box 先画一层同取色渐变，盖住
@@ -1085,6 +1106,7 @@ fun TokiMusicApp(
                                                     onOpenQqArtist = { qqArtistMid = it; showPlayer = false; artistFromPlayer = true },
                                                     // 本轮（0130）第 4/6 条：Pad 分栏 + 更多面板停靠。
                                                     pad = pad,
+                                                    padArtworkOrigin = homePlayerCoverOrigin,
                                                     statusBarTopInset = if (immersiveQueue) maxOf(28.dp, statusBarHeight) else 0.dp,
                                                     // 本轮（0132）第 12 条：「更多」页提升到
                                                     // 根层渲染（状态在根层），这里只发请求。
@@ -1227,6 +1249,17 @@ fun TokiMusicApp(
                                             vm, topPadding, bottomPadding,
                                             hazeState,
                                             onOpenLogin = { showSettings = true },
+                                            onOpenPlayer = { bounds ->
+                                                homePlayerCoverOrigin = bounds
+                                                showPlayer = true
+                                                showMiniPro = false
+                                            },
+                                            onOpenSearch = { showSearch = true },
+                                            onOpenExplore = { dest = Dest.Explore },
+                                            onOpenLocalLibrary = {
+                                                dest = Dest.Library
+                                                librarySection = com.tokimusic.app.ui.library.LibrarySection.Local
+                                            },
                                             onOpenMix = {
                                                 mixHeaderVisible = false
                                                 mixesOpen = true
@@ -1324,7 +1357,7 @@ fun TokiMusicApp(
                             }
                             BottomChrome(
                                 modifier = Modifier.align(Alignment.BottomCenter),
-                                visible = chromeVisible,
+                                visible = chromeVisible && !showSettings,
                                 navVisible = bottomNavVisible,
                                 pad = pad,
                                 // 手机：Mini 本体归 sheet，这里只留 70dp 占位（有歌即占，
@@ -1339,9 +1372,14 @@ fun TokiMusicApp(
                                 miniPlayerGlass = miniPlayerGlass,
                                 miniTheme = detailTheme,
                                 miniShadow = currentDetailKey != null,
-                                onOpenPlayer = { showPlayer = true; showMiniPro = false },
+                                onOpenPlayer = {
+                                    if (pad) homePlayerCoverOrigin = padMiniArtworkBounds
+                                    showPlayer = true
+                                    showMiniPro = false
+                                },
                                 onMiniProTrigger = { showMiniPro = true },
                                 onMiniSurfaceBounds = { padMiniBounds = it },
+                                onMiniArtworkBounds = { padMiniArtworkBounds = it },
                                 sheetProgress = { playerSheetProgress.value },
                                 onNavHeight = { if (it.value > navHeightDp) navHeightDp = it.value },
                                 onSelect = {
@@ -1379,7 +1417,7 @@ fun TokiMusicApp(
         // 子树外、内容与 BottomChrome 之上、MiniPlayerPro/「更多」/
         // 设置覆盖之下。showPlayer 是目标态（通知直达/歌手页返回/
         // BackHandler 等置位点语义不变），progress 是唯一时钟。
-        if (!pad) {
+        if (!pad && !showSettings) {
             Box(
                 Modifier.fillMaxSize()
                     .then(if (capturePhonePlayer) Modifier.hazeSource(phonePlayerModalHaze) else Modifier),
@@ -1394,6 +1432,7 @@ fun TokiMusicApp(
                     hazeState = hazeState,
                     expanded = showPlayer,
                     progress = playerSheetProgress,
+                    artworkOrigin = homePlayerCoverOrigin,
                     navVisible = !isSecondLevel,
                     navHeightDp = navHeightDp,
                     onExpandedChange = { showPlayer = it; if (it) showMiniPro = false },
@@ -1446,30 +1485,6 @@ fun TokiMusicApp(
                     pad = pad,
                 )
             }
-        }
-        // 本轮（0127）第 10 条：「我的」是全屏覆盖页（SettingsOverlay），
-        // 画在根 Box 最上层（歌曲操作弹窗等 Dialog 窗口仍在它之上，
-        // 与原 sheet 时代一致）；进出走淡入 + 轻微纵向滑动（spatial/
-        // effects spec 同全应用口径）。采样状态与当前歌曲主题色传进去
-        // 做玻璃底色（无当前歌曲时传 null，页内回退实色）。
-        // 设置覆盖页（全屏层）：进大表面弹簧 400/0.15 + 透明度
-        // tween200，退 exitTween150（进弹簧、出 tween）。
-        AnimatedVisibility(
-            visible = showSettings,
-            // 批次 D Pad 6：Pad「我的」同手机两档底部 sheet，
-            // 面板自带升起动画，外层只淡入淡出避免双重位移。
-            enter = fadeIn(TokiMotion.scrimTween()),
-            exit = fadeOut(TokiMotion.exitTween()),
-            label = "settings-overlay",
-        ) {
-            SettingsOverlay(
-                vm, theme, updateTheme,
-                onClose = { showSettings = false },
-                hazeState = hazeState,
-                coverColors = if (playerSong != null) playerCoverColors else null,
-                // 批次 D Pad 6：Pad 同底部 sheet，内容限宽。
-                pad = pad,
-            )
         }
         // 第 6 项：长按歌曲的底部弹窗；“添加”只列我创建的歌单。
         val songActions by vm.songActions.collectAsState()
@@ -1563,6 +1578,7 @@ private fun BottomChrome(
     onOpenPlayer: () -> Unit,
     onMiniProTrigger: () -> Unit,
     onMiniSurfaceBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    onMiniArtworkBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
     onSelect: (Dest) -> Unit,
     onHeight: (Dp) -> Unit,
     // Phase C 第 2 步：sheet progress 读取口（绘制期读，nav 随
@@ -1614,7 +1630,7 @@ private fun BottomChrome(
                     }
                     if (showMiniPlayer) {
                         Box(Modifier.weight(if (navVisible) 4f else 1f)) {
-                            MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger, theme = miniTheme, faintShadow = miniShadow, onSurfaceBounds = onMiniSurfaceBounds)
+                            MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger, theme = miniTheme, faintShadow = miniShadow, onSurfaceBounds = onMiniSurfaceBounds, onArtworkBounds = onMiniArtworkBounds)
                         }
                     }
                 }

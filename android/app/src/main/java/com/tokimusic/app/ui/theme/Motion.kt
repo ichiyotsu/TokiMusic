@@ -340,6 +340,17 @@ internal fun playerSheetScrubTarget(
     velocityProgress: Float,
 ): Boolean = if (canceled) expanded else cirroSnapTarget(progress, velocityProgress)
 
+/** Scene color waits for the art to start moving, then reaches full opacity before the end. */
+internal fun playerBackdropAlpha(progress: Float): Float = windowAlpha(progress, .12f, .88f)
+
+/** [dragY] is the accumulated physical delta, not a coordinate in the moving sheet. */
+internal fun playerDragProgress(start: Float, dragY: Float, travel: Float): Float =
+    (start - dragY / travel.coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+/** Keeps a short pull open unless it is a real downward fling; an upward reversal wins. */
+internal fun expandedPlayerStaysOpen(distanceDp: Float, velocityDp: Float): Boolean =
+    !(velocityDp > -300f && (velocityDp > 300f || distanceDp > 120f))
+
 /** Swipe-back 判定阈值（屏宽分数）：min(187.5 / 屏宽dp, 0.5)。 */
 fun swipeBackThreshold(screenWidthDp: Float): Float =
     if (screenWidthDp <= 0f) 0.5f else min(187.5f / screenWidthDp, 0.5f)

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
@@ -42,6 +43,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
@@ -68,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,10 +81,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.data.AppStrings
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +105,7 @@ import com.tokimusic.app.ui.gridCellWidthDp
 import com.tokimusic.app.ui.homeRecommendGridHeightDp
 import com.tokimusic.app.ui.homeRecommendPlaylistVisibleCount
 import com.tokimusic.app.ui.theme.FredokaFamily
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.fontFamilyForText
 import com.tokimusic.app.ui.components.PlaylistCard
@@ -140,6 +145,10 @@ fun HomeScreen(
     onOpenLogin: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenMix: () -> Unit,
+    onOpenPlayer: (Rect?) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenExplore: () -> Unit,
+    onOpenLocalLibrary: () -> Unit,
     // 本轮（0144）T3：根层共享转场作用域（TokiMusicApp 传入）——推荐
     // 歌单网格的卡片以此为 sharedBounds 起点；为空时卡片无共享转场。
     heroSharedScope: SharedTransitionScope? = null,
@@ -160,6 +169,7 @@ fun HomeScreen(
     val localTracks by vm.localTracks.collectAsState()
     // 本轮（0124）第 19 项：徽标显示条件从「双源都开」放宽为「≥2 个在线源开启」。
     val bothEnabled = listOf(neteaseEnabled, qqEnabled).count { it } >= 2
+    val reduceMotion = LocalReduceMotion.current
     var entered by remember { mutableStateOf(false) }
     // 进场淡入：透明度 tween200（Cirro 位移弹簧/透明度 tween 分工）。
     val enterAlpha by animateFloatAsState(if (entered) 1f else 0f, animationSpec = TokiMotion.fade(), label = "homeEnter")
@@ -216,7 +226,7 @@ fun HomeScreen(
     // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll
     // （主页顶部仍有下拉刷新 PullToRefreshBox，互不影响）。
     LazyColumn(
-        Modifier.fillMaxSize().graphicsLayer { alpha = enterAlpha },
+        Modifier.fillMaxSize().graphicsLayer { alpha = if (reduceMotion) 1f else enterAlpha },
         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -251,13 +261,32 @@ fun HomeScreen(
                 }
             }
         }
+        item(key = "home-primary-hero") {
+            HomePrimaryArea(
+                vm = vm,
+                pad = pad,
+                localMode = home.localMode || (!neteaseEnabled && !qqEnabled),
+                sourceRefreshKey = neteaseEnabled to qqEnabled,
+                localRefreshKey = localTracks,
+                hasLocalSongs = home.localSongs.isNotEmpty(),
+                hasLocalPermission = hasLocalPermission,
+                onRequestPermission = { localPermissionLauncher.launch(audioPermission) },
+                onRescan = { vm.scanLocalSongs() },
+                onOpenPlayer = onOpenPlayer,
+                onOpenSearch = onOpenSearch,
+                onOpenExplore = onOpenExplore,
+                onOpenLocalLibrary = onOpenLocalLibrary,
+                onOpenLogin = onOpenLogin,
+                showNeteaseLogin = neteaseEnabled && !home.loggedIn && (!home.error || hasContent),
+            )
+        }
         if (home.loading && !hasContent) {
             item {
                 Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             }
-            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -278,20 +307,12 @@ fun HomeScreen(
                     FilledTonalButton(onClick = onOpenLogin, Modifier.height(56.dp)) { TokiText(stringResource(R.string.home_go_login)) }
                 }
             }
-            musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
         // the local player remains (scan + play on-device files).
         if (home.localMode) {
-            item {
-                LocalMusicHeader(
-                    hasSongs = home.localSongs.isNotEmpty(),
-                    hasPermission = hasLocalPermission,
-                    onRequestPermission = { localPermissionLauncher.launch(audioPermission) },
-                    onRescan = { vm.scanLocalSongs() },
-                )
-            }
             // 0.1.21 口径（覆盖 0.1.20 第 5 项）：本地模式主页只有本地
             // 三桶歌单——NeteaseMusic / QQMusic 装各自已导入全部（虚拟
             // 歌单 -7 / -8，0 首也显示卡片）；Device 歌单（-9）只在
@@ -333,8 +354,8 @@ fun HomeScreen(
                 }
             }
         }
-        val showDaily = neteaseEnabled && (!home.loggedIn || home.daily.isNotEmpty())
-        val showRadar = neteaseEnabled && (!home.loggedIn || home.radar.isNotEmpty())
+        val showDaily = neteaseEnabled && home.loggedIn && home.daily.isNotEmpty()
+        val showRadar = neteaseEnabled && home.loggedIn && home.radar.isNotEmpty()
         // 0.1.15 第 15 项：QQ 每日推荐 / 私人雷达（只在对应列表非空时
         // 出现。每日需 QQ 登录，未登录时 qqDaily 为空所以不显示；雷达
         // 匿名可用。0.1.18 第 8 项：QQ 两张卡改名 Daily 30 / For You；
@@ -439,7 +460,7 @@ fun HomeScreen(
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
         // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
-        musicMemoryItems(home.retrospectives, { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
+        musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
 
     }
         Box(
@@ -457,11 +478,127 @@ fun HomeScreen(
 }
 
 
-private fun androidx.compose.foundation.lazy.LazyListScope.musicMemoryItems(
+@Composable
+private fun HomePrimaryArea(
+    vm: AppViewModel,
+    pad: Boolean,
+    localMode: Boolean,
+    sourceRefreshKey: Pair<Boolean, Boolean>,
+    localRefreshKey: List<*>,
+    hasLocalSongs: Boolean,
+    hasLocalPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onRescan: () -> Unit,
+    onOpenPlayer: (Rect?) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenExplore: () -> Unit,
+    onOpenLocalLibrary: () -> Unit,
+    onOpenLogin: () -> Unit,
+    showNeteaseLogin: Boolean,
+) {
+    // The underlying state updates position while playing. Only redraw this
+    // card on actual track/play changes, not on each progress tick.
+    val playerKey by remember(vm) {
+        vm.player.state.map { it.current to it.isPlaying }.distinctUntilChanged()
+    }.collectAsState(vm.player.state.value.let { it.current to it.isPlaying })
+    val current = playerKey.first
+    var previousSong by remember(vm) { mutableStateOf<Song?>(null) }
+    LaunchedEffect(vm, current, sourceRefreshKey, localRefreshKey) {
+        if (current == null) previousSong = vm.cachedHomeResumeSong()
+    }
+    val resume = current ?: previousSong?.takeIf { vm.songBlockedLabel(it) == null }
+    val mode = homeHeroMode(resume != null, localMode, hasLocalPermission, hasLocalSongs)
+    val scope = rememberCoroutineScope()
+    var resumePending by remember { mutableStateOf(false) }
+    var bounds by remember(resume?.source, resume?.id, resume?.picUrl) { mutableStateOf<Rect?>(null) }
+    val isPlaying = current != null && playerKey.second
+    val continueLabel = stringResource(R.string.home_hero_continue)
+
+    fun activateSong(openPlayer: Boolean) {
+        val song = resume ?: return
+        val targetBounds = bounds
+        if (song.isCurrentOf(vm.player.state.value.current)) {
+            if (openPlayer) onOpenPlayer(targetBounds) else vm.player.toggle()
+        } else if (!resumePending && vm.songBlockedLabel(song) == null) {
+            resumePending = true
+            scope.launch {
+                try {
+                    vm.play(listOf(song), 0, continueLabel).join()
+                    if (openPlayer && song.isCurrentOf(vm.player.state.value.current)) onOpenPlayer(targetBounds)
+                } finally {
+                    resumePending = false
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (mode == HomeHeroMode.Resume && resume != null) {
+            HomeHero(
+                eyebrow = if (isPlaying) stringResource(R.string.app_now_playing) else continueLabel,
+                title = resume.name,
+                detail = resume.artistText,
+                cover = resume.picUrl,
+                pad = pad,
+                coverLabel = stringResource(R.string.home_hero_open_player),
+                onArtworkBounds = { bounds = it },
+                onCoverClick = { activateSong(openPlayer = true) },
+                playIcon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                playLabel = stringResource(if (isPlaying) R.string.common_pause else R.string.common_play),
+                onPlayClick = { activateSong(openPlayer = false) },
+            )
+        } else {
+            val action = when (mode) {
+                HomeHeroMode.GrantAudio -> Triple(R.string.home_local_grant, R.string.home_hero_grant_hint, onRequestPermission)
+                HomeHeroMode.ScanLocal -> Triple(R.string.home_local_rescan, R.string.home_local_empty, onRescan)
+                HomeHeroMode.OpenLibrary -> Triple(R.string.home_local_music, R.string.home_hero_library_hint, onOpenLocalLibrary)
+                else -> Triple(R.string.home_hero_search, R.string.home_hero_search_hint, onOpenSearch)
+            }
+            val title = stringResource(action.first)
+            HomeHero(
+                eyebrow = stringResource(if (localMode) R.string.home_hero_device else R.string.home_hero_start),
+                title = title,
+                detail = stringResource(action.second),
+                cover = null,
+                pad = pad,
+                coverLabel = title,
+                onCoverClick = action.third,
+            )
+            if (!localMode) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TextButton(onClick = onOpenExplore) { TokiText(stringResource(R.string.nav_explore)) }
+                    TextButton(onClick = onOpenLocalLibrary) { TokiText(stringResource(R.string.home_local_music)) }
+                }
+            } else if (mode != HomeHeroMode.OpenLibrary) {
+                TextButton(onClick = onOpenLocalLibrary, modifier = Modifier.padding(horizontal = 24.dp)) {
+                    TokiText(stringResource(R.string.home_local_music))
+                }
+            }
+        }
+        if (showNeteaseLogin && !localMode) {
+            // One explicit action replaces the two identical, logged-out
+            // recommendation placeholders without removing source access.
+            TextButton(onClick = onOpenLogin, modifier = Modifier.padding(horizontal = 24.dp)) {
+                TokiText(stringResource(R.string.home_hero_connect_source))
+            }
+        } else if (mode == HomeHeroMode.Resume && localMode) {
+            TextButton(onClick = onOpenLocalLibrary, modifier = Modifier.padding(horizontal = 24.dp)) {
+                TokiText(stringResource(R.string.home_local_music))
+            }
+        }
+    }
+}
+
+private fun LazyListScope.musicMemoryItems(
     months: List<Pair<Int, List<Song>>>,
+    hasMix: Boolean,
     mixCard: @Composable () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
 ) {
+    if (!hasMix && months.isEmpty()) return
     item(key = "music-memory") {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             TokiText(
@@ -473,21 +610,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.musicMemoryItems(
                 contentPadding = PaddingValues(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item(key = "memory-mix") { mixCard() }
+                if (hasMix) item(key = "memory-mix") { mixCard() }
                 items(months, key = { it.first }) { (monthKey, tracks) ->
                     RetrospectiveCard(monthKey, tracks.size) {
                         onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
                     }
                 }
             }
-            if (months.isEmpty()) {
-                TokiText(
-                    stringResource(R.string.home_music_memory_empty),
-                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+
         }
     }
 }
@@ -544,47 +674,6 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
                     trailingAction = { SmallRoundPlayButton { vm.play(songs, index, recommendPlayContext) } },
                 ) { vm.play(songs, index, recommendPlayContext) }
             }
-        }
-    }
-}
-
-/**
- * Local music header (sixth round, batch 2, item 20): explains local mode,
- * asks for the audio permission, or offers a rescan when nothing was found.
- * The song rows themselves are LazyColumn items in [HomeScreen].
- */
-@Composable
-private fun LocalMusicHeader(hasSongs: Boolean, hasPermission: Boolean, onRequestPermission: () -> Unit, onRescan: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // 0.1.13 第 7 项：本地模式标题上方加文件夹音乐图标（mdi
-        // folder-music-outline，56dp 圆角 tile，surfaceContainer 底，
-        // 28dp 图标）。
-        Box(
-            Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.ic_local_music), contentDescription = null, modifier = Modifier.size(28.dp))
-        }
-        TokiText(stringResource(R.string.home_local_music), style = MaterialTheme.typography.titleLarge)
-        TokiText(
-            stringResource(R.string.home_local_both_sources_off),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (!hasPermission) {
-            FilledTonalButton(onClick = onRequestPermission, Modifier.height(56.dp)) {
-                TokiText(stringResource(R.string.home_local_grant))
-            }
-        } else if (!hasSongs) {
-            TokiText(
-                stringResource(R.string.home_local_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FilledTonalButton(onClick = onRescan, Modifier.height(56.dp)) { TokiText(stringResource(R.string.home_local_rescan)) }
         }
     }
 }

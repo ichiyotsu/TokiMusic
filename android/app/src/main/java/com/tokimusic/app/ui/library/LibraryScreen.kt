@@ -84,6 +84,9 @@ import com.tokimusic.app.ui.components.LocalBadgeBackground
 import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.components.TokiCardRow
+import com.tokimusic.app.ui.components.SegmentPosition
+import com.tokimusic.app.ui.components.detailListRowShape
+import com.tokimusic.app.ui.components.positionOf
 import com.tokimusic.app.ui.components.SectionTitle
 import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.isCurrentOf
@@ -457,12 +460,16 @@ internal fun LazyListScope.librarySideItems(
         TokiCardRow(
             Icons.Rounded.Star, stringResource(R.string.library_liked),
             if (anyLoggedIn) stringResource(R.string.library_liked_count, likedCount) else stringResource(R.string.common_login_to_view),
+            horizontalPadding = 16.dp,
+            listPosition = SegmentPosition.First,
         ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Liked) else onOpenSettings() }
     }
     item {
         TokiCardRow(
             Icons.Rounded.QueueMusic, stringResource(R.string.library_playlists),
             if (anyLoggedIn) stringResource(R.string.library_playlist_count, playlistCount) else stringResource(R.string.common_login_to_view),
+            horizontalPadding = 16.dp,
+            listPosition = SegmentPosition.Middle,
         ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Playlists) else onOpenSettings() }
     }
     item {
@@ -470,12 +477,16 @@ internal fun LazyListScope.librarySideItems(
             // 0.1.13 第 24 项：“艺人”改名“歌手”。
             Icons.Rounded.Mic, stringResource(R.string.library_artists),
             if (anyLoggedIn) stringResource(R.string.library_my_artists) else stringResource(R.string.common_login_to_view),
+            horizontalPadding = 16.dp,
+            listPosition = SegmentPosition.Middle,
         ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Artists) else onOpenSettings() }
     }
     item {
         TokiCardRow(
             Icons.Rounded.Album, stringResource(R.string.library_albums),
             if (anyLoggedIn) stringResource(R.string.library_my_albums) else stringResource(R.string.common_login_to_view),
+            horizontalPadding = 16.dp,
+            listPosition = SegmentPosition.Middle,
         ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Albums) else onOpenSettings() }
     }
     item {
@@ -484,6 +495,8 @@ internal fun LazyListScope.librarySideItems(
         TokiCardRow(
             Icons.Rounded.MusicNote, stringResource(R.string.library_songs),
             stringResource(R.string.library_recent_count, mine.recent.size),
+            horizontalPadding = 16.dp,
+            listPosition = SegmentPosition.Middle,
         ) { if (anyLoggedIn || localMode || mine.recent.isNotEmpty()) onOpenSection(LibrarySection.Songs) else onOpenSettings() }
     }
     // 0.1.20 第 7 项：本地入口卡（所有模式都显示；本地模式下它是
@@ -495,6 +508,8 @@ internal fun LazyListScope.librarySideItems(
         TokiCardRow(
             Icons.Rounded.FolderOpen, stringResource(R.string.library_local),
             if (localCount.isEmpty()) stringResource(R.string.library_local_desc) else stringResource(R.string.library_local_imported, localCount.size),
+            horizontalPadding = 16.dp,
+            listPosition = SegmentPosition.Last,
         ) { onOpenSection(LibrarySection.Local) }
     }
 }
@@ -521,7 +536,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.likedSongsSection(
     } else {
         itemsIndexed(likedSongs) { i, song ->
             val blocked = blockedLabel(song)
-            SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .clip(detailListRowShape(positionOf(i, likedSongs.size)))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, horizontalPadding = 16.dp, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
+            }
         }
     }
 }
@@ -559,13 +580,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        items(list) { playlist ->
+        itemsIndexed(list) { index, playlist ->
         // 0.1.17 第 8 项：Monet 已删——歌单行底色改回默认
         // surfaceContainer（20dp 圆角，16dp 横向内边距，与歌单详情页同款）。
         val rowInteraction = remember { MutableInteractionSource() }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(detailListRowShape(positionOf(index, list.size)))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .clickable(interactionSource = rowInteraction, indication = null) { onOpenPlaylist(playlist.id) }
                 .pressCard(rowInteraction)
@@ -623,13 +644,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistsSection(
         // 追加「已关注 X 天」，由 followDaysLabel 决定，其他源恒空），
         // 行右端 chevron 进详情图标。点按路由不变：QQ 按 mid 进 QQ
         // 歌手页，网易云按 id 进网易云歌手页。
-        items(artists) { artist ->
+        itemsIndexed(artists) { index, artist ->
             val rowInteraction = remember { MutableInteractionSource() }
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .clip(detailListRowShape(positionOf(index, artists.size)))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable(interactionSource = rowInteraction, indication = null) { if (artist.mid.isNotBlank()) onOpenQqArtist(artist.mid) else onOpenArtist(artist.id) }
                     .pressDim(rowInteraction)
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -667,7 +690,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.albumsSection(albums:
             )
         }
     } else {
-        items(albums) { album -> AlbumRow(album) { onOpenAlbum(album.id) } }
+        itemsIndexed(albums) { index, album ->
+            AlbumRow(album, positionOf(index, albums.size)) { onOpenAlbum(album.id) }
+        }
     }
 }
 
@@ -696,19 +721,27 @@ private fun androidx.compose.foundation.lazy.LazyListScope.songsSection(
     } else {
         itemsIndexed(recent) { i, song ->
             val blocked = blockedLabel(song)
-            SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .clip(detailListRowShape(positionOf(i, recent.size)))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, horizontalPadding = 16.dp, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
+            }
         }
     }
 }
 
 @Composable
-private fun AlbumRow(album: Album, onClick: () -> Unit) {
+private fun AlbumRow(album: Album, position: SegmentPosition, onClick: () -> Unit) {
     val rowInteraction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .clip(detailListRowShape(position))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
             .pressDim(rowInteraction)
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(

@@ -266,7 +266,15 @@ class PlayerController(context: Context) {
     private var pendingQueue: PendingQueue? = null
     /** 会话接通前收到的队列恢复请求（只存最新一次；接通后不自动播放）。 */
     private var pendingRestore: PendingQueue? = null
-    private data class PendingQueue(val songs: List<Song>, val startIndex: Int, val urls: Map<Long, String?>, val sourceName: String? = null, val sourceKey: String? = null)
+    private data class PendingQueue(
+        val songs: List<Song>,
+        val startIndex: Int,
+        val urls: Map<Long, String?>,
+        val sourceName: String? = null,
+        val sourceKey: String? = null,
+        val positionMs: Long = 0L,
+        val autoPlay: Boolean = true,
+    )
 
     /** 空间音频开关的当前值；接通前调用只记下来，接通后立即应用。 */
     private var spatialAudioEnabled = false
@@ -310,7 +318,7 @@ class PlayerController(context: Context) {
         controller.addListener(createListener(controller))
         applySpatialAudio(controller, spatialAudioEnabled)
         applyPlayMode(controller, _playMode.value)
-        pendingQueue?.let { pendingQueue = null; startQueue(controller, it.songs, it.startIndex, it.urls, it.sourceName, it.sourceKey) }
+        pendingQueue?.let { pendingQueue = null; startQueue(controller, it.songs, it.startIndex, it.urls, it.sourceName, it.sourceKey, it.positionMs, it.autoPlay) }
         pendingRestore?.let { pendingRestore = null; startRestore(controller, it.songs, it.startIndex, it.urls, it.sourceName, it.sourceKey) }
     }
 
@@ -565,24 +573,55 @@ class PlayerController(context: Context) {
         }
     }
 
-    fun playQueue(songs: List<Song>, startIndex: Int, urls: Map<Long, String?>, sourceName: String? = null, sourceKey: String? = null, urlLoader: (suspend (Long) -> String?)? = null) {
+    fun playQueue(
+        songs: List<Song>, startIndex: Int, urls: Map<Long, String?>,
+        sourceName: String? = null, sourceKey: String? = null,
+        startPositionMs: Long = 0L, autoPlay: Boolean = true,
+        urlLoader: (suspend (Long) -> String?)? = null,
+    ) {
         this.urlLoader = urlLoader
         unplayable.clear()
         val controller = mediaController
         if (controller == null) {
             // 会话还没接通：先记下来，接通后立即开播；界面状态先行更新。
-            pendingQueue = PendingQueue(songs, startIndex, urls, sourceName, sourceKey)
-            _state.value = PlayerState(songs, startIndex, true, sourceName = sourceName, sourceKey = sourceKey)
+            pendingQueue = PendingQueue(songs, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
+            _state.value = PlayerState(songs, startIndex, autoPlay, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
             return
         }
-        startQueue(controller, songs, startIndex, urls, sourceName, sourceKey)
+        startQueue(controller, songs, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
     }
 
-    private fun startQueue(controller: Player, songs: List<Song>, startIndex: Int, urls: Map<Long, String?>, sourceName: String? = null, sourceKey: String? = null) {
-        controller.setMediaItems(songs.map { mediaItemForSong(it, urls[it.id]) }, startIndex, 0)
-        controller.prepare(); controller.play()
-        _state.value = PlayerState(songs, startIndex, true, sourceName = sourceName, sourceKey = sourceKey)
-        ensureUrlForCurrent(controller)
+    private fun startQueue(
+        controller: Player, songs: List<Song>, startIndex: Int, urls: Map<Long, String?>,
+        sourceName: String?, sourceKey: String?, startPositionMs: Long, autoPlay: Boolean,
+    ) {
+        // Pause before replacing the items, so a paused room never briefly autoplays.
+        if (!autoPlay) controller.pause()
+        controller.setMediaItems(songs.map { mediaItemForSong(it, urls[it.id]) }, startIndex, startPositionMs)
+        controller.prepare()
+        if (autoPlay) controller.play()
+        _state.value = PlayerState(songs, startIndex, autoPlay, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
+        ensureUrlForCurrent(controller, autoPlay = autoPlay)
+    }
+
+    // Media3 isPlaying is false during buffering even if playback is requested.
+    internal fun playbackRequested(): Boolean =
+        mediaController?.playWhenReady ?: pendingQueue?.autoPlay ?: false
+
+    internal fun setPlaybackRequested(playing: Boolean) {
+        val controller = mediaController
+        if (controller == null) {
+            pendingQueue = pendingQueue?.copy(autoPlay = playing)
+            return
+        }
+        if (controller.playWhenReady == playing) return
+        if (!playing) {
+            controller.pause()
+        } else if (controller.currentMediaItem?.localConfiguration?.uri.toString().isBlank()) {
+            ensureUrlForCurrent(controller, autoPlay = true)
+        } else {
+            controller.play()
+        }
     }
 
     /**
@@ -711,8 +750,12 @@ class PlayerController(context: Context) {
         controller.addMediaItem(at, mediaItemForSong(song, url))
         _state.value = _state.value.copy(queue = _state.value.queue.toMutableList().apply { add(at, song) })
     }
-    fun seekTo(ms: Long) { mediaController?.seekTo(ms) }
-    fun currentPosition(): Long = mediaController?.currentPosition?.coerceAtLeast(0) ?: 0L
+    fun seekTo(ms: Long) {
+        val controller = mediaController
+        if (controller != null) controller.seekTo(ms)
+        else pendingQueue = pendingQueue?.copy(positionMs = ms)
+    }
+    fun currentPosition(): Long = mediaController?.currentPosition?.coerceAtLeast(0) ?: pendingQueue?.positionMs ?: 0L
     fun release() {
         notePlayingChanged(false)
         scope.cancel()
@@ -817,7 +860,9 @@ class PlaybackService : MediaSessionService() {
         // 网络/CPU 挂起掐断流。默认 WAKE_MODE_NONE 是长播自动暂停的
         // 代码可证原因之一。权限 WAKE_LOCK / CHANGE_WIFI_STATE 已在
         // Manifest 声明。
-        val player = ExoPlayer.Builder(this).build().apply {
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(com.tokimusic.app.lx.lxPlaybackFactory(this)))
+            .build().apply {
             setWakeMode(C.WAKE_MODE_NETWORK)
         }
         val sessionActivity = PendingIntent.getActivity(

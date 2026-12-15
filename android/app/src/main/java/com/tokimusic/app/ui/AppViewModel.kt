@@ -149,6 +149,7 @@ fun backfilledFollowIds(timesByArtist: Map<Long, Long>): Set<Long> {
 /** Music source (sixth round, item 19/20): the two login sources plus the local player. Moved to the model layer (see Models.kt) so QQ playback routing can live outside the UI. */
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
+    internal val lxSources = com.tokimusic.app.lx.LxSourceStore(app)
     private val container = app as TokiMusicApplication
     val api = container.api; val qqClient = container.qqClient; val store = container.store; val player = container.player
     val versionName: String = BuildConfig.VERSION_NAME // real version, never hardcoded in UI
@@ -487,6 +488,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _localTracks = MutableStateFlow(localLibraryStore.all())
     /** 已导入的本地文件登记（本地页展示 + 第 8 项匹配的数据源）。 */
     val localTracks: StateFlow<List<com.tokimusic.app.data.local.LocalTrack>> = _localTracks
+    private val downloadBadgeDirectory = java.io.File(getApplication<android.app.Application>().filesDir, "local_import/download")
+    internal val verifiedDownloadBadgeKeys: kotlinx.coroutines.flow.Flow<Set<String>> = localTracks
+        .map { com.tokimusic.app.data.local.verifiedDownloadBadgeKeys(downloadBadgeDirectory, it) }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
     private val _localKeys = MutableStateFlow(com.tokimusic.app.data.local.localTrackKeys(localLibraryStore.all()))
     /** 已导入登记的匹配键集合（列表置灰判断用，与 findFor 同口径；随登记表刷新）。 */
     val localKeys: StateFlow<Set<String>> = _localKeys
@@ -747,7 +753,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 走 songDetail 兜底（本地模式跳过联网兜底），本地文件歌经本地
      * 库登记表解析。云端播放记录不再参与。
      */
-    private suspend fun resolveLocalRecent(limit: Int = 60): List<Song> {
+    /** Resume row reads only the local playback log, song cache and device
+     * registry; landing on Home must not perform a history lookup online. */
+    internal suspend fun cachedHomeResumeSong(): Song? = resolveLocalRecent(limit = 24, allowRemote = false)
+        .firstOrNull { songBlockedLabel(it) == null }
+
+    private suspend fun resolveLocalRecent(limit: Int = 60, allowRemote: Boolean = true): List<Song> {
         val events = withContext(Dispatchers.IO) { player.playEventLog.recentEvents(2_000) }
         val distinct = com.tokimusic.app.player.recentDistinct(events, limit)
         if (distinct.isEmpty()) return emptyList()
@@ -758,7 +769,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .map { it.songId }
             .filter { (MusicSource.NETEASE to it) !in byKey }
             .distinct()
-        val fetched = if (missingNetease.isNotEmpty() && !isLocalModeNow()) {
+        val fetched = if (allowRemote && missingNetease.isNotEmpty() && !isLocalModeNow()) {
             runCatching { api.songDetail(missingNetease.take(200)) }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -1263,7 +1274,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api = api,
         player = player,
         myUid = { _profile.value?.uid },
-        playSongs = { songs, index -> play(songs, index) },
+        playSongs = { songs, index, playing, position -> preparePlayback(songs, index, autoPlay = playing, startPosition = position) },
         showMessage = { showMessage(it) },
     )
     val listenTogetherState = listenTogether.state
@@ -1872,7 +1883,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 else -> song.sourceId
             }
             val safeId = originId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-            val dir = java.io.File(getApplication<android.app.Application>().filesDir, "local_import/download").apply { mkdirs() }
+            val dir = downloadBadgeDirectory.apply { mkdirs() }
             val file = java.io.File(dir, "dl_${song.source.name.lowercase()}_$safeId.$ext")
             val request = okhttp3.Request.Builder().url(url).build()
             val ok = runCatching {
@@ -1906,9 +1917,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // 文本——本地副本离线可用即可，逐字走在线重拉）。
             var lyricPath = ""
             val lyricText = when (song.source) {
-                MusicSource.NETEASE -> runCatching { api.lyric(song.id) }.getOrNull()?.let { it.lrc ?: it.yrc }
-                MusicSource.QQ -> runCatching { qqClient.lyric(song.sourceId) }.getOrNull()
-                    ?.let { p -> p.lrc ?: p.qrc?.let { q -> com.tokimusic.app.data.lyric.QrcParser.toLrcText(q) } }
+                MusicSource.NETEASE -> runCatching { api.lyric(song.id) }.getOrNull()?.let { p ->
+                    runCatching { parseNativeLyricPayload(song, p) }
+                    p.lrc ?: p.yrc
+                }
+                MusicSource.QQ -> runCatching { qqClient.lyric(song.sourceId) }.getOrNull()?.let { p ->
+                    runCatching { parseNativeLyricPayload(song, p) }
+                    p.lrc ?: p.qrc?.let { q -> com.tokimusic.app.data.lyric.QrcParser.toLrcText(q) }
+                }
                 MusicSource.YOUTUBEMUSIC -> null
                 else -> null
             }
@@ -2056,7 +2072,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun play(songs: List<Song>, index: Int, sourceName: String? = null, sourceKey: String? = null) = viewModelScope.launch {
-        val first = songs.getOrNull(index) ?: return@launch
+        preparePlayback(songs, index, sourceName, sourceKey)
+    }
+
+    private suspend fun preparePlayback(
+        songs: List<Song>,
+        index: Int,
+        sourceName: String? = null,
+        sourceKey: String? = null,
+        autoPlay: Boolean = true,
+        startPosition: () -> Long = { 0L },
+    ): Boolean {
+        val first = songs.getOrNull(index) ?: return false
         // 0.1.20：队列里的歌写入歌曲缓存——回顾歌单靠它把播放
         // 事件的 id 还原成完整歌曲对象（事件只来自播放，播过的必在）。
         withContext(Dispatchers.IO) { runCatching { songCache.putAll(songs) } }
@@ -2065,12 +2092,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Sixth round, QQ playback: the URL route follows each song's
         // source — a mixed queue resolves per song (QQ via QqClient,
         // NetEase via the existing multi-route client).
-        val url = firstSongUrl(first) ?: return@launch
-        player.playQueue(songs, index, mapOf(first.id to url), sourceName, sourceKey) { id ->
+        val url = firstSongUrl(first)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (url == null) return false
+        player.playQueue(
+            songs, index, mapOf(first.id to url), sourceName, sourceKey,
+            startPositionMs = startPosition(), autoPlay = autoPlay,
+        ) { id ->
             val song = player.state.value.queue.firstOrNull { it.id == id } ?: return@playQueue null
             songUrlQuiet(song)
         }
         loadLyrics(first)
+        return true
     }
 
     /**
@@ -2103,10 +2136,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 0.1.21：源已关闭（含本地模式）且没有本地文件——不联网取址、
         // 不回退在线，直接说明原因。
         songBlockedLabel(song)?.let { _userMessage.value = it; return null }
+        if (song.source == MusicSource.NETEASE) lxSources.resolve(song, store.audioQuality)?.let { return it }
         if (song.source == MusicSource.QQ) {
             if (store.qqMusicId.isBlank() || store.qqMusicKey.isBlank()) {
                 _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic"); return null
             }
+            lxSources.resolve(song, store.audioQuality)?.let { return it }
             return try {
                 when (val r = qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid)) {
                     is QqSongUrlResult.Url -> r.url
@@ -2133,6 +2168,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val result = try {
             api.songUrl(song.id)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ApiException) {
             _userMessage.value = apiErrorText(e); return null
         } catch (e: Exception) {
@@ -2172,6 +2209,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 0.1.21：源已关闭且无本地文件 → 静默返回 null（播放器跳歌），
         // 绝不联网取址。
         if (songBlockedLabel(song) != null) return null
+        if (song.source == MusicSource.NETEASE ||
+            (song.source == MusicSource.QQ && store.qqMusicId.isNotBlank() && store.qqMusicKey.isNotBlank())) {
+            lxSources.resolve(song, store.audioQuality)?.let { return it }
+        }
         return when (song.source) {
             MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid) }.getOrNull() as? QqSongUrlResult.Url)?.url
             // 本轮（0132）第 1 条：队列懒加载同样拦试听——旧实现只取
@@ -2244,7 +2285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 MusicSource.YOUTUBEMUSIC -> borrowedLyricLines(song) ?: emptyList()
                 // QQ 歌词自 0129 起是 QRC 逐字（payload.qrc），
                 // parseLyricPayload 按内容分流 QrcParser/YrcParser。
-                MusicSource.QQ -> parseLyricPayload(qqClient.lyric(song.sourceId))
+                MusicSource.QQ -> parseNativeLyricPayload(song, qqClient.lyric(song.sourceId))
                 MusicSource.NETEASE -> neteaseLyricLines(song)
                 // 本地歌：本地歌词文件优先，其次按登记的源身份在线
                 // 回落（本地模式不回落），见 localLyricPayload。
@@ -2258,6 +2299,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             com.tokimusic.app.player.lyricDocumentKey(song), parsedLyrics,
         )
     }
+
+    private val nativeLyrics = com.tokimusic.app.data.lyric.NativeLyricCapabilities(getApplication())
+    internal val nativeWordLyricKeys = nativeLyrics.keys
+
+    private fun parseNativeLyricPayload(song: Song, payload: com.tokimusic.app.data.api.LyricPayload): List<LyricLine> =
+        parseLyricPayload(payload).also { nativeLyrics.record(song, it) }
 
     private val lyricBorrowCache = com.tokimusic.app.data.LyricBorrowCache(getApplication())
 
@@ -2340,8 +2387,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 网易云歌的歌词行：有 YRC 直接用；只有 LRC 时试借 QQ QRC。 */
     private suspend fun neteaseLyricLines(song: Song): List<com.tokimusic.app.data.lyric.LyricLine> {
         val p = api.lyric(song.id)
-        if (p.yrc != null || p.lrc == null) return parseLyricPayload(p)
-        return borrowedQqLinesForNetease(song, p) ?: parseLyricPayload(p)
+        val native = parseNativeLyricPayload(song, p)
+        if (p.yrc != null || p.lrc == null) return native
+        return borrowedQqLinesForNetease(song, p) ?: native
     }
 
     /**

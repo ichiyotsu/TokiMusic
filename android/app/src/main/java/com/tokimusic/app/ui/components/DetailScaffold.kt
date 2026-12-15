@@ -480,6 +480,9 @@ fun DetailTitle(text: String, color: Color) {
     )
 }
 
+/** Grouped list silhouette shared by details, Mine and the Media Library. */
+internal fun detailListRowShape(position: SegmentPosition) = segmentedCorners(position, 20.dp, small = 8.dp)
+
 /**
  * 详情页歌曲行（两页共用）：分段圆角（大 20dp / 小 8dp）+ 统一行底色 +
  * 行上下 4dp、页边 16dp；内部是共用的 [SongRow]。
@@ -522,7 +525,7 @@ fun DetailSongRow(
     Box(
         Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(segmentedCorners(positionOf(segmentIndex, segmentSize), 20.dp, small = 8.dp))
+            .clip(detailListRowShape(positionOf(segmentIndex, segmentSize)))
             .then(
                 when {
                     theme != null && detailHaze != null ->

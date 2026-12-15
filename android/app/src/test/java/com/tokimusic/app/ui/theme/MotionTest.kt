@@ -140,6 +140,28 @@ class MotionTest {
     }
 
     @Test
+    fun playerDragStaysContinuousAndClamps() {
+        assertEquals(.76f, playerDragProgress(1f, 120f, 500f), eps)
+        assertEquals(.36f, playerDragProgress(.3f, -30f, 500f), eps)
+        assertEquals(0f, playerDragProgress(1f, 1000f, 500f), eps)
+    }
+
+    @Test
+    fun playerBackdropWaitsForArtworkAndDoesNotOvershoot() {
+        assertEquals(0f, playerBackdropAlpha(.1f), eps)
+        assertEquals(.5f, playerBackdropAlpha(.5f), eps)
+        assertEquals(1f, playerBackdropAlpha(1.2f), eps)
+    }
+
+    @Test
+    fun shortPlayerPullReboundsAndOpenCanReverse() {
+        assertTrue(expandedPlayerStaysOpen(70f, 85f))
+        assertTrue(expandedPlayerStaysOpen(140f, -420f))
+        assertFalse(expandedPlayerStaysOpen(140f, 60f))
+        assertFalse(expandedPlayerStaysOpen(30f, 345f))
+    }
+
+    @Test
     fun cirroSnapPositionOtherwise() {
         // 速度未达 fling 阈值看位置：p>0.5 展开，否则收起（含恰 0.5）。
         assertTrue(cirroSnapTarget(0.51f, 0f))

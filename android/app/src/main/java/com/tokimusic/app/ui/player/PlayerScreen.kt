@@ -30,6 +30,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -70,6 +71,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.BlurOn
@@ -275,6 +277,7 @@ fun MiniPlayer(
     // 形态用；手机 sheetContent 形态阴影在 PlayerSheet 容器上）。
     faintShadow: Boolean = false,
     onSurfaceBounds: ((Rect) -> Unit)? = null,
+    onArtworkBounds: ((Rect) -> Unit)? = null,
 ) {
     val song = state.current ?: return
     var pos by remember { mutableLongStateOf(0L) }
@@ -308,15 +311,26 @@ fun MiniPlayer(
     }
     // 0.1.18 第 6 项：播放/暂停 icon 切换补淡入淡出 + 缩放（之前瞬切）。
     val shape = RoundedCornerShape(percent = 50)
+    val edgeColor = titleColor.copy(alpha = 0.16f)
+    val artworkShape = RoundedCornerShape(14.dp)
     Box(
         (if (sheetContent) {
             Modifier.fillMaxSize()
         } else {
             Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                .then(if (faintShadow) Modifier.then(com.tokimusic.app.ui.theme.tokiFaintShadowModifier(1f, shape, detailChrome = true)) else Modifier)
+                .then(
+                    when {
+                        faintShadow -> com.tokimusic.app.ui.theme.tokiFaintShadowModifier(1f, shape, detailChrome = true)
+                        !dark -> Modifier.shadow(2.dp, shape, clip = false)
+                        else -> Modifier
+                    },
+                )
                 .then(if (onSurfaceBounds == null) Modifier else Modifier.onGloballyPositioned { onSurfaceBounds(it.boundsInRoot()) })
                 .clip(shape).then(glass)
         })
+            // A hairline keeps the collapsed glass legible over white artwork
+            // without replacing the glass on either phone or tablet.
+            .then(if (!dark) Modifier.border(0.75.dp, edgeColor, shape) else Modifier)
             // 本轮（0127）第 12 条：长按触发 Pro 后 600ms 内的点按吞掉
             // （松手时观察者已 consume 抬手事件，这里是双保险）。
             .clickable(
@@ -417,9 +431,13 @@ fun MiniPlayer(
                 // （coverHidden 时隐形）；Pad 形态照常自绘。
                 Box(
                     Modifier.offset(x = 4.dp).size(50.dp)
+                        .then(if (onArtworkBounds == null) Modifier else Modifier.onGloballyPositioned {
+                            onArtworkBounds(it.boundsInRoot())
+                        })
                         .graphicsLayer { alpha = if (coverHidden) 0f else coverAlpha() }
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.Black.copy(alpha = 0.3f)),
+                        .clip(artworkShape)
+                        .background(if (dark) Color.Black.copy(alpha = 0.3f) else scheme.surfaceContainerHighest)
+                        .then(if (!dark) Modifier.border(0.5.dp, edgeColor, artworkShape) else Modifier),
                 ) {
                     AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 }
@@ -580,9 +598,11 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
                 modifier = Modifier.fillMaxSize(),
                 showTranslation = vm.store.showTranslation,
                 showRomaji = vm.store.showRomaji,
+                karaokeHighlight = vm.store.karaokeHighlight,
                 distanceBlurEnabled = vm.store.lyricDistanceBlur,
                 timingOffsetMs = vm.store.lyricTimingOffsetMs,
                 isPlaying = state.isPlaying,
+                songKey = state.current?.let { Triple(it.source, it.sourceId, it.id) },
                 coverColors = coverColors,
                 textColorOverride = lightPalette?.onContainer,
                 dimColorOverride = lightPalette?.onContainer?.copy(alpha = 0.88f),
@@ -716,6 +736,7 @@ fun PlayerScreen(
     onOpenArtist: (Long) -> Unit = {},
     onOpenQqArtist: (String) -> Unit = {},
     pad: Boolean = false,
+    padArtworkOrigin: Rect? = null,
     onShowMore: () -> Unit = {},
     queueStage: PlayerQueueStage = PlayerQueueStage.Closed,
     onQueueStageChange: (PlayerQueueStage) -> Unit = {},
@@ -757,8 +778,6 @@ fun PlayerScreen(
     LaunchedEffect(playerView) {
         if (playerView == PlayerView.Queue) playerView = PlayerView.Cover
     }
-    // 0.1.13 第 5 项：逐字高亮默认开（设置里的 karaokeHighlight），
-    // 话筒开关按钮已删，不留本地 karaokeOn 状态。
     // 0.1.13 第 3 项（发热）：暂停时把 200ms 轮询降到 1000ms（暂停中
     // seek 后同步一次即可）。
     LaunchedEffect(state.isPlaying, state.index) {
@@ -873,8 +892,7 @@ fun PlayerScreen(
                 showTranslation = vm.store.showTranslation,
                 // 第五轮第 26 项：罗马音显示（设置 → 歌词，默认关）。
                 showRomaji = vm.store.showRomaji,
-                // 0.1.13 第 5 项：逐字高亮默认开（设置里的
-                // karaokeHighlight），话筒开关按钮已删。
+                karaokeHighlight = vm.store.karaokeHighlight,
                 // 本轮（0124）第 17 项：歌词距离模糊开关。
                 distanceBlurEnabled = vm.store.lyricDistanceBlur,
                 // 0.1.15 第 6 项：逐字时序偏移（更多页可调，
@@ -882,6 +900,7 @@ fun PlayerScreen(
                 timingOffsetMs = vm.store.lyricTimingOffsetMs,
                 // 0.1.13 第 3 项：暂停时逐字轮询降频。
                 isPlaying = state.isPlaying,
+                songKey = state.current?.let { Triple(it.source, it.sourceId, it.id) },
                 coverColors = coverColors,
                 textColorOverride = textOverride,
                 dimColorOverride = dimOverride,
@@ -904,6 +923,18 @@ fun PlayerScreen(
     }
     // The cover and lyrics pages share one artwork/title transition.
     var playerRootTopLeft by remember { mutableStateOf(Offset.Zero) }
+    // Landscape Pad keeps its split layout; only the incoming artwork travels into that layout.
+    var padArtworkTarget by remember { mutableStateOf<Rect?>(null) }
+    val padArtworkProgress = remember(padArtworkOrigin) { Animatable(if (padArtworkOrigin == null) 1f else 0f) }
+    val padArtworkMoving = pad && !reduceMotion && padArtworkOrigin != null &&
+        padArtworkTarget != null && padArtworkProgress.value < 0.999f && !queueOpen && playerView != PlayerView.Lyrics
+    LaunchedEffect(padArtworkOrigin, padArtworkTarget != null, reduceMotion) {
+        if (pad && padArtworkOrigin != null && padArtworkTarget != null && !reduceMotion) {
+            padArtworkProgress.animateTo(1f, TokiMotion.playerOpen())
+        } else if (reduceMotion) {
+            padArtworkProgress.snapTo(1f)
+        }
+    }
     var bigCoverRect by remember { mutableStateOf<Rect?>(null) }
     // 2026-12-13 第 14 项：歌词页顶部行小封面/标题与控制簇标题
     // 的边界（歌名同步上移飞行用），口径同上（根 Box 原点）。
@@ -1313,6 +1344,8 @@ fun PlayerScreen(
                                         scaleY = coverScale
                                     },
                                     isPlaying = state.isPlaying,
+                                    coverHidden = padArtworkMoving,
+                                    onCoverBounds = if (padArtworkOrigin == null || reduceMotion) null else ({ rect: Rect -> padArtworkTarget = rect }),
                                     actionLabel = stringResource(R.string.player_lyrics_label),
                                 )
                             },
@@ -1523,6 +1556,26 @@ fun PlayerScreen(
         // （px 按本机密度换 dp），圆角跟 coverCorner（20↔12dp 与
         // 视图切换同步插值），深色垫底与 PlayerCoverArt 同款（白边
         // 修复）。不接手势（无 pointerInput），点按穿透到下层。
+        if (padArtworkMoving) {
+            val from = padArtworkOrigin
+            val to = padArtworkTarget
+            if (from != null && to != null) {
+                val progress = padArtworkProgress.value.coerceIn(0f, 1f)
+                val rect = com.tokimusic.app.ui.theme.coverTrajectoryRect(from, to, progress)
+                Box(
+                    Modifier.offset { IntOffset(
+                        (rect.left - playerRootTopLeft.x).roundToInt(),
+                        (rect.top - playerRootTopLeft.y).roundToInt(),
+                    ) }
+                        .size(with(density) { rect.width.coerceAtLeast(0f).toDp() },
+                            with(density) { rect.height.coerceAtLeast(0f).toDp() })
+                        .clip(RoundedCornerShape(14.dp + 6.dp * progress))
+                        .background(Color.Black.copy(alpha = 0.3f)),
+                ) {
+                    AsyncImage(song.picUrl, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                }
+            }
+        }
         if (!pad && coverFlightActive) {
             val flightFrom = flightFromRect
             val flightTo = flightToRect
@@ -1979,15 +2032,18 @@ private fun PlayerControlCluster(
         val prevPressed by prevInteraction.collectIsPressedAsState()
         val playPressed by playInteraction.collectIsPressedAsState()
         val nextPressed by nextInteraction.collectIsPressedAsState()
-        val anyPressed = prevPressed || playPressed || nextPressed
-        fun keyWeight(pressed: Boolean): Float = when {
-            pressed -> 1.1f
-            anyPressed -> 0.65f
-            else -> 1f
-        }
-        val prevWeight by animateFloatAsState(keyWeight(prevPressed), TokiMotion.playKey(), label = "prevKeyWeight")
-        val playWeight by animateFloatAsState(keyWeight(playPressed), TokiMotion.playKey(), label = "playKeyWeight")
-        val nextWeight by animateFloatAsState(keyWeight(nextPressed), TokiMotion.playKey(), label = "nextKeyWeight")
+        // Primary transport control has priority at rest; neighboring hit targets stay
+        // at least an equal-sized segment even when the pressed key grows.
+        val motionEnabled = !LocalReduceMotion.current
+        val prevWeight by animateFloatAsState(
+            if (motionEnabled && prevPressed) 1.18f else 1f, TokiMotion.playKey(), label = "prevKeyWeight",
+        )
+        val playWeight by animateFloatAsState(
+            if (motionEnabled && playPressed) 1.56f else 1.34f, TokiMotion.playKey(), label = "playKeyWeight",
+        )
+        val nextWeight by animateFloatAsState(
+            if (motionEnabled && nextPressed) 1.18f else 1f, TokiMotion.playKey(), label = "nextKeyWeight",
+        )
         Row(
             Modifier.fillMaxWidth().height(if (compactControls) 56.dp else 80.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2083,7 +2139,6 @@ internal fun CompactPlaybackTrackText(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompactPlaybackMarquee(
     text: String,
@@ -2092,21 +2147,15 @@ private fun CompactPlaybackMarquee(
     velocity: Dp,
     reduceMotion: Boolean,
 ) {
-    val marquee = if (reduceMotion) Modifier else Modifier.basicMarquee(
-        iterations = Int.MAX_VALUE,
-        initialDelayMillis = 1000,
+    ConditionalFadeMarqueeText(
+        text = text,
+        modifier = Modifier.fillMaxWidth(),
+        style = style,
+        color = color,
+        fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(text),
         repeatDelayMillis = 2000,
         velocity = velocity,
-    )
-    TokiText(
-        text,
-        modifier = Modifier.fillMaxWidth().then(marquee),
-        style = style,
-        fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(text),
-        color = color,
-        maxLines = 1,
-        softWrap = false,
-        overflow = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
+        reduceMotion = reduceMotion,
     )
 }
 
@@ -2129,6 +2178,7 @@ private fun ConditionalFadeMarqueeText(
     repeatDelayMillis: Int = 3000,
     initialDelayMillis: Int = 1000,
     velocity: androidx.compose.ui.unit.Dp = 30.dp,
+    reduceMotion: Boolean = LocalReduceMotion.current,
 ) {
     var containerWidthPx by remember { mutableIntStateOf(0) }
     val measurer = rememberTextMeasurer()
@@ -2145,7 +2195,7 @@ private fun ConditionalFadeMarqueeText(
         modifier
             .onSizeChanged { containerWidthPx = it.width }
             .then(
-                if (overflow) {
+                if (overflow && !reduceMotion) {
                     Modifier.fadingEdges(horizontal = true, edge = 16.dp)
                 } else {
                     Modifier
@@ -2154,16 +2204,18 @@ private fun ConditionalFadeMarqueeText(
     ) {
         TokiText(
             text,
-            modifier = Modifier.fillMaxWidth().basicMarquee(
-                iterations = iterations,
-                repeatDelayMillis = repeatDelayMillis,
-                initialDelayMillis = initialDelayMillis,
-                velocity = velocity,
+            modifier = Modifier.fillMaxWidth().then(
+                if (overflow && !reduceMotion) Modifier.basicMarquee(
+                    iterations = iterations,
+                    repeatDelayMillis = repeatDelayMillis,
+                    initialDelayMillis = initialDelayMillis,
+                    velocity = velocity,
+                ) else Modifier,
             ),
             fontFamily = fontFamily,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Clip,
+            overflow = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
             style = style,
             color = color,
         )
@@ -2695,7 +2747,10 @@ private fun QueueListRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            TokiText(song.name, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onCover, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TokiText(song.name, Modifier.weight(1f, fill = false), fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onCover, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                com.tokimusic.app.ui.components.SongTitleBadges(song, ink = onCover)
+            }
             TokiText(song.artistText, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText), style = MaterialTheme.typography.bodySmall, color = onCoverDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onMore) {
@@ -2761,7 +2816,9 @@ private fun MoreSheetPanelContent(
     onPlayNext: () -> Unit,
     onListenTogether: () -> Unit,
 ) {
-    Column(Modifier.padding(start = 24.dp, top = 4.dp, end = 24.dp, bottom = 24.dp)) {
+    // One rhythm for the space after the grip, between sections, and below the last card.
+    val panelInset = 24.dp
+    Column(Modifier.padding(panelInset)) {
         MoreSheetCard(SegmentPosition.Single) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 MoreSheetActionCell(
@@ -2781,13 +2838,18 @@ private fun MoreSheetPanelContent(
         // 歌词设定组：翻译 / 罗马音 / 逐字高亮 / 歌词模糊四个开关
         // + 逐字时序（行 + 滑杆 + 说明同属末项）。与设置里的歌词
         // 开关同一批 store 值，改完立即生效。
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(panelInset))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
                 MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
             }
             MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.showRomaji = !vm.store.showRomaji }) {
                 MoreSheetSwitchRow(Icons.Rounded.TextFields, stringResource(R.string.player_lyric_romaji), vm.store.showRomaji) { vm.store.showRomaji = it }
+            }
+            MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.karaokeHighlight = !vm.store.karaokeHighlight }) {
+                MoreSheetSwitchRow(
+                    Icons.Rounded.MusicNote, stringResource(R.string.player_lyric_word_highlight), vm.store.karaokeHighlight,
+                ) { vm.store.karaokeHighlight = it }
             }
             MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.lyricDistanceBlur = !vm.store.lyricDistanceBlur }) {
                 // 本轮（0124）第 17 项：歌词模糊开关——关时只关距离
@@ -2861,12 +2923,13 @@ private fun MoreSheetCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 批次 B 第 7 项：不传 containerColor——面板内自动走封面
-    // 主题色玻璃底（LocalTokiSheetGlass），与「我的」卡片同口径。
+    // Keep the cover haze on the sheet and its cards. Add a second, shaped
+    // cover-color veil only here so changing artwork doesn't wash out actions.
     com.tokimusic.app.ui.components.TokiSettingsCard(
         position = position,
         onClick = onClick,
         horizontalMargin = 0.dp,
+        glassVeilStrength = if (LocalDarkTheme.current) 0.21f else 0.29f,
         content = content,
     )
 }

@@ -149,6 +149,8 @@ fun TokiSettingsCard(
     // 封面主题色玻璃底（批次 B 第 7 项），面板外走 surfaceContainer。
     containerColor: Color = Color.Unspecified,
     horizontalMargin: Dp = 4.dp,
+    // Additional shaped tint over (not instead of) the glass. Opt-in by callers.
+    glassVeilStrength: Float = 0f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardInteraction = remember { MutableInteractionSource() }
@@ -159,6 +161,12 @@ fun TokiSettingsCard(
         .then(
             if (sheetGlass != null && containerColor == Color.Unspecified) {
                 Modifier.tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor, cardShape)
+                    .then(
+                        if (glassVeilStrength > 0f) Modifier.background(
+                            sheetGlass.veilColor.copy(alpha = glassVeilStrength.coerceIn(0f, 1f)),
+                            cardShape,
+                        ) else Modifier,
+                    )
             } else {
                 Modifier
             },
@@ -376,6 +384,11 @@ fun Song.isCurrentOf(current: Song?): Boolean =
                     softWrap = !fadeLongTitle,
                     overflow = if (fadeLongTitle) TextOverflow.Clip else TextOverflow.Ellipsis,
                     onTextLayout = if (fadeLongTitle) { layout -> titleOverflow = layout.didOverflowWidth } else null,
+                )
+                SongTitleBadges(
+                    song,
+                    ink = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant
+                        else titleColor ?: MaterialTheme.colorScheme.onSurface,
                 )
                 if (titleTrailing != null) {
                     Spacer(Modifier.width(6.dp))
@@ -789,13 +802,14 @@ fun TokiCardRow(
     // 0.1.15 第 11 项：卡片底色可传——资料库五个分区卡按色板取色；
     // 不传时保持原来的 surfaceContainer。
     backgroundColor: androidx.compose.ui.graphics.Color? = null,
+    listPosition: SegmentPosition? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val cardInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = horizontalPadding)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(listPosition?.let(::detailListRowShape) ?: RoundedCornerShape(20.dp))
             .background(backgroundColor ?: MaterialTheme.colorScheme.surfaceContainer)
             .let {
                 if (onClick != null) it.clickable(

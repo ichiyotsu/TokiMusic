@@ -216,6 +216,13 @@ internal fun MixPlaylistScreen(
                     } else null,
                     metadata = {
                         TokiText(
+                            "TokiMusic",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = controls.titleDim,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TokiText(
                             stringResource(R.string.playlist_count_duration, songs.size, formatTotalDurationMs(songs.sumOf { it.durationMs })),
                             style = MaterialTheme.typography.bodyMedium,
                             color = controls.titleDim, maxLines = 1, overflow = TextOverflow.Ellipsis,

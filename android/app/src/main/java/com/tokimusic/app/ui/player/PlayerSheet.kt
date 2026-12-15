@@ -38,7 +38,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.Constraints
@@ -56,15 +56,20 @@ import com.tokimusic.app.ui.theme.DETAIL_CHROME_SHADOW_SPOT
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.DetailCoverTheme
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.playerSheetScrubTarget
 import com.tokimusic.app.ui.theme.coverTrajectoryRect
 import com.tokimusic.app.ui.theme.easeOutCubic
 import com.tokimusic.app.ui.theme.miniContentAlpha
-import com.tokimusic.app.ui.theme.playerBgAlpha
+import com.tokimusic.app.ui.theme.playerBackdropAlpha
+import com.tokimusic.app.ui.theme.playerDragProgress
+import com.tokimusic.app.ui.theme.expandedPlayerStaysOpen
 import com.tokimusic.app.ui.theme.playerContentAlpha
 import com.tokimusic.app.ui.theme.smoothstep
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -116,15 +121,9 @@ private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
  * 全不透明盖住玻璃不染色。底层页 scale 1-0.08p + scrim 0.6p 在
  * TokiMusicApp 侧同 progress 驱动。
  *
- * 手势：collapsed 点按展开（MiniPlayer onOpen）；竖向主导拖拽
- * scrub 1:1 跟手 clamp 两锚点无橡皮筋（与横滑切歌轴向消歧）；
- * expanded 顶部 40% 起始区下拉先刚性整页下移（pullOffset，
- * progress 保持 1），松手双通道 release——判定关闭（下速度
- * >300dp/s 或位移 >120dp，且非上甩）则 progress 以 playerClose
- * 收、pullOffset 以 cirroSpring(363, 0.1) 带手指速度回 0；判定返回
- * 则 pullOffset 以 cirroSpring(363, 0) 回 0。空白点按/返回钮/系统
- * 返回都走 expanded=false。按压连续性：按下 Mini 膨胀 1.03 +
- * 高光，转场开始膨胀因子随 (1-p) 冻结淡出、高光随 progress 淡出。
+ * 手势：collapsed 上拉和 expanded 封面区下拉都直接拖同一时钟。
+ * 使用每次事件的相对位移避免容器移动时回跳；最后一次拖动先落到
+ * progress 再从该点吸附，取消恢复原锚点。减少动态效果时不接拖动。
  */
 @Composable
 fun PlayerSheet(
@@ -140,6 +139,7 @@ fun PlayerSheet(
     hazeState: HazeState,
     expanded: Boolean,
     progress: Animatable<Float, AnimationVector1D>,
+    artworkOrigin: Rect? = null,
     navVisible: Boolean,
     navHeightDp: Float,
     onExpandedChange: (Boolean) -> Unit,
@@ -155,7 +155,7 @@ fun PlayerSheet(
     val density = LocalDensity.current
     val statusInsetPx = WindowInsets.statusBars.getTop(density)
     val statusInset = with(density) { statusInsetPx.toDp() }
-    val pullOffset = remember { Animatable(0f) }
+    val lightMode = !LocalDarkTheme.current
     val pendingVelocity = remember { PendingVelocity() }
     val scrubSuppressUntilMs = remember { longArrayOf(0L) }
     // 锚点可保存：进程重建后 playerView（rememberSaveable）若是
@@ -189,7 +189,6 @@ fun PlayerSheet(
         val target = if (expanded) 1f else 0f
         if (reduceMotion) {
             pendingVelocity.value = null
-            pullOffset.snapTo(0f)
             progress.snapTo(target)
             return@LaunchedEffect
         }
@@ -284,113 +283,80 @@ fun PlayerSheet(
             )
         }
 
-        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value, coverAnchor, queueStage) {
+        val gestureModifier = Modifier.pointerInput(expanded, widthPx, heightPx, collapsedBottomDp.value, coverAnchor, queueStage, reduceMotion) {
+            if (reduceMotion) return@pointerInput
             awaitPointerEventScope {
                 while (true) {
-                    val downEvent = awaitPointerEvent(PointerEventPass.Initial)
-                    val down = downEvent.changes.firstOrNull { it.changedToDown() } ?: continue
-                    val startP = progress.value
-                    val startPos = down.position
-                    val tracker = VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    // mode: 0 未定 / 1 scrub / 2 expanded 刚性下拉 / 3 放弃（横向或非下拉区）
-                    var mode = 0
-                    var finished = false
+                    val down = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.changedToDown() } ?: continue
+                    val startP = progress.value.coerceIn(0f, 1f)
+                    val fromExpanded = startP >= 0.999f
+                    val canPull = !fromExpanded || (!queueStage.isOpen &&
+                        coverAnchor == PlayerCoverAnchor.Big && down.position.y < heightPx * 0.4f)
+                    var dx = 0f
+                    var dy = 0f
+                    var releaseP = startP
+                    var tracking = false
+                    var blocked = !canPull
                     var canceled = false
-                    while (!finished) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id }
+                    var scrubbing: Job? = null
+                    val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
                         if (change == null) {
-                            finished = true
                             canceled = true
                             break
                         }
+                        // Both positions are expressed in the same current coordinates.
+                        // Absolute positions drift when the sheet itself is under the pointer.
+                        dx += change.position.x - change.previousPosition.x
+                        dy += change.position.y - change.previousPosition.y
+                        velocity.addPosition(change.uptimeMillis, androidx.compose.ui.geometry.Offset(dx, dy) + down.position)
                         if (!change.pressed) {
-                            finished = true
-                            canceled = !change.changedToUp()
-                        } else {
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            val dx = change.position.x - startPos.x
-                            val dy = change.position.y - startPos.y
-                            if (mode == 0) {
-                                val slop = viewConfiguration.touchSlop
-                                if (abs(dx) > slop && abs(dx) >= abs(dy)) {
-                                    mode = 3
-                                } else if (abs(dy) > slop && abs(dy) > abs(dx)) {
-                                    mode = if (startP >= 0.999f) {
-                                        // expanded：只认顶部 40% 起始区的下拉，
-                                        // 避免劫持歌词滚动/横滑切视图。
-                                        if (dy > 0f && !queueStage.isOpen && coverAnchor == PlayerCoverAnchor.Big && startPos.y < heightPx * 0.4f) 2 else 3
-                                    } else {
-                                        1
-                                    }
-                                    if (mode == 1) {
-                                        scope.launch { progress.stop() }
-                                        scrubSuppressUntilMs[0] = System.currentTimeMillis() + 600L
-                                    }
+                            canceled = !change.changedToUpIgnoreConsumed()
+                            if (tracking) change.consume()
+                            break
+                        }
+                        if (!tracking && !blocked) {
+                            val slop = viewConfiguration.touchSlop
+                            if (abs(dx) > slop && abs(dx) >= abs(dy)) blocked = true
+                            else if (abs(dy) > slop && abs(dy) > abs(dx)) {
+                                if ((!expanded && startP <= 0.001f && dy > 0f) || (fromExpanded && dy < 0f)) {
+                                    blocked = true
+                                } else {
+                                    tracking = true
+                                    scrubSuppressUntilMs[0] = System.currentTimeMillis() + 600L
                                 }
                             }
-                            when (mode) {
-                                1 -> {
-                                    change.consume()
-                                    val next = (startP - dy / travelPx).coerceIn(0f, 1f)
-                                    scope.launch { progress.snapTo(next) }
-                                }
-                                2 -> {
-                                    change.consume()
-                                    val offset = dy.coerceAtLeast(0f)
-                                    scope.launch { pullOffset.snapTo(offset) }
-                                }
-                            }
+                        }
+                        if (tracking) {
+                            change.consume()
+                            releaseP = playerDragProgress(startP, dy, travelPx)
+                            val sample = releaseP
+                            scrubbing?.cancel()
+                            scrubbing = scope.launch { progress.snapTo(sample) }
                         }
                     }
-                    val velocityY = tracker.calculateVelocity().y
-                    when {
-                        mode == 1 -> {
-                            // Restore the original detent if the gesture was interrupted.
-                            val velocityProgress = if (canceled) 0f else (-velocityY / travelPx).coerceIn(-4f, 4f)
-                            val targetExpanded = playerSheetScrubTarget(expanded, canceled, progress.value, velocityProgress)
-                            if (targetExpanded == expanded) {
-                                scope.launch {
-                                    if (reduceMotion) progress.snapTo(if (targetExpanded) 1f else 0f)
-                                    else progress.animateTo(
-                                        if (targetExpanded) 1f else 0f,
-                                        if (targetExpanded) TokiMotion.playerOpen() else TokiMotion.playerClose(),
-                                        initialVelocity = velocityProgress,
-                                    )
-                                }
-                            } else {
-                                pendingVelocity.value = velocityProgress
-                                currentOnExpandedChange(targetExpanded)
-                            }
-                        }
-                        mode == 2 -> {
-                            // 双通道 release：判定关闭则 morph 收 + 壳带
-                            // 惯性回 0；判定返回则壳 spring 回 0。
-                            val close = !canceled && velocityY > -300f * dpPx &&
-                                (velocityY > 300f * dpPx || pullOffset.value > 120f * dpPx)
-                            if (close) {
-                                pendingVelocity.value =
-                                    (-velocityY / travelPx).coerceIn(-4f, 0f)
-                                currentOnExpandedChange(false)
-                                scope.launch {
-                                    if (reduceMotion) pullOffset.snapTo(0f)
-                                    else pullOffset.animateTo(
-                                        0f,
-                                        TokiMotion.cirroSpring(363, 0.1f),
-                                        initialVelocity = velocityY,
-                                    )
-                                }
-                            } else {
-                                scope.launch {
-                                    if (reduceMotion) pullOffset.snapTo(0f)
-                                    else pullOffset.animateTo(
-                                        0f,
-                                        TokiMotion.cirroSpring(363, 0f),
-                                        initialVelocity = velocityY,
-                                    )
-                                }
-                            }
+                    if (!tracking) continue
+                    val v = if (canceled) 0f else (-velocity.calculateVelocity().y / travelPx).coerceIn(-4f, 4f)
+                    val targetExpanded = if (fromExpanded && !canceled) {
+                        // Top-of-player short pulls return; a deliberate pull or fling closes.
+                        expandedPlayerStaysOpen(dy / dpPx, -v * travelPx / dpPx)
+                    } else playerSheetScrubTarget(expanded, canceled, releaseP, v)
+                    val pending = scrubbing
+                    val releasePoint = releaseP
+                    scope.launch {
+                        pending?.cancelAndJoin()
+                        // Commit the last sampled point before starting the settle.
+                        progress.snapTo(releasePoint)
+                        if (targetExpanded == expanded) {
+                            progress.animateTo(
+                                if (targetExpanded) 1f else 0f,
+                                if (targetExpanded) TokiMotion.playerOpen() else TokiMotion.playerClose(),
+                                initialVelocity = v,
+                            )
+                        } else {
+                            pendingVelocity.value = v
+                            currentOnExpandedChange(targetExpanded)
                         }
                     }
                 }
@@ -412,8 +378,7 @@ fun PlayerSheet(
                 }
                 .graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1f)
-                    translationY = pullOffset.value +
-                        (1f - enterAnim.value) * 70f * dpPx
+                    translationY = (1f - enterAnim.value) * 70f * dpPx
                     alpha = enterAnim.value
                     // 按压膨胀冻结淡出：转场开始几何从被按形状接续。
                     val pressFactor = 1f + (pressScaleAnim - 1f) * (1f - p)
@@ -424,7 +389,8 @@ fun PlayerSheet(
                     // Match the tablet/detail header halo while collapsed; preserve the
                     // existing stronger full-screen sheet shadow through the transition.
                     shadowElevation = maxOf(
-                        if (detailShadow) DETAIL_CHROME_SHADOW_DP * dpPx * (1f - p) else 0f,
+                        (if (detailShadow) DETAIL_CHROME_SHADOW_DP else if (lightMode) 2f else 0f) *
+                            dpPx * (1f - p),
                         12f * dpPx * p,
                     )
                     if (detailShadow) {
@@ -442,14 +408,14 @@ fun PlayerSheet(
             if (glassComposed) {
                 Box(
                     Modifier.matchParentSize()
-                        .graphicsLayer { alpha = 1f - playerBgAlpha(progress.value) }
+                        .graphicsLayer { alpha = 1f - playerBackdropAlpha(progress.value) }
                         .then(miniPlayerGlass),
                 )
             }
             // expanded 封面取色渐变层（0-0.7 窗口进，展开后全不透明）。
             Box(
                 Modifier.matchParentSize()
-                    .graphicsLayer { alpha = playerBgAlpha(progress.value) }
+                    .graphicsLayer { alpha = playerBackdropAlpha(progress.value) }
                     .background(coverColors.toBrush()),
             )
             // Mini 内容层（锚容器左上，0-0.3 快退；p≥0.5 不组合）。
@@ -548,103 +514,6 @@ fun PlayerSheet(
                     }
                 }
             }
-            // 单封面 overlay（最上层，不接指针——点按穿透到内容层）。
-            val clusterPx = if (clusterHeightPx > 0) clusterHeightPx.toFloat() else 320f * dpPx
-            val navInsetPx = navInsetDp * dpPx
-            val targetRect: Rect
-            val targetCornerDp: Float
-            val logicalSizePx: Float
-            when (coverAnchor) {
-                PlayerCoverAnchor.Big -> {
-                    val size = if (bigCoverSizePx > 0) {
-                        bigCoverSizePx.toFloat()
-                    } else {
-                        widthPx - 48f * dpPx
-                    }
-                    val coverAreaHeight = heightPx - statusInsetPx - 8f * dpPx - clusterPx - navInsetPx
-                    val top = statusInsetPx + 8f * dpPx + (coverAreaHeight - size) / 2f
-                    val left = (widthPx - size) / 2f
-                    targetRect = Rect(left, top, left + size, top + size)
-                    targetCornerDp = 20f
-                    logicalSizePx = size
-                }
-                PlayerCoverAnchor.LyricsTop -> {
-                    // 第 14 项歌词页顶部行小封面：56dp、左 24、
-                    // 上 = sheet 顶部内边距 28 + 布局 top 8 +
-                    // 顶部行 vertical padding 8 = 44dp。
-                    val size = 56f * dpPx
-                    val left = 24f * dpPx
-                    val top = statusInsetPx + with(density) { playerPanelGap.toPx() }
-                    targetRect = Rect(left, top, left + size, top + size)
-                    targetCornerDp = 12f
-                    logicalSizePx = size
-                }
-                PlayerCoverAnchor.Mini, PlayerCoverAnchor.Hidden -> {
-                    val size = 48f * dpPx
-                    val left = 24f * dpPx
-                    val top = heightPx - navInsetPx - clusterPx + 8f * dpPx
-                    targetRect = Rect(left, top, left + size, top + size)
-                    targetCornerDp = 12f
-                    logicalSizePx = size
-                }
-            }
-            val miniRect = Rect(
-                29f * dpPx,
-                collapsedTopPx + 9f * dpPx,
-                29f * dpPx + 50f * dpPx,
-                collapsedTopPx + 59f * dpPx,
-            )
-            // 2026-12-12 第 2a 项：overlay 改精确矩形布局——按轨迹
-            // rect 的真实宽高 measure + place，不再 requiredSize
-            // 大封面逻辑尺寸再 graphicsLayer 缩小（旧法布局盒
-            // 342dp 塞在 70dp 高、clip 胶囊形的容器里靠缩放层
-            // 绘制，真机上封面被层裁剪吃掉、只剩占位；昨晚的
-            // requiredSize 只修了约束压扁，没修这一层）。
-            // 静止态 alpha 0（MiniPlayer 自绘封面），p 0→0.08
-            // 与自绘封面交叉淡入，展开末段与真实大封面交接不变。
-            Box(
-                Modifier
-                    .layout { measurable, _ ->
-                        val p = progress.value.coerceIn(0f, 1f)
-                        val rect = coverTrajectoryRect(miniRect, targetRect, p)
-                        val containerLeft = lerpF(collapsedLeftPx, 0f, p)
-                        val containerTop = lerpF(collapsedTopPx, 0f, p)
-                        val w = rect.width.roundToInt().coerceAtLeast(0)
-                        val h = rect.height.roundToInt().coerceAtLeast(0)
-                        val placeable = measurable.measure(Constraints.fixed(w, h))
-                        layout(w, h) {
-                            placeable.place(
-                                (rect.left - containerLeft).roundToInt(),
-                                (rect.top - containerTop).roundToInt(),
-                            )
-                        }
-                    }
-                    .graphicsLayer {
-                        val p = progress.value.coerceIn(0f, 1f)
-                        val pauseFactor = lerpF(1f, pauseScaleAnim, p)
-                        scaleX = pauseFactor
-                        scaleY = pauseFactor
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        shape = RoundedCornerShape(lerpF(14f, targetCornerDp, p).dp)
-                        clip = true
-                        shadowElevation = 24f * dpPx * p
-                        alpha = when {
-                            p >= 0.999f -> 0f
-                            coverAnchor == PlayerCoverAnchor.Hidden ->
-                                smoothstep(p / 0.08f) *
-                                    (1f - smoothstep((p - 0.7f) / 0.3f))
-                            else -> smoothstep(p / 0.08f)
-                        }
-                    }
-                    .background(Color.Black.copy(alpha = 0.3f)),
-            ) {
-                AsyncImage(
-                    song.picUrl,
-                    song.name,
-                    Modifier.matchParentSize(),
-                    contentScale = if (coverAnchor == PlayerCoverAnchor.Big) ContentScale.Fit else ContentScale.Crop,
-                )
-            }
             // 按压高光（随 progress 淡出）。
             if (highlightAnim > 0.001f) {
                 Box(
@@ -661,5 +530,96 @@ fun PlayerSheet(
                 )
             }
         }
+            // 单封面 overlay（最上层，不接指针——点按穿透到内容层）。
+            val clusterPx = if (clusterHeightPx > 0) clusterHeightPx.toFloat() else 320f * dpPx
+            val navInsetPx = navInsetDp * dpPx
+            val targetRect: Rect
+            val targetCornerDp: Float
+            when (coverAnchor) {
+                PlayerCoverAnchor.Big -> {
+                    val size = if (bigCoverSizePx > 0) {
+                        bigCoverSizePx.toFloat()
+                    } else {
+                        widthPx - 48f * dpPx
+                    }
+                    val coverAreaHeight = heightPx - statusInsetPx - 8f * dpPx - clusterPx - navInsetPx
+                    val top = statusInsetPx + 8f * dpPx + (coverAreaHeight - size) / 2f
+                    val left = (widthPx - size) / 2f
+                    targetRect = Rect(left, top, left + size, top + size)
+                    targetCornerDp = 20f
+                }
+                PlayerCoverAnchor.LyricsTop -> {
+                    // 第 14 项歌词页顶部行小封面：56dp、左 24、
+                    // 上 = sheet 顶部内边距 28 + 布局 top 8 +
+                    // 顶部行 vertical padding 8 = 44dp。
+                    val size = 56f * dpPx
+                    val left = 24f * dpPx
+                    val top = statusInsetPx + with(density) { playerPanelGap.toPx() }
+                    targetRect = Rect(left, top, left + size, top + size)
+                    targetCornerDp = 12f
+                }
+                PlayerCoverAnchor.Mini, PlayerCoverAnchor.Hidden -> {
+                    val size = 48f * dpPx
+                    val left = 24f * dpPx
+                    val top = heightPx - navInsetPx - clusterPx + 8f * dpPx
+                    targetRect = Rect(left, top, left + size, top + size)
+                    targetCornerDp = 12f
+                }
+            }
+            val miniRect = artworkOrigin ?: Rect(
+                29f * dpPx,
+                collapsedTopPx + 9f * dpPx,
+                29f * dpPx + 50f * dpPx,
+                collapsedTopPx + 59f * dpPx,
+            )
+            // 2026-12-12 第 2a 项：overlay 改精确矩形布局——按轨迹
+            // rect 的真实宽高 measure + place，不再 requiredSize
+            // 大封面逻辑尺寸再 graphicsLayer 缩小（旧法布局盒
+            // 342dp 塞在 70dp 高、clip 胶囊形的容器里靠缩放层
+            // 绘制，真机上封面被层裁剪吃掉、只剩占位；昨晚的
+            // requiredSize 只修了约束压扁，没修这一层）。
+            // 静止态 alpha 0（MiniPlayer 自绘封面），p 0→0.08
+            // 与自绘封面交叉淡入，展开末段与真实大封面交接不变。
+            if (sheetActive && overlayActive) Box(
+                Modifier.fillMaxSize()
+                    .layout { measurable, _ ->
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val rect = coverTrajectoryRect(miniRect, targetRect, p)
+                        val w = rect.width.roundToInt().coerceAtLeast(0)
+                        val h = rect.height.roundToInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(Constraints.fixed(w, h))
+                        layout(widthPx.roundToInt(), heightPx.roundToInt()) {
+                            placeable.place(
+                                rect.left.roundToInt(),
+                                rect.top.roundToInt(),
+                            )
+                        }
+                    }
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val pauseFactor = lerpF(1f, pauseScaleAnim, p)
+                        scaleX = pauseFactor
+                        scaleY = pauseFactor
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        shape = RoundedCornerShape(lerpF(if (artworkOrigin == null) 14f else 26f, targetCornerDp, p).dp)
+                        clip = true
+                        shadowElevation = 24f * dpPx * p
+                        alpha = when {
+                            p >= 0.999f -> 0f
+                            coverAnchor == PlayerCoverAnchor.Hidden ->
+                                smoothstep(p / 0.08f) *
+                                    (1f - smoothstep((p - 0.7f) / 0.3f))
+                            else -> smoothstep(p / 0.08f)
+                        }
+                    }
+                    .background(Color.Black.copy(alpha = 0.3f)),
+            ) {
+                AsyncImage(
+                    song.picUrl,
+                    null,
+                    Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
     }
 }

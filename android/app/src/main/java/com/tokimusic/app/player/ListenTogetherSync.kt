@@ -5,6 +5,8 @@ import com.tokimusic.app.data.api.LT_CMD_PAUSE
 import com.tokimusic.app.data.api.LT_CMD_PLAY
 import com.tokimusic.app.data.api.LT_CMD_SEEK
 import com.tokimusic.app.data.api.LtPlayState
+import com.tokimusic.app.data.model.MusicSource
+import com.tokimusic.app.data.model.Song
 
 /**
  * 一起听同步决策（本轮 0146，纯函数，JVM 单测覆盖）。同步是叠加在现有
@@ -100,6 +102,10 @@ sealed interface LtFollowAction {
     data class SetPlaying(val playing: Boolean) : LtFollowAction
 }
 
+/** Provider IDs are not globally unique: only NetEase tracks identify room tracks. */
+internal fun neteaseRoomSongId(song: Song?): Long? =
+    song?.takeIf { it.source == MusicSource.NETEASE }?.id
+
 /** 房主期望位置：播放态按取回后经过的时长补偿，暂停态原样。 */
 fun expectedRemotePosition(remote: LtRemoteState, nowMs: Long): Long =
     remote.playState.progressMs + if (remote.playState.playing) (nowMs - remote.fetchedAtMs).coerceAtLeast(0) else 0L
@@ -121,10 +127,7 @@ fun decideGuestFollow(
     if (target.songId <= 0) return emptyList()
     val expected = expectedRemotePosition(remote, nowMs)
     if (localSongId != target.songId) {
-        val out = ArrayList<LtFollowAction>()
-        out += LtFollowAction.SwitchSong(target.songId, expected, target.playing)
-        if (!target.playing) out += LtFollowAction.SetPlaying(false)
-        return out
+        return listOf(LtFollowAction.SwitchSong(target.songId, expected, target.playing))
     }
     val out = ArrayList<LtFollowAction>()
     val drift = kotlin.math.abs(localPositionMs - expected)

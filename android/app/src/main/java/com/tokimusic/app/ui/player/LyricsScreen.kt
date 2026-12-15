@@ -1,12 +1,13 @@
 package com.tokimusic.app.ui.player
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -35,21 +36,36 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.scrollToIndex
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -62,10 +78,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tokimusic.app.data.lyric.LyricLine
 import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.data.lyric.YrcParser
+import com.tokimusic.app.data.lyric.hasTimedWords
 import com.tokimusic.app.ui.components.TokiLongPressLabel
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.InterFamily
@@ -106,9 +124,6 @@ import com.tokimusic.app.ui.components.TokiText
     // 第五轮第 26 项：罗马音显示（默认关；有 romalrc 的行才显示罗马音行，
     // 无数据不显示；罗马音行不参与逐字高亮，只跟当前行的亮暗走）。
     showRomaji: Boolean = false,
-    // 0.1.12：卡拉 OK 逐字高亮开关（播放器歌词区右侧话筒按钮同步，
-    // 与设置里的 karaokeHighlight 同源）。关时当前行整行实色，
-    // 不逐字扫过（歌词逐字不存在时也整行实色，见 LyricLineRow）。
     // 本轮（0124）第 17 项：歌词距离模糊开关（「更多」面板歌词设定组）。
     // 关时只关距离模糊，alpha 淡化/逐字扫光/平滑滚动不受影响。
     distanceBlurEnabled: Boolean = true,
@@ -141,6 +156,9 @@ import com.tokimusic.app.ui.components.TokiText
     // standalone lower-right control.
     footer: (@Composable (resumeFollow: (() -> Unit)?) -> Unit)? = null,
     sideActions: (@Composable (resumeFollow: (() -> Unit)?) -> Unit)? = null,
+    // Keep the follow mode through lyric metadata updates, but reset it for a new track.
+    songKey: Any? = null,
+    karaokeHighlight: Boolean = true,
 ) {
     // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相浅字），
     // 明度档按应用模式分系，不再按封面亮度二值黑/白。
@@ -167,100 +185,83 @@ import com.tokimusic.app.ui.components.TokiText
         }
         return
     }
-    // 逐字动画用 50ms 轮询；只有当前行读取位置状态，其他行不重组。
-    // 0.1.13 第 3 项（发热）：暂停时降到 1000ms（暂停态进度不动，
-    // 轮询只是为了暂停中 seek 后同步一次）。
-    val posState = remember { mutableLongStateOf(positionProvider()) }
-    LaunchedEffect(isPlaying) {
+    val sessionKey = songKey ?: lines
+    val reduceMotion = LocalReduceMotion.current
+    val currentPosition by rememberUpdatedState(positionProvider)
+    // Pause polling when possible; line taps also refresh this state immediately.
+    val posState = remember(sessionKey) { mutableLongStateOf(currentPosition()) }
+    LaunchedEffect(sessionKey, isPlaying) {
         while (true) {
-            posState.longValue = positionProvider()
+            posState.longValue = currentPosition()
             delay(if (isPlaying) 50 else 1000)
         }
     }
-    // 第三轮第 8 项：切页入场窗口只在切入后约 700ms 内打开；窗口期内
-    // 首屏行逐行淡入 + 上移，窗口期后才滚入的行直接以最终态出现，
-    // 滚动时不重复入场。
-    var entranceWindow by remember { mutableStateOf(false) }
-    LaunchedEffect(animateEntrance) {
-        if (!animateEntrance) return@LaunchedEffect
-        entranceWindow = true
-        delay(700)
-        entranceWindow = false
+    val seekLine: (Long) -> Unit = { ms ->
+        onSeek(ms)
+        posState.longValue = ms
     }
-    // 0.1.15 第 6 项：偏移后的位置（行进度与当前行判定共用）——
-    // timingOffsetMs 是普通参数，derivedStateOf 不会追踪它，remember
-    // 键里带上它，滑杆一动就重建。
-    val effPosState = remember(timingOffsetMs) { derivedStateOf { posState.longValue + timingOffsetMs } }
-    val active by remember(lines) { derivedStateOf { YrcParser.activeLineIndex(lines, effPosState.value) } }
-    val listState = rememberLazyListState()
+    val enter = animateEntrance && !reduceMotion
+    var entranceWindow by remember(sessionKey, enter) { mutableStateOf(enter) }
+    LaunchedEffect(sessionKey, enter) {
+        if (enter) {
+            delay(400)
+            entranceWindow = false
+        }
+    }
+    val effPosState = remember(posState, timingOffsetMs) {
+        derivedStateOf { posState.longValue + timingOffsetMs }
+    }
+    val active by remember(lines, effPosState) {
+        derivedStateOf { YrcParser.activeLineIndex(lines, effPosState.value) }
+    }
+    val followIndex = active.coerceAtLeast(0)
+    val listState = key(sessionKey) { rememberLazyListState() }
     var viewportH by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    // 第六轮第 16 项：歌词锚点 28% → 1/5（0.20f）；contentPadding 顶部跟随锚点（下不变）。
-    // 本轮（0128）第 7 条：锚点加下限（64dp 淡化带 + 半行高 28dp）——
-    // 短视口里 20% 太小，首行/当前行静止位置会落进顶部淡化带。
     val anchorMinPx = with(density) { 64.dp.toPx() }.toInt()
     val anchorPx = lyricAnchorPx(viewportH, anchorMinPx)
-    // 第六轮第 16 项：首行弹簧入场——首次播放 / 切歌时，首行从锚点下约
-    // 120dp、透明起步，弹簧落到锚点（阻尼 0.75、刚度 400，约 400ms）；
-    // 弹簧期间行进度保持 0、自动跟随暂停，落定后才开始扫过与跟随。
-    // 只在 lines 变化（切歌）与首次组成时触发一次，后续行走原跟随滚动。
-    val springOffsetY = remember { Animatable(0f) }
-    val springAlpha = remember { Animatable(1f) }
-    var springRunning by remember { mutableStateOf(false) }
-    LaunchedEffect(lines) {
-        springRunning = true
-        springOffsetY.snapTo(with(density) { 120.dp.toPx() })
-        springAlpha.snapTo(0f)
-        // 四通道同 spring（Cirro 歌词三点之一）：位移/透明度同走
-        // lyricChannel 300/0.1，不再 spatial/effects 分钟。
-        launch { springOffsetY.animateTo(0f, TokiMotion.lyricChannel()) }
-        springAlpha.animateTo(1f, TokiMotion.lyricChannel())
-        springRunning = false
-    }
-    // A single symmetric alpha mask handles visible fading. Per-row distance
-    // blur remains optional and no longer compounds edge alpha.
-    val fadeEdge = with(density) {
-        lyricFadeEdgePx(viewportH, 36.dp.toPx()).toDp()
-    }
-    // 第五轮第 7 项（A）：用户手动拖动后暂停自动跟随，直到点“回到当前行”。
-    // 只认手指拖动（collectIsDraggedAsState），程序滚动（animateScrollToItem）
-    // 不会误触发——isScrollInProgress 在两者下都为真，不能用它区分。
-    var userBrowsing by remember { mutableStateOf(false) }
+    val fadeEdge = with(density) { lyricFadeEdgePx(viewportH, 36.dp.toPx()).toDp() }
+
+    var userBrowsing by remember(sessionKey) { mutableStateOf(false) }
+    val scope = key(sessionKey) { rememberCoroutineScope() }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(isDragged) { if (isDragged) userBrowsing = true }
-    var lastVisibleSecondaryLines by remember {
-        mutableStateOf(showTranslation to showRomaji)
+    LaunchedEffect(isDragged, sessionKey) {
+        if (isDragged) userBrowsing = true
     }
-    LaunchedEffect(showTranslation, showRomaji) {
-        val visibleSecondaryLines = showTranslation to showRomaji
-        if (visibleSecondaryLines != lastVisibleSecondaryLines) {
-            lastVisibleSecondaryLines = visibleSecondaryLines
-            // The row heights above the current line may all change. Request the active index
-            // for the same remeasure, not a scroll delta based on an old row height. The list's
-            // top content padding already places offset zero at the playback anchor.
-            if (!userBrowsing && !isDragged && active >= 0 && viewportH > 0) {
-                listState.requestScrollToItem(active)
+    val browseScroll = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y != 0f && source == NestedScrollSource.UserInput) userBrowsing = true
+                // Observe touch/wheel input; leave actual scrolling and overscroll native.
+                return Offset.Zero
             }
         }
     }
-    LaunchedEffect(active, viewportH, userBrowsing, springRunning) {
-        if (active >= 0 && viewportH > 0 && !userBrowsing && !springRunning) {
-            // 0.1.21 第 6 项：跟随滚动改平滑——当前行已在视口内时用
-            // animateScrollBy 按像素差走 450ms 缓动（MD3 emphasized
-            // 曲线），不再 animateScrollToItem 先跳后滚的硬切感；目标
-            // 位置与原规则一致（当前行顶端落在 20% 锚点）。当前行不在
-            // 视口内（切歌/大幅跳行）仍走 animateScrollToItem 直接定位。
-            // 只在跟随态执行：userBrowsing 时本 effect 整体不跑（上）。
+    val secondaryReflow = remember(listState) { LyricSecondaryLayout(showTranslation, showRomaji) }
+    SideEffect {
+        // Capture the previous measured offsets before requesting the remeasure, not an
+        // estimate based on vanished translation heights. Keep the visible original line.
+        if (!isDragged && secondaryReflow.update(showTranslation, showRomaji)) {
+            val layout = listState.layoutInfo
+            pinnedLyricAfterReflow(
+                offsets = layout.visibleItemsInfo.map { LyricRowOffset(it.index, it.offset) },
+                active = followIndex,
+                anchorOffset = lyricItemOffsetAtAnchor(anchorPx, layout.viewportStartOffset),
+                visualStartOffset = layout.viewportStartOffset,
+                browsing = userBrowsing,
+            )?.let { listState.requestScrollToItem(it.index, -it.offsetPx) }
+        }
+    }
+    LaunchedEffect(sessionKey, followIndex, viewportH, anchorPx, userBrowsing, reduceMotion) {
+        if (viewportH > 0 && !userBrowsing) {
             val layout = listState.layoutInfo
             val targetOffset = lyricItemOffsetAtAnchor(anchorPx, layout.viewportStartOffset)
-            val visible = layout.visibleItemsInfo.firstOrNull { it.index == active }
-            if (visible != null) {
-                val delta = (visible.offset - targetOffset).toFloat()
-                if (delta != 0f) {
-                    listState.animateScrollBy(delta, TokiMotion.cirroSpring(450, 0f))
-                }
+            val visible = layout.visibleItemsInfo.firstOrNull { it.index == followIndex }
+            if (reduceMotion || visible == null) {
+                listState.scrollToItem(followIndex, scrollOffset = -targetOffset)
             } else {
-                listState.animateScrollToItem(active, scrollOffset = -targetOffset)
+                val delta = (visible.offset - targetOffset).toFloat()
+                if (delta != 0f) listState.animateScrollBy(delta, TokiMotion.cirroSpring(380, 0f))
             }
         }
     }
@@ -268,38 +269,59 @@ import com.tokimusic.app.ui.components.TokiText
         // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().then(lyricContentModifier).fadingEdges(vertical = true, edge = fadeEdge).onSizeChanged { viewportH = it.height },
+            modifier = Modifier.fillMaxSize()
+                .then(lyricContentModifier)
+                .nestedScroll(browseScroll)
+                .semantics {
+                    // Accessibility scrolls run as animations internally; explicitly mark them
+                    // as browsing rather than mistaking them for playback-follow animations.
+                    scrollBy { _, y ->
+                        if (y == 0f) false else {
+                            userBrowsing = true
+                            scope.launch { listState.scrollBy(y) }
+                            true
+                        }
+                    }
+                    scrollToIndex { index ->
+                        if (index !in lines.indices) false else {
+                            userBrowsing = true
+                            scope.launch { listState.scrollToItem(index) }
+                            true
+                        }
+                    }
+                }
+                .fadingEdges(vertical = true, edge = fadeEdge)
+                .onSizeChanged { viewportH = it.height },
             contentPadding = PaddingValues(
                 top = if (viewportH > 0) with(density) { anchorPx.toDp() } else 120.dp,
-                bottom = if (viewportH > 0) with(density) { (viewportH * 0.6f).toInt().toDp() } else 240.dp,
+                bottom = if (viewportH > 0) with(density) { (viewportH - anchorPx).coerceAtLeast(0).toDp() } else 240.dp,
             ),
         ) {
-            itemsIndexed(lines) { i, line ->
+            itemsIndexed(lines, key = { index, line -> "${line.startMs}:${index}" }) { i, line ->
                 val isActive = i == active
                 // 本轮修复：距离以焦点行为准（active<0 时焦点是第 0 行，
                 // 见 lyricFocusIndex），首行不再被算成距离 1 糊掉。
                 val distance = lyricLineDistance(i, active, lines.size)
-                LyricLineRow(
-                    line, isActive, distance, effPosState, showTranslation, showRomaji, textColor, dimColor,
-                    // 0.1.21：原词行逐行按语言选字体——含假名的行整行走内置 Noto Sans JP Bold。
-                    fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.text, fontFamily) ?: fontFamily,
-                    // 0.1.15 第 1 项：已播放过的行（当前行之前）透明度 75%，
-                    // 未播放的行保持 0.85，当前行 1.0。
-                    isPlayed = active >= 0 && i < active,
-                    entranceWindow = entranceWindow,
-                    // 以当前行为中心向外辐射，每行间隔 0.05s（Cirro stagger，最多 6 行）。
-                    entranceDelayMs = minOf(distance, 6) * TokiMotion.LYRIC_STAGGER_MS,
-                    // 手动翻看期间距离模糊整体关（恢复跟随后才回来）；
-                    // 本轮（0124）第 17 项：歌词模糊开关关时同样整体关
-                    // （只关模糊，alpha 淡化等其余效果不受影响）。
-                    suppressDistanceBlur = userBrowsing || !distanceBlurEnabled,
-                    // 第六轮第 16 项：弹簧期间当前行进度保持 0。
-                    freezeProgress = springRunning,
-                    // 首行才接弹簧入场（其余行只走 stagger 入场）。
-                    springOffset = if (i == 0) springOffsetY else null,
-                    springAlpha = if (i == 0) springAlpha else null,
-                    onSeek = onSeek,
-                )
+                key(sessionKey) {
+                    LyricLineRow(
+                        line, isActive, distance, effPosState, showTranslation, showRomaji, textColor, dimColor,
+                        // 0.1.21：原词行逐行按语言选字体——含假名的行整行走内置 Noto Sans JP Bold。
+                        fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.text, fontFamily) ?: fontFamily,
+                        // 0.1.15 第 1 项：已播放过的行（当前行之前）透明度 75%，
+                        // 未播放的行保持 0.85，当前行 1.0。
+                        isPlayed = active >= 0 && i < active,
+                        entranceWindow = entranceWindow,
+                        // 以当前行为中心向外辐射，每行间隔 0.05s（Cirro stagger，最多 6 行）。
+                        entranceDelayMs = minOf(distance, 6) * TokiMotion.LYRIC_STAGGER_MS,
+                        // 手动翻看期间距离模糊整体关（恢复跟随后才回来）；
+                        // 本轮（0124）第 17 项：歌词模糊开关关时同样整体关
+                        // （只关模糊，alpha 淡化等其余效果不受影响）。
+                        suppressDistanceBlur = userBrowsing || !distanceBlurEnabled,
+                        reduceMotion = reduceMotion,
+                        karaokeHighlight = karaokeHighlight,
+                        onSeek = seekLine,
+                    )
+                }
             }
         }
         // 第 16 项：上下边缘淡出走 alpha 遮罩（fadingEdges 挂在
@@ -308,7 +330,7 @@ import com.tokimusic.app.ui.components.TokiText
         // 第五轮第 7 项：手动翻看后暂停跟随，右下角出“回到当前行”按钮；
         // 点它恢复跟随（userBrowsing=false 后上面的 LaunchedEffect 自会滚回去）。
         // MiniPlayer Pro keeps the follow button in the bottom-right corner.
-        val resumeFollow: (() -> Unit)? = if (userBrowsing && active >= 0) {
+        val resumeFollow: (() -> Unit)? = if (userBrowsing) {
             { userBrowsing = false }
         } else null
         if (sideActions != null) {
@@ -316,17 +338,15 @@ import com.tokimusic.app.ui.components.TokiText
         } else if (footer != null) {
             Box(Modifier.align(Alignment.BottomCenter)) { footer(resumeFollow) }
         } else if (resumeFollow != null) {
-            val arrowUp by remember {
+            val arrowUp by remember(listState, followIndex, anchorPx) {
                 derivedStateOf {
-                    val vh = viewportH
-                    val info = listState.layoutInfo.visibleItemsInfo
-                    val item = info.firstOrNull { it.index == active }
+                    val layout = listState.layoutInfo
+                    val info = layout.visibleItemsInfo
+                    val item = info.firstOrNull { it.index == followIndex }
                     if (item != null) {
-                        (item.offset + item.size / 2) < vh / 2
-                    } else if (info.isNotEmpty()) {
-                        active < info.first().index
+                        item.offset < lyricItemOffsetAtAnchor(anchorPx, layout.viewportStartOffset)
                     } else {
-                        true
+                        followIndex < (info.firstOrNull()?.index ?: followIndex + 1)
                     }
                 }
             }
@@ -356,6 +376,7 @@ import com.tokimusic.app.ui.components.TokiText
             }
         }
     }
+
 }
 
 /** 点歌词跳转的目标时间：行首（行级跳转，第五轮第 6 项）。纯函数，JVM 单测覆盖。 */
@@ -416,25 +437,35 @@ private fun LyricLineRow(
     textColor: Color,
     dimColor: Color,
     fontFamily: FontFamily = InterFamily,
-    // 0.1.12：卡拉 OK 逐字高亮开关（关时当前行整行实色，不逐字扫过；
-    // 见 progress 处的 1f 强制）。
     // 0.1.15 第 1 项：是否已播放过的行（当前行之前）——非当前行时
     // 透明度 0.75（未播放的行 0.85）；当前行不受影响。
     isPlayed: Boolean = false,
     entranceWindow: Boolean = false,
     entranceDelayMs: Long = 0L,
-    // 第六轮第 26 项：按屏上位置的（模糊 px，alpha），中间净区 (0f, 1f)。
-    // 第六轮第 16 项：弹簧入场期间，当前行进度保持 0。
-    freezeProgress: Boolean = false,
+    reduceMotion: Boolean = false,
     // 本轮：用户手动翻看歌词时为 true——距离模糊目标恒 0（滑动是为了
     // 看词，糊住就没有意义）；恢复跟随（点「回到当前行」）后才恢复。
     suppressDistanceBlur: Boolean = false,
-    // 第六轮第 16 项：首行弹簧入场的位移 / 透明度（只传首行）。
-    springOffset: Animatable<Float, AnimationVector1D>? = null,
-    springAlpha: Animatable<Float, AnimationVector1D>? = null,
+    karaokeHighlight: Boolean = true,
     onSeek: (Long) -> Unit = {},
 ) {
-    val pos = if (isActive) posState.value else 0L
+    val showTimedWords = isActive && karaokeHighlight && remember(line) { line.hasTimedWords() }
+    val lyricText = if (showTimedWords) {
+        val position = posState.value
+        remember(line, position, textColor, reduceMotion) {
+            val unsung = textColor.copy(alpha = textColor.alpha * 0.58f)
+            buildAnnotatedString {
+                line.words.forEachIndexed { index, word ->
+                    val progress = if (reduceMotion) {
+                        if (position >= word.startMs) 1f else 0f
+                    } else {
+                        YrcParser.wordProgress(word, position, YrcParser.effectiveWordDurationMs(line, index))
+                    }
+                    withStyle(SpanStyle(color = lerp(unsung, textColor, progress))) { append(word.text) }
+                }
+            }
+        }
+    } else remember(line) { androidx.compose.ui.text.AnnotatedString(line.text) }
     val density = LocalDensity.current
     // 0.1.18 第 6 项：本行动画统一走 MD3E motionScheme。
     // 第六轮第 27 项：文本实宽（onTextLayout 量），可点区 = 实宽 + 8dp、
@@ -447,7 +478,7 @@ private fun LyricLineRow(
     // TileMode.Clamp 避免 Decal 在行边缘切字。
     val distanceBlur by animateFloatAsState(
         targetValue = if (suppressDistanceBlur) 0f else lyricDistanceBlurPx(distance),
-        animationSpec = TokiMotion.lyricChannel(),
+        animationSpec = if (reduceMotion) snap() else TokiMotion.lyricChannel(),
         label = "lyricDistanceBlur",
     )
     val blurPx = distanceBlur
@@ -455,35 +486,33 @@ private fun LyricLineRow(
     // changes alpha/blur, not measured line height or baseline spacing.
     val focusProgress by animateFloatAsState(
         targetValue = if (isActive) 1f else 0f,
-        animationSpec = if (isActive) TokiMotion.lyricFocusIn() else TokiMotion.lyricFocusOut(),
+        animationSpec = when {
+            reduceMotion -> snap()
+            isActive -> TokiMotion.lyricFocusIn()
+            else -> TokiMotion.lyricFocusOut()
+        },
         label = "lyricFocus",
     )
     val focusAlpha = 0.85f + 0.15f * focusProgress
-    // 第三轮第 8 项：切页入场——窗口期内组成的行从透明 + 24px 下移
-    // 逐行淡入；窗口期后才滚入的行直接以最终态出现（不重复入场）。
+    // Lyric entrance is opacity only; line positions stay still until scrolling.
     val enterAlpha = remember { Animatable(if (entranceWindow) 0f else 1f) }
-    val enterOffsetY = remember { Animatable(if (entranceWindow) 24f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!entranceWindow) return@LaunchedEffect
-        delay(entranceDelayMs)
-        // 四通道同 spring：入场透明度/位移同走 lyricChannel。
-        launch { enterAlpha.animateTo(1f, TokiMotion.lyricChannel()) }
-        launch { enterOffsetY.animateTo(0f, TokiMotion.lyricChannel()) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            enterAlpha.snapTo(1f)
+        } else if (enterAlpha.value < 1f) {
+            delay(entranceDelayMs.coerceAtMost(160L))
+            enterAlpha.animateTo(1f, tween(durationMillis = 180))
+        }
     }
     Box(
         Modifier.fillMaxWidth()
             .graphicsLayer {
-                alpha = enterAlpha.value * (springAlpha?.value ?: 1f) * focusAlpha
-                translationY = enterOffsetY.value + (springOffset?.value ?: 0f)
-                renderEffect = if (blurPx > 0f) BlurEffect(blurPx, blurPx, if (distanceBlur > 0f) TileMode.Clamp else TileMode.Decal) else null
+                alpha = enterAlpha.value * focusAlpha
+                renderEffect = if (blurPx > 0f) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
             },
     ) {
-        // 2026-12-13 第 14 项歌词三行式（参考图一）：有罗马音且
-        // 开启显示时——原文小字在上（17sp）、罗马音大粗体居中
-        // （28sp 主行）、译文小字在下（17sp）；无罗马音行时原文
-        // 升为主行（28sp）、译文小字在下，缺失行不占位。当前句
-        // 三行全亮、其余弱化（主行 0.85/已播 0.75，小行 0.4/0.3），
-        // 所有状态等字号、等折行策略，避免切换当前句时挤动后面的行。
+        // The original lyric is always the same main line. Optional phonetics and
+        // translation add subordinate rows below it, without restyling the original.
         val romajiShown = showRomaji && !line.romaji.isNullOrBlank()
         val translationShown = showTranslation && !line.translation.isNullOrBlank()
         val mainColor = if (isActive) textColor
@@ -494,50 +523,31 @@ private fun LyricLineRow(
             Modifier.fillMaxWidth().padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (romajiShown) {
-                // 原文小字（上）：当前句提亮到接近主行（图一原文
-                // 当前句为白色），非当前弱化。
-                TokiText(
-                    line.text,
-                    textAlign = TextAlign.Start,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = fontFamily,
-                    color = if (isActive) textColor else smallColor,
-                    maxLines = Int.MAX_VALUE,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TokiText(
-                    line.romaji!!,
-                    textAlign = TextAlign.Start,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.romaji!!, InterFamily),
-                    color = mainColor,
-                    maxLines = Int.MAX_VALUE,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth(),
-                    onTextLayout = { result ->
-                        textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
-                    },
-                )
-            } else {
-                TokiText(
-                    line.text,
-                    textAlign = TextAlign.Start,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = fontFamily,
-                    color = mainColor,
-                    maxLines = Int.MAX_VALUE,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxWidth(),
-                    onTextLayout = { result ->
-                        textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
-                    },
-                )
-            }
+            TokiText(
+                lyricText,
+                textAlign = TextAlign.Start,
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+                fontWeight = FontWeight.Bold,
+                fontFamily = fontFamily,
+                color = mainColor,
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.fillMaxWidth(),
+                onTextLayout = { result ->
+                    textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
+                },
+            )
+            if (romajiShown) TokiText(
+                line.romaji!!,
+                textAlign = TextAlign.Start,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                fontWeight = FontWeight.Bold,
+                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.romaji!!, InterFamily),
+                color = smallColor,
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.fillMaxWidth(),
+            )
             if (translationShown) TokiText(
                 line.translation!!,
                 textAlign = TextAlign.Start,

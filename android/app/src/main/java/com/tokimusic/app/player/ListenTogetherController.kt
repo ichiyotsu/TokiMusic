@@ -9,19 +9,29 @@ import com.tokimusic.app.data.api.apiErrorText
 import com.tokimusic.app.data.api.parseLtInvite
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Song
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Small player boundary: distinguishes requested playback from audible playback. */
+internal class LtPlayback(
+    val snapshot: () -> PlayerState,
+    val currentPosition: () -> Long,
+    val playbackRequested: () -> Boolean,
+    val seekTo: (Long) -> Unit,
+    val setPlaybackRequested: (Boolean) -> Unit,
+)
 
 /**
  * 一起听会话控制器（本轮 0146）。同步是叠加在现有播放器之上的一层：
- * 本类只读 PlayerController 的状态、调用它既有的 toggle/seekTo，并通过
- * AppViewModel 的 play() 切歌；关房即取消全部循环，与播放器完全脱离，
- * 不改播放器任何既有逻辑。
+ * 访客的歌曲查找和播放准备都位于房间协程内；退出即撤销在途工作。
  *
  * 机制（全部出自上游 module/listentogether_* 与官方主机参考页）：
  * - 房主：1 秒监视本地播放快照，变化经 decideHostPublish 翻译成
@@ -38,14 +48,28 @@ import kotlinx.coroutines.launch
  * - 结束/退出：上游只有 end/v2 一条路，房主「结束」与访客「退出」
  *   都走它；本地先脱离（停循环、清状态），请求失败如实报原因。
  */
-class ListenTogetherController(
+class ListenTogetherController internal constructor(
     private val scope: CoroutineScope,
     private val api: NeteaseApi,
-    private val player: PlayerController,
+    private val player: LtPlayback,
     private val myUid: () -> Long?,
-    private val playSongs: (List<Song>, Int) -> Unit,
+    private val playSongs: suspend (songs: List<Song>, index: Int, playing: Boolean, position: () -> Long) -> Boolean,
     private val showMessage: (String) -> Unit,
 ) {
+    constructor(
+        scope: CoroutineScope,
+        api: NeteaseApi,
+        player: PlayerController,
+        myUid: () -> Long?,
+        playSongs: suspend (List<Song>, Int, Boolean, () -> Long) -> Boolean,
+        showMessage: (String) -> Unit,
+    ) : this(
+        scope, api, LtPlayback(
+            { player.state.value }, player::currentPosition, player::playbackRequested,
+            player::seekTo, player::setPlaybackRequested,
+        ), myUid, playSongs, showMessage,
+    )
+
     data class UiState(
         val inRoom: Boolean = false,
         val isHost: Boolean = false,
@@ -64,6 +88,18 @@ class ListenTogetherController(
     private var clientSeq = 1L
     private var loopsJob: Job? = null
     private var guestQueue: List<Song> = emptyList()
+
+    // Duration comparisons should not jump when the device's wall clock changes.
+    private fun elapsedMs() = System.nanoTime() / 1_000_000
+
+    private suspend fun <T> request(block: suspend () -> T): T? = try {
+        block().also { currentCoroutineContext().ensureActive() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
 
     private fun text(resId: Int, fallback: String, vararg args: Any): String =
         AppStrings.getOrFallback(resId, fallback, *args)
@@ -84,6 +120,8 @@ class ListenTogetherController(
                 _state.value = UiState(inRoom = true, isHost = true, roomId = roomId, inviterId = uid)
                 showMessage(text(R.string.lt_room_created, "一起听房间已创建"))
                 startLoops()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = UiState()
                 showMessage(failText(e))
@@ -108,9 +146,9 @@ class ListenTogetherController(
                 api.listenTogetherAccept(roomId, inviterId)
                 _state.value = UiState(inRoom = true, isHost = false, roomId = roomId, inviterId = inviterId)
                 showMessage(text(R.string.lt_room_joined, "已加入一起听"))
-                refreshGuestPlaylist()
-                pollGuestOnce()
                 startLoops()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = UiState()
                 showMessage(failText(e))
@@ -130,6 +168,8 @@ class ListenTogetherController(
                 if (!api.listenTogetherEnd(s.roomId)) {
                     showMessage(text(R.string.lt_end_unconfirmed, "结束房间未获服务端确认，房间可能仍在"))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showMessage(failText(e))
             }
@@ -166,7 +206,7 @@ class ListenTogetherController(
     private suspend fun statusLoop() {
         while (true) {
             delay(15_000)
-            val st = runCatching { api.listenTogetherStatus() }.getOrNull() ?: continue
+            val st = request { api.listenTogetherStatus() } ?: continue
             if (!st.inRoom) {
                 dissolve()
                 return
@@ -179,7 +219,7 @@ class ListenTogetherController(
     }
 
     private fun hostSnapshot(): LtHostSnapshot {
-        val st = player.state.value
+        val st = player.snapshot()
         val song = st.queue.getOrNull(st.index)
         return if (song != null && song.source == MusicSource.NETEASE) {
             LtHostSnapshot(
@@ -198,11 +238,11 @@ class ListenTogetherController(
         var prevAtMs = 0L
         var lastHeartbeatAtMs = 0L
         while (true) {
-            val nowMs = System.currentTimeMillis()
+            val nowMs = elapsedMs()
             val snap = hostSnapshot()
             val actions = decideHostPublish(prev, snap, prevAtMs, nowMs, lastHeartbeatAtMs)
             for (action in actions) {
-                val ok = runCatching {
+                val ok = request {
                     when (action) {
                         is LtHostAction.PlayCommand -> api.listenTogetherPlayCommand(
                             roomId, action.commandType, action.playing, action.progressMs,
@@ -215,7 +255,7 @@ class ListenTogetherController(
                             roomId, action.songId, action.playing, action.progressMs,
                         )
                     }
-                }.isSuccess
+                } != null
                 if (ok && action is LtHostAction.Heartbeat) lastHeartbeatAtMs = nowMs
             }
             prev = snap
@@ -225,81 +265,64 @@ class ListenTogetherController(
     }
 
     private suspend fun guestLoop(roomId: String) {
-        var tick = 0
+        // Try the complete queue first, but do not let a stalled list block playback.
+        withTimeoutOrNull(3_000) { refreshGuestPlaylist(roomId) }
+        var lastQueueRefreshAt = elapsedMs()
+        pollGuestOnce(roomId)
         while (true) {
             delay(3_000)
-            pollGuestOnce()
-            if (++tick % 5 == 0) refreshGuestPlaylist()
+            pollGuestOnce(roomId)
+            if (elapsedMs() - lastQueueRefreshAt >= 15_000) {
+                lastQueueRefreshAt = elapsedMs()
+                withTimeoutOrNull(3_000) { refreshGuestPlaylist(roomId) }
+            }
         }
     }
 
-    private suspend fun pollGuestOnce() {
-        val s = _state.value
-        if (!s.inRoom || s.isHost) return
-        val fetchedAt = System.currentTimeMillis()
-        val check = runCatching { api.listenTogetherRoomCheck(s.roomId) }.getOrNull() ?: return
-        if (check.users.isNotEmpty()) {
-            _state.value = _state.value.copy(users = check.users)
-        }
-        val playState = check.playState ?: return
-        val local = player.state.value
-        val localSong = local.queue.getOrNull(local.index)
-        val actions = decideGuestFollow(
-            remote = LtRemoteState(playState, fetchedAt),
-            localSongId = localSong?.id,
-            localPlaying = local.isPlaying,
+    private suspend fun pollGuestOnce(roomId: String) {
+        val check = request { api.listenTogetherRoomCheck(roomId) } ?: return
+        if (check.users.isNotEmpty()) _state.value = _state.value.copy(users = check.users)
+        val remote = LtRemoteState(check.playState ?: return, elapsedMs())
+
+        val local = player.snapshot()
+        val localSongId = neteaseRoomSongId(local.queue.getOrNull(local.index))
+        for (action in decideGuestFollow(
+            remote = remote,
+            localSongId = localSongId,
+            localPlaying = player.playbackRequested(),
             localPositionMs = player.currentPosition(),
-            nowMs = System.currentTimeMillis(),
-        )
-        for (action in actions) applyFollow(action)
-    }
-
-    private fun applyFollow(action: LtFollowAction) {
-        // 已退出/散房后，在途轮询的动作一律作废，不能再动播放器。
-        if (!_state.value.inRoom) return
-        when (action) {
-            is LtFollowAction.SwitchSong -> {
-                val idx = guestQueue.indexOfFirst { it.id == action.songId }
-                if (idx >= 0) {
-                    val song = guestQueue[idx]
-                    _state.value = _state.value.copy(roomSongName = song.name)
-                    playSongs(guestQueue, idx)
-                    settleAfterSwitch(action)
-                } else {
-                    scope.launch {
-                        val songs = runCatching { api.songDetail(listOf(action.songId)) }.getOrDefault(emptyList())
-                        val song = songs.firstOrNull() ?: return@launch
-                        _state.value = _state.value.copy(roomSongName = song.name)
-                        playSongs(listOf(song), 0)
-                        settleAfterSwitch(action)
+            nowMs = elapsedMs(),
+        )) {
+            when (action) {
+                is LtFollowAction.SwitchSong -> {
+                    val idx = guestQueue.indexOfFirst { neteaseRoomSongId(it) == action.songId }
+                    val queue = if (idx >= 0) guestQueue else {
+                        val songs = request { api.songDetail(listOf(action.songId)) } ?: return
+                        val match = songs.firstOrNull { neteaseRoomSongId(it) == action.songId } ?: return
+                        listOf(match)
                     }
+                    val index = idx.coerceAtLeast(0)
+                    val switched = playSongs(queue, index, action.playing) {
+                        expectedRemotePosition(remote, elapsedMs())
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (switched) _state.value = _state.value.copy(roomSongName = queue[index].name)
                 }
-            }
-            is LtFollowAction.SeekTo -> player.seekTo(action.positionMs)
-            is LtFollowAction.SetPlaying -> {
-                if (player.state.value.isPlaying != action.playing) player.toggle()
+                is LtFollowAction.SeekTo -> player.seekTo(action.positionMs)
+                is LtFollowAction.SetPlaying -> player.setPlaybackRequested(action.playing)
             }
         }
     }
 
-    /** 切歌后等新歌起播再对位置/播放态；后续轮询会继续纠偏（容差 2.5 秒）。 */
-    private fun settleAfterSwitch(action: LtFollowAction.SwitchSong) {
-        scope.launch {
-            delay(800)
-            if (!_state.value.inRoom) return@launch
-            player.seekTo(action.positionMs + if (action.playing) 800 else 0)
-            if (!action.playing && player.state.value.isPlaying) player.toggle()
+    private suspend fun refreshGuestPlaylist(roomId: String) {
+        val ids = request { api.listenTogetherSyncPlaylist(roomId) } ?: return
+        if (ids.isEmpty()) {
+            guestQueue = emptyList()
+            return
         }
-    }
-
-    private suspend fun refreshGuestPlaylist() {
-        val s = _state.value
-        if (!s.inRoom || s.isHost) return
-        val ids = runCatching { api.listenTogetherSyncPlaylist(s.roomId) }.getOrNull() ?: return
-        if (ids.isEmpty() || ids == guestQueue.map { it.id }) return
-        val songs = runCatching { api.songDetail(ids) }.getOrDefault(emptyList())
-        if (songs.isEmpty()) return
-        val byId = songs.associateBy { it.id }
+        if (ids == guestQueue.map { it.id }) return
+        val songs = request { api.songDetail(ids) } ?: return
+        val byId = songs.filter { it.source == MusicSource.NETEASE }.associateBy { it.id }
         guestQueue = ids.mapNotNull { byId[it] }
     }
 }

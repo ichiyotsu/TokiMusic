@@ -36,7 +36,7 @@ class ListenTogetherSyncTest {
     @Test fun guestSwitchToPausedSongStops() {
         val actions = decideGuestFollow(remote(100, false, 30_000, 1_000), 99, true, 0, 2_000)
         assertEquals(
-            listOf(LtFollowAction.SwitchSong(100, 30_000, false), LtFollowAction.SetPlaying(false)),
+            listOf(LtFollowAction.SwitchSong(100, 30_000, false)),
             actions,
         )
     }

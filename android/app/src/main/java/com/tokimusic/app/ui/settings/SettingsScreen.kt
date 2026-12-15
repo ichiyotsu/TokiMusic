@@ -13,7 +13,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -28,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -97,7 +98,6 @@ import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,8 +124,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.components.OverlayTitleHeader
-import com.tokimusic.app.ui.components.LocalFloatingSheetContentHeight
-import com.tokimusic.app.ui.components.TokiFloatingGlassSheet
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -154,13 +152,16 @@ import com.tokimusic.app.ui.components.daysSince
 import com.tokimusic.app.ui.components.defaultCustomId
 import com.tokimusic.app.ui.components.positionOf
 import com.tokimusic.app.ui.components.segmentedCorners
-import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.TokiLogoutRed
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.FredokaFamily
+import com.tokimusic.app.ui.components.detailListRowShape
 import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.theme.ThemePreferences
@@ -203,13 +204,17 @@ private fun SettingsSubCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 本轮（0124）第 4 项：实现已提升为共享组件 TokiSettingsCard
-    // （ui.components），「更多」面板同款套用；此处仅保留旧签名转发。
-    com.tokimusic.app.ui.components.TokiSettingsCard(
-        position = position,
-        onClick = onClick,
-        content = content,
-    )
+    val shape = detailListRowShape(position)
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    val rowContent: @Composable ColumnScope.() -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+    }
+    if (onClick != null) {
+        Card(onClick = onClick, modifier = modifier, shape = shape, colors = colors, content = rowContent)
+    } else {
+        Card(modifier = modifier, shape = shape, colors = colors, content = rowContent)
+    }
 }
 
 /**
@@ -252,36 +257,26 @@ private fun settingsGroupEnterModifier(
     }
 }
 
-/**
- * Mine uses the same floating glass sheet as Player More. Secondary pages
- * retain their scroll position and use the app's capsule title header.
- */
+/** Full-screen Mine destination with its own pinned title and nested back stack. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsOverlay(
+fun SettingsPage(
     vm: AppViewModel,
     theme: ThemePreferences,
     onTheme: (ThemePreferences) -> Unit,
     onClose: () -> Unit,
-    // 玻璃底色所需的采样状态与当前歌曲主题色
-    // （coverColors 为 null = 无当前歌曲，底色回退实色）。
-    hazeState: HazeState,
-    coverColors: CoverColors?,
-    // 批次 D Pad 6：Pad 同底部 sheet，内容列限宽 720dp。
-    pad: Boolean = false,
-    // 大改版 Phase A：作为「我的」一级区时底栏+MiniPlayer 悬浮在
-    // 内容之上，列表底距需让出（覆盖页形态传 0，行为不变）。
-    bottomPadding: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
+    pad: Boolean,
+    active: Boolean,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
     var achievementDetailEntry by remember { mutableStateOf<JoinedDayEntry?>(null) }
     // 0.1.16 第 2 条：一级页各板块首次淡入上浮只播一次——播过的组
-    // 记在这里（sheet 作用域）；二级页切换会重建 LazyColumn，回来
+    // 记在这里（「我的」页面作用域）；二级页切换会重建 LazyColumn，回来
     // 时已播过的组直接显示（切换本身已有 AnimatedContent 过渡）。
     val shownGroups = remember { mutableStateSetOf<String>() }
     // 大排查 B3：各页滚动位置分开记——AnimatedContent 切换会重建
     // LazyColumn，0.1.16 第 2 条之前滚动回到顶部（0.1.15 时是同一
-    // 个列表切内容，位置保留的）。状态记在 sheet 作用域的 map 里、
+    // 个列表切内容，位置保留的）。状态记在「我的」作用域的 map 里、
     // 按 sub 取（null = 一级页），切页时恢复各自的位置；过渡本身
     // 不受影响（新旧内容各拿各的状态）。
     val listStates = remember { mutableMapOf<SettingsSub?, LazyListState>() }
@@ -313,59 +308,55 @@ fun SettingsOverlay(
     val updateContext = LocalContext.current
     // 大排查 S3：音质偏好是 SharedPreferences 直值（不是 Compose
     // 状态），音频页用这份本地 state 驱动单选——直接读偏好点选后不
-    // 触发重组，圆点看起来没动。放这里（SettingsOverlay 的组合作用域），
+    // 触发重组，圆点看起来没动。放这里（SettingsPage 的组合作用域），
     // 因为 LazyColumn 的 content 构建块不是 @Composable 作用域，
     // audioSection 里不能直接 remember。
     var audioQuality by remember { mutableStateOf(vm.store.audioQuality) }
     // 第六轮第 19 项：开关 / 退出登录的二次确认（AlertDialog 弹窗，
     // Q12-2 定弹窗而非底部 sheet）。
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
-    val sheetBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)
-    var headerHeight by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
-    TokiFloatingGlassSheet(
-        onDismiss = onClose,
-        hazeState = hazeState,
-        coverColors = coverColors,
-        onBackToParent = backToParent.takeIf { sub != null },
-        initiallyExpanded = true,
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            sub?.let { activeSub ->
-                OverlayTitleHeader(
-                    title = stringResource(activeSub.titleRes),
-                    onBack = backToParent,
-                    onHeightMeasured = { headerHeight = it },
-                    hazeState = hazeState,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                        .then(if (pad) Modifier.widthIn(max = 720.dp) else Modifier),
-                    titleBadge = if (activeSub == SettingsSub.Account ||
-                        activeSub == SettingsSub.Achievements) "beta" else null,
-                    includeStatusBarInset = false,
-                    shadowAlpha = 0.8f,
-                )
-            }
-            // Keep list breathing room inside its scroll extent. On tablets the
-            // content column follows the width of the capsule header.
+    val pageColor = tokiPageColor()
+    val hazeState = remember { HazeState() }
+    val activeSub = sub
+    val navigateBack = if (activeSub != null) backToParent else onClose
+    BackHandler(enabled = active, onBack = navigateBack)
+
+    Box(Modifier.fillMaxSize().background(pageColor)) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            OverlayTitleHeader(
+                title = stringResource(activeSub?.titleRes ?: R.string.settings_my),
+                onBack = navigateBack,
+                onHeightMeasured = {},
+                hazeState = hazeState,
+                strong = true,
+                titleFontFamily = if (activeSub == null) FredokaFamily else null,
+                titleFontWeight = if (activeSub == null) FontWeight.SemiBold else null,
+                titleBadge = if (activeSub == SettingsSub.Account ||
+                    activeSub == SettingsSub.Achievements) "beta" else null,
+                shadowAlpha = 0.8f,
+            )
             Box(
                 Modifier.weight(1f)
                     .align(Alignment.CenterHorizontally)
                     .then(if (pad) Modifier.widthIn(max = 720.dp) else Modifier)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = if (pad && bottomPadding != androidx.compose.ui.unit.Dp.Unspecified) bottomPadding else 0.dp),
+                    .padding(horizontal = 12.dp)
+                    .hazeSource(hazeState),
             ) {
                 Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = sub,
                     transitionSpec = {
-                        if (targetState != null) {
+                        if (theme.reduceMotion) {
+                            (androidx.compose.animation.EnterTransition.None togetherWith
+                                androidx.compose.animation.ExitTransition.None).using(null)
+                        } else if (targetState != null) {
                             (slideInHorizontally(TokiMotion.push()) { it } + fadeIn(TokiMotion.fade())) togetherWith
                                 (slideOutHorizontally(TokiMotion.push()) { -it } + fadeOut(TokiMotion.fade()))
                         } else {
                             (slideInHorizontally(TokiMotion.pop()) { -it } + fadeIn(TokiMotion.fade())) togetherWith
                                 (slideOutHorizontally(TokiMotion.pop()) { it } + fadeOut(TokiMotion.fade()))
-                        }.using(SizeTransform(clip = false))
+                        }
                     },
                     label = "settings-sub-page",
                     modifier = Modifier.fillMaxSize(),
@@ -374,27 +365,6 @@ fun SettingsOverlay(
                 // 大排查 B3：本页的滚动状态从 sheet 作用域的 map 里取（没有
                 // 就新建一个记进去），进出二级页不再丢位置。
                 val listState = remember(targetSub) { listStates.getOrPut(targetSub) { LazyListState() } }
-                val reportHeight = LocalFloatingSheetContentHeight.current
-                if (reportHeight != null) {
-                    LaunchedEffect(listState, targetSub, density, bottomPadding, pad) {
-                        snapshotFlow {
-                            if (targetSub != sub) return@snapshotFlow false to null
-                            val layout = listState.layoutInfo
-                            val items = layout.visibleItemsInfo
-                            // Never guess heights of unmeasured lazy rows. Tall/partially
-                            // composed lists get the full safe height and keep scrolling.
-                            val naturalHeight = if (items.isNotEmpty() && items.size == layout.totalItemsCount) {
-                                val start = items.minOf { it.offset }
-                                val end = items.maxOf { it.offset + it.size }
-                                val header = if (targetSub == null) 0 else with(density) { headerHeight.roundToPx() }
-                                val extra = if (pad && bottomPadding != androidx.compose.ui.unit.Dp.Unspecified)
-                                    with(density) { bottomPadding.roundToPx() } else 0
-                                end - start + layout.beforeContentPadding + layout.afterContentPadding + header + extra
-                            } else null
-                            true to naturalHeight
-                        }.collect { (isActive, height) -> if (isActive) reportHeight(height) }
-                    }
-                }
                 // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。
                 LazyColumn(
                     state = listState,
@@ -405,7 +375,7 @@ fun SettingsOverlay(
                     // 64dp 栏内居中的约 4dp 视觉间隙）；底 padding
                     // 24dp 是滚到底时末组离屏底的呼吸位（在列表内，
                     // 不是旧实现那种列表外的空带）。
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + if (bottomPadding == androidx.compose.ui.unit.Dp.Unspecified) 0.dp else bottomPadding),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                     // 0.1.16 第 2 条：组间统一 12dp——每组是一个 item，
                     // 间距全由这里的 spacedBy(12.dp) 给；组内分段圆角的
                     // 4dp 细缝在组内 Column 里给（见 mainSections 与各
@@ -466,7 +436,7 @@ fun SettingsOverlay(
                 if (showTopFade) {
                     Box(
                         Modifier.fillMaxWidth().height(24.dp).align(Alignment.TopCenter).background(
-                            Brush.verticalGradient(listOf(sheetBg, Color.Transparent)),
+                            Brush.verticalGradient(listOf(pageColor, Color.Transparent)),
                         ),
                     )
                 }
@@ -483,7 +453,7 @@ fun SettingsOverlay(
                 if (showBottomFade) {
                     Box(
                         Modifier.fillMaxWidth().height(24.dp).align(Alignment.BottomCenter).background(
-                            Brush.verticalGradient(listOf(Color.Transparent, sheetBg)),
+                            Brush.verticalGradient(listOf(Color.Transparent, pageColor)),
                         ),
                     )
                 }
@@ -554,7 +524,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainSections(
     onShowLogin: (Boolean) -> Unit,
     onShowQqLogin: (Boolean) -> Unit,
     onRequestConfirm: (SourceConfirm) -> Unit,
-    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（sheet 作用域）。
+    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（「我的」页面作用域）。
     shownGroups: MutableSet<String>,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
@@ -585,7 +555,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
     onShowLogin: (Boolean) -> Unit,
     onShowQqLogin: (Boolean) -> Unit,
     onRequestConfirm: (SourceConfirm) -> Unit,
-    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（sheet 作用域）。
+    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（「我的」页面作用域）。
     shownGroups: MutableSet<String>,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
@@ -837,6 +807,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
             )
         }
     }
+    item(key = "lx-custom-source") { com.tokimusic.app.lx.LxSourceSettingsRow(vm.lxSources) }
     // 0.1.16 第 2 条：过期提示是独立一组（stagger 第 2 档），上下
     // 8dp 边距删掉——组间 12dp 由 spacedBy 给。
     if (authState == AuthState.Expired) item {
@@ -878,7 +849,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
     onShowLogin: (Boolean) -> Unit,
     onShowQqLogin: (Boolean) -> Unit,
     onRequestConfirm: (SourceConfirm) -> Unit,
-    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（sheet 作用域）。
+    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（「我的」页面作用域）。
     shownGroups: MutableSet<String>,
     // 本轮（0136）第 10 条：Pad 主从布局下当前打开的二级页（入口行
     // 显示选中态）；手机恒 null。放在 onOpenSub 之前——尾随 lambda
@@ -932,7 +903,7 @@ private fun SubRow(
     // 批次 B 第 8 项：入口卡底走面板主题玻璃（模糊 + 封面主题
     // 色）；选中态（Pad 主从）改 accent 填充 + 成对字色。
     val sheetGlass = LocalTokiSheetGlass.current
-    val cardShape = segmentedCorners(position, 28.dp)
+    val cardShape = detailListRowShape(position)
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
@@ -958,7 +929,7 @@ private fun SubRow(
         ),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {

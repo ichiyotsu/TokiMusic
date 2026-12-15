@@ -107,6 +107,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.play.services.auth)
     implementation(libs.media3.exoplayer); implementation(libs.media3.session)
+    implementation(libs.media3.datasource.okhttp); implementation(libs.androidx.javascriptengine)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
     testImplementation(libs.okhttp.mockwebserver)

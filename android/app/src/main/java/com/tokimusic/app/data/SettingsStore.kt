@@ -46,9 +46,12 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 主页推荐块顺序（本轮 0124 第 23 项）：逗号分隔的块 key 串，解析见 HomeBlockOrder。 */
     var homeBlockOrder: String? get() = prefs.getString("home_block_order", null)
         set(v) { prefs.edit().putString("home_block_order", v).apply() }
-    /** 歌词逐字高亮开关（与播放器内的麦克风按钮同步）。0.1.15 第 5/6 项：
-     * 改成 Compose 状态驱动——之前是 SharedPreferences 直值，播放器
-     * 更多页里翻动后歌词视图不重组（与 0.1.14 大排查 S13 同根因）。 */
+    /** Highlight genuinely timed words; plain line lyrics always remain line-level. */
+    var karaokeHighlight: Boolean
+        get() = karaokeHighlightState.value
+        set(v) { karaokeHighlightState.value = v; prefs.edit().putBoolean("karaoke_highlight", v).apply() }
+    private val karaokeHighlightState = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("karaoke_highlight", true))
+
     /** 歌词翻译显示开关（0.1.15 第 5/6 项：同上，状态驱动）。 */
     var showTranslation: Boolean
         get() = showTranslationState.value
