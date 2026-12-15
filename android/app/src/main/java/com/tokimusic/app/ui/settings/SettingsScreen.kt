@@ -110,6 +110,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.tokimusic.app.ui.theme.TokiPlayKey
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1272,26 +1276,55 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     dropdownRegion: () -> IntRect?,
     hazeState: HazeState,
 ) {
-    // 外观开关已删（第二轮第 4 项）：主题 / 动态取色 / 种子色控件
-    // 随之删除。0.1.17 第 8 项：莫奈配色已删。
-    // 0.1.21 第 4 项：玻璃模糊开关删除，玻璃关的实色预设一并删除——
-    // 外观固定玻璃。第 7 项：新增浅色模式开关（默认关 = 深色）。
-    // 个性化现为两张卡一组：浅色模式（First）+ 减少动效（Last），
-    // 组内 4dp 细缝与其它二级页同款。
+    item { DesignHeading(stringResource(R.string.design_theme_group)) }
     item {
+        var picker by remember { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // 0.1.13 第 20 项：二级页每行都有底色（SettingsSubCard）。
-            SettingsSubCard(SegmentPosition.First, onClick = { onTheme(theme.copy(lightMode = !theme.lightMode)) }) {
+            val openPicker: (() -> Unit)? = if (theme.dynamicColor) null else ({ picker = true })
+            SettingsSubCard(SegmentPosition.First, onClick = openPicker) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(stringResource(R.string.settings_light_mode), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    TokiSwitch(checked = theme.lightMode, onCheckedChange = { onTheme(theme.copy(lightMode = it)) })
+                    TokiText(
+                        stringResource(R.string.design_accent),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (theme.dynamicColor) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurface,
+                    )
+                    DesignSwatch(MaterialTheme.colorScheme.primary, Modifier.size(34.dp))
                 }
             }
-            SettingsSubCard(SegmentPosition.Last, onClick = { onTheme(theme.copy(reduceMotion = !theme.reduceMotion)) }) {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(stringResource(R.string.settings_reduce_motion), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    TokiSwitch(checked = theme.reduceMotion, onCheckedChange = { onTheme(theme.copy(reduceMotion = it)) })
-                }
+            DesignSwitchRow(stringResource(R.string.design_wallpaper_color), theme.dynamicColor, SegmentPosition.Last) {
+                onTheme(theme.copy(dynamicColor = it))
+            }
+        }
+        if (picker && !theme.dynamicColor) {
+            DesignAccentPicker(theme.accentArgb, onDismiss = { picker = false }) {
+                onTheme(theme.copy(accentArgb = it))
+                picker = false
+            }
+        }
+    }
+    item { DesignHint(stringResource(R.string.design_wallpaper_color_hint)) }
+    item { DesignHeading(stringResource(R.string.design_effects_group)) }
+    item {
+        DesignSwitchRow(stringResource(R.string.design_list_gradient), theme.listGradientBlur) {
+            onTheme(theme.copy(listGradientBlur = it))
+        }
+    }
+    item { DesignHint(stringResource(R.string.design_list_gradient_hint)) }
+    item {
+        DesignSwitchRow(stringResource(R.string.design_shared_transition), theme.sharedPageMotion) {
+            onTheme(theme.copy(sharedPageMotion = it))
+        }
+    }
+    item { DesignHint(stringResource(R.string.design_shared_transition_hint)) }
+    item {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DesignSwitchRow(stringResource(R.string.settings_light_mode), theme.lightMode, SegmentPosition.First) {
+                onTheme(theme.copy(lightMode = it))
+            }
+            DesignSwitchRow(stringResource(R.string.settings_reduce_motion), theme.reduceMotion, SegmentPosition.Last) {
+                onTheme(theme.copy(reduceMotion = it))
             }
         }
     }
@@ -1338,6 +1371,102 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesignHeading(label: String) {
+    TokiText(label, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
+}
+
+@Composable
+private fun DesignHint(label: String) {
+    TokiText(
+        label,
+        Modifier.padding(horizontal = 12.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun DesignSwitchRow(
+    label: String,
+    checked: Boolean,
+    position: SegmentPosition = SegmentPosition.Single,
+    onChange: (Boolean) -> Unit,
+) {
+    SettingsSubCard(position, onClick = { onChange(!checked) }) {
+        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            TokiText(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            TokiSwitch(checked = checked, onCheckedChange = onChange)
+        }
+    }
+}
+
+@Composable
+private fun DesignSwatch(color: Color, modifier: Modifier) {
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    Box(modifier.border(1.dp, borderColor, CircleShape).padding(4.dp).background(color, CircleShape))
+}
+
+private val DesignAccentPresets = listOf(
+    0xFFFF3B50, 0xFFFF8EBA, 0xFF8C66DA,
+    0xFF3C82D4, 0xFF369D8A, 0xFFCE8036,
+).map(Long::toInt)
+
+private fun designAccentHex(argb: Int): String =
+    "#" + (argb and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
+
+private fun parseDesignAccentHex(text: String): Int? {
+    val value = text.trim().removePrefix("#")
+    if (value.length != 6 || value.any { it !in '0'..'9' && it.lowercaseChar() !in 'a'..'f' }) return null
+    return value.toInt(16) or 0xFF000000.toInt()
+}
+
+@Composable
+private fun DesignAccentPicker(
+    current: Int?,
+    onDismiss: () -> Unit,
+    onSelect: (Int?) -> Unit,
+) {
+    var hex by remember(current) { mutableStateOf(designAccentHex(current ?: TokiPlayKey.toArgb())) }
+    val candidate = parseDesignAccentHex(hex)
+    TokiDialog(
+        icon = Icons.Rounded.Edit,
+        title = stringResource(R.string.design_accent),
+        onDismiss = onDismiss,
+        confirmText = stringResource(R.string.common_confirm),
+        onConfirm = { candidate?.let(onSelect) },
+        confirmEnabled = candidate != null,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DesignAccentPresets.chunked(3).forEach { colors ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    colors.forEach { argb ->
+                        val label = designAccentHex(argb)
+                        DesignSwatch(
+                            Color(argb),
+                            Modifier.size(48.dp).clip(CircleShape).semantics { contentDescription = label }
+                                .clickable { hex = label },
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = hex,
+                onValueChange = { hex = it.take(12) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(R.string.design_accent_hex)) },
+                trailingIcon = {
+                    candidate?.let { DesignSwatch(Color(it), Modifier.size(28.dp)) }
+                },
+            )
+            TextButton(onClick = { onSelect(null) }) {
+                Text(stringResource(R.string.design_accent_default))
             }
         }
     }

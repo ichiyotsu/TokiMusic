@@ -6,7 +6,21 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import android.animation.ValueAnimator
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
@@ -28,11 +42,17 @@ import androidx.compose.ui.text.font.FontWeight
 val LocalDarkTheme = staticCompositionLocalOf { false }
 // Custom navigation and modal transitions do not read Material's MotionScheme.
 internal val LocalReduceMotion = staticCompositionLocalOf { false }
+internal val LocalListGradientBlur = staticCompositionLocalOf { false }
+internal val LocalCustomAccent = staticCompositionLocalOf { false }
 
 data class ThemePreferences(
     val reduceMotion: Boolean = false,
     // 0.1.21 第 7 项：浅色模式（默认关 = 深色，外观与之前一字不变）。
     val lightMode: Boolean = false,
+    val accentArgb: Int? = null,
+    val dynamicColor: Boolean = false,
+    val listGradientBlur: Boolean = false,
+    val sharedPageMotion: Boolean = true,
     // 0.1.21 第 4 项：backdropBlur 字段已删——玻璃模糊开关与实色
     // 预设一并删除，外观固定玻璃，TokiMusicApp 统一传固定值 true。
 )
@@ -54,11 +74,34 @@ private fun Typography.withTokiType(family: FontFamily): Typography {
     )
 }
 
+/** Respect the animator-duration accessibility setting even if the app switch is off. */
+@Composable
+internal fun rememberSystemReduceMotion(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    var reduced by remember(resolver) { mutableStateOf(!ValueAnimator.areAnimatorsEnabled()) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = !ValueAnimator.areAnimatorsEnabled()
+            }
+        }
+        val registered = runCatching {
+            resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        }.isSuccess
+        reduced = !ValueAnimator.areAnimatorsEnabled()
+        onDispose { if (registered) resolver.unregisterContentObserver(observer) }
+    }
+    return reduced
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TokiMusicTheme(
     reduceMotion: Boolean = false,
     lightMode: Boolean = false,
+    accentArgb: Int? = null,
+    dynamicColor: Boolean = false,
+    listGradientBlur: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // 深色默认；lightMode 时整套换浅色方案（LocalDarkTheme 供 Glass.kt
@@ -66,13 +109,26 @@ fun TokiMusicTheme(
     val dark = !lightMode
     // Touch the capability object before any Haze node is created.
     TokiBlurCapability.canSampleInWindow
-    val colorScheme = if (dark) tokiMusicColorScheme() else tokiMusicLightColorScheme()
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val colorScheme = remember(dark, accentArgb, dynamicColor, context, configuration) {
+        val defaults = if (dark) tokiMusicColorScheme() else tokiMusicLightColorScheme()
+        when {
+            dynamicColor -> defaults.withTokiAccent(
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context),
+            )
+            accentArgb != null -> defaults.withSeedAccent(accentArgb, dark)
+            else -> defaults
+        }
+    }
     // MaterialExpressiveTheme does not provide LocalContentColor: bare Text()
     // would default to black and vanish on dark backgrounds. Provide the
     // theme's onBackground here, as TokiStudio 0.1.10-aligned apps do.
     CompositionLocalProvider(
         LocalDarkTheme provides dark,
         LocalReduceMotion provides reduceMotion,
+        LocalListGradientBlur provides listGradientBlur,
+        LocalCustomAccent provides (dynamicColor || accentArgb != null),
         LocalContentColor provides colorScheme.onBackground,
     ) {
         MaterialExpressiveTheme(

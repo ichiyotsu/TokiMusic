@@ -1,9 +1,12 @@
 package com.tokimusic.app.ui.theme
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.materialkolor.palettes.TonalPalette
 
 /**
  * TokiMusic 取色方案：深色为默认（颜色按用户提供的 5 张截图取定）。
@@ -42,7 +45,8 @@ val TokiSecondaryLight: Color = Color(0xFF6E6E73)
 
 /** 底栏选中 pill 色（按当前明暗取）：深色 #54545F / 浅色 #D9D6E2。 */
 @Composable
-fun tokiPillColor(): Color = if (LocalDarkTheme.current) TokiPill else TokiPillLight
+fun tokiPillColor(): Color = if (LocalCustomAccent.current) MaterialTheme.colorScheme.primaryContainer
+else if (LocalDarkTheme.current) TokiPill else TokiPillLight
 
 /**
  * TokiMusic 固定深色 ColorScheme：背景/表面纯黑，卡片走 surfaceContainer 阶梯
@@ -112,3 +116,25 @@ fun tokiMusicLightColorScheme() = lightColorScheme(
     tertiaryFixed = TokiPlayKey, tertiaryFixedDim = Color(0xFFE8D5B5),
     onTertiaryFixed = TokiPlayKeyIcon, onTertiaryFixedVariant = TokiPlayKeyIcon,
 )
+
+
+/** Select accent roles only; global neutral and per-artwork surfaces retain their current appearance. */
+internal fun ColorScheme.withTokiAccent(accent: ColorScheme): ColorScheme = copy(
+    primary = accent.primary, onPrimary = accent.onPrimary,
+    primaryContainer = accent.primaryContainer, onPrimaryContainer = accent.onPrimaryContainer,
+    inversePrimary = accent.inversePrimary, surfaceTint = accent.surfaceTint,
+    primaryFixed = accent.primaryFixed, primaryFixedDim = accent.primaryFixedDim,
+    onPrimaryFixed = accent.onPrimaryFixed, onPrimaryFixedVariant = accent.onPrimaryFixedVariant,
+)
+
+internal fun ColorScheme.withSeedAccent(argb: Int, dark: Boolean): ColorScheme {
+    val palette = TonalPalette.fromInt(argb)
+    fun tone(value: Int) = Color(palette.tone(value))
+    return copy(
+        primary = tone(if (dark) 80 else 40), onPrimary = tone(if (dark) 20 else 100),
+        primaryContainer = tone(if (dark) 30 else 90), onPrimaryContainer = tone(if (dark) 90 else 10),
+        inversePrimary = tone(if (dark) 40 else 80), surfaceTint = tone(if (dark) 80 else 40),
+        primaryFixed = tone(90), primaryFixedDim = tone(80),
+        onPrimaryFixed = tone(10), onPrimaryFixedVariant = tone(30),
+    )
+}

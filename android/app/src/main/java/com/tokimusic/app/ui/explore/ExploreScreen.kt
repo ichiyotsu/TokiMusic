@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,6 +46,10 @@ import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.ui.homeRecommendGridHeightDp
 import com.tokimusic.app.ui.homeRecommendPlaylistVisibleCount
 import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.LocalListGradientBlur
+import com.tokimusic.app.ui.theme.tokiListGradientBlur
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 /**
  * 探索页（2026-12-11 大改版 Phase A 新增一级区）：承接原主页的
@@ -77,6 +82,7 @@ fun ExploreScreen(
     val qqEnabled by vm.qqEnabled.collectAsState()
     val bothEnabled = listOf(neteaseEnabled, qqEnabled).count { it } >= 2
     val pullState = rememberPullToRefreshState()
+    val listBlur = if (LocalListGradientBlur.current) remember { HazeState() } else null
     PullToRefreshBox(
         isRefreshing = home.isPullRefreshing,
         onRefresh = { vm.refreshHome() },
@@ -85,7 +91,7 @@ fun ExploreScreen(
     ) {
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().then(if (listBlur == null) Modifier else Modifier.hazeSource(listBlur)),
                 contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
@@ -198,6 +204,9 @@ fun ExploreScreen(
                         }
                     }
                 }
+            }
+            if (listBlur != null) {
+                Box(Modifier.fillMaxWidth().height(topPadding + 32.dp).tokiListGradientBlur(listBlur))
             }
             Box(
                 Modifier.fillMaxWidth().height(32.dp).background(

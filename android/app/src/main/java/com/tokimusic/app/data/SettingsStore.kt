@@ -32,6 +32,15 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 浅色模式（0.1.21 第 7 项）：默认 false = 深色（原外观）。 */
     var lightMode: Boolean get() = prefs.getBoolean("light_mode", false)
         set(v) { prefs.edit().putBoolean("light_mode", v).apply() }
+    var designAccentArgb: Int?
+        get() = if (prefs.contains("design_accent_argb")) prefs.getInt("design_accent_argb", 0) else null
+        set(value) { prefs.edit().apply { if (value == null) remove("design_accent_argb") else putInt("design_accent_argb", value) }.apply() }
+    var designDynamicColor: Boolean get() = prefs.getBoolean("design_dynamic_color", false)
+        set(value) { prefs.edit().putBoolean("design_dynamic_color", value).apply() }
+    var designListBlur: Boolean get() = prefs.getBoolean("design_list_blur", false)
+        set(value) { prefs.edit().putBoolean("design_list_blur", value).apply() }
+    var designSharedMotion: Boolean get() = prefs.getBoolean("design_shared_motion", true)
+        set(value) { prefs.edit().putBoolean("design_shared_motion", value).apply() }
     // 0.1.21 第 4 项：backdropBlur 已删（玻璃固定开启，见
     // TokiMusicApp 的固定值）；旧偏好键 backdrop_blur 无人再读。
     /** 播放音质偏好：standard / higher / exhigh / lossless。 */

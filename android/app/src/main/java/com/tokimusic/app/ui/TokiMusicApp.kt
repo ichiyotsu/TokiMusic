@@ -134,6 +134,7 @@ import com.tokimusic.app.ui.settings.SettingsPage
 import androidx.compose.ui.text.font.FontWeight
 import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.theme.ThemePreferences
+import com.tokimusic.app.ui.theme.rememberSystemReduceMotion
 import com.tokimusic.app.ui.theme.TokiGlassFade
 import com.tokimusic.app.ui.theme.TokiMusicTheme
 import com.tokimusic.app.ui.theme.TokiBlurCapability
@@ -210,6 +211,10 @@ fun TokiMusicApp(
             ThemePreferences(
                 reduceMotion = vm.store.reduceMotion,
                 lightMode = vm.store.lightMode,
+                accentArgb = vm.store.designAccentArgb,
+                dynamicColor = vm.store.designDynamicColor,
+                listGradientBlur = vm.store.designListBlur,
+                sharedPageMotion = vm.store.designSharedMotion,
             ),
         )
     }
@@ -217,14 +222,24 @@ fun TokiMusicApp(
         theme = next
         vm.store.reduceMotion = next.reduceMotion
         vm.store.lightMode = next.lightMode
+        vm.store.designAccentArgb = next.accentArgb
+        vm.store.designDynamicColor = next.dynamicColor
+        vm.store.designListBlur = next.listGradientBlur
+        vm.store.designSharedMotion = next.sharedPageMotion
     }
     // 0.1.21 第 4 项：玻璃模糊开关与玻璃关的实色预设（原 TokiUI 莫奈
     // 悬浮底栏那套）一并删除——外观只剩玻璃一条路径，组件不再收
     // backdropBlur 参数，需要判断时直接看 TokiBlurCapability。
 
+    val systemReduced = rememberSystemReduceMotion()
+    val reduceMotion = theme.reduceMotion || systemReduced
+    val sharedPageMotion = theme.sharedPageMotion && !reduceMotion
     TokiMusicTheme(
-        reduceMotion = theme.reduceMotion,
+        reduceMotion = reduceMotion,
         lightMode = theme.lightMode,
+        accentArgb = theme.accentArgb,
+        dynamicColor = theme.dynamicColor,
+        listGradientBlur = theme.listGradientBlur,
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
         var showSearch by rememberSaveable { mutableStateOf(false) }
@@ -369,15 +384,15 @@ fun TokiMusicApp(
         // interrupted scrolls. Reduce Motion removes the lift and snaps visibility.
         val headerProgress by animateFloatAsState(
             targetValue = if (topDetailHeaderVisible) 1f else 0f,
-            animationSpec = if (theme.reduceMotion) snap() else TokiMotion.fade(),
+            animationSpec = if (reduceMotion) snap() else TokiMotion.fade(),
             label = "detailHeaderVisibility",
         )
-        val headerAlpha = if (theme.reduceMotion) {
+        val headerAlpha = if (reduceMotion) {
             if (topDetailHeaderVisible) 1f else 0f
         } else {
             headerProgress.coerceIn(0f, 1f)
         }
-        val headerOffsetY = if (theme.reduceMotion) 0f else
+        val headerOffsetY = if (reduceMotion) 0f else
             with(density) { -8.dp.toPx() } * (1f - headerAlpha)
         val profile by vm.profile.collectAsState()
         // 0.1.13 第 18 项：自定义头像（头像入口也显示自定义头像）。
@@ -808,7 +823,7 @@ fun TokiMusicApp(
                         // 内容点击/竖滚不受影响。跟手 (0.85,0.08) 平滑，
                         // 松手投影判定（swipeBackShouldPop，系数 0.099）。
                         val swipeBackGesture = if (isSecondLevel && !showPlayer && onBack != null && !systemEdgeGesture) {
-                            Modifier.pointerInput(pageKey, theme.reduceMotion) {
+                            Modifier.pointerInput(pageKey, reduceMotion) {
                                 val edgePx = 32.dp.toPx()
                                 val widthPx = size.width.toFloat()
                                 awaitPointerEventScope {
@@ -854,7 +869,7 @@ fun TokiMusicApp(
                                                 }
                                                 if (tracking) {
                                                     change.consume()
-                                                    if (!theme.reduceMotion) {
+                                                    if (!reduceMotion) {
                                                         val target = dx.coerceIn(0f, widthPx)
                                                         swipeScope.launch {
                                                             swipeOffset.animateTo(target, TokiMotion.follow())
@@ -870,7 +885,7 @@ fun TokiMusicApp(
                                                 velocityDpPerSec = velocityPx / this@pointerInput.density,
                                                 screenWidthDp = widthPx / this@pointerInput.density,
                                             )
-                                            if (theme.reduceMotion) {
+                                            if (reduceMotion) {
                                                 // Keep edge-back available without its motion preview.
                                                 if (shouldPop) currentOnBack?.invoke()
                                             } else if (shouldPop) {
@@ -934,7 +949,7 @@ fun TokiMusicApp(
                                         }
                                         // Cirro 校准：sheet 展开时底层页
                                         // scale 1-0.08p（Pad 不适用，p 恒 0）。
-                                        val sheetP = if (pad || theme.reduceMotion) 0f else playerSheetProgress.value
+                                        val sheetP = if (pad || reduceMotion) 0f else playerSheetProgress.value
                                         val predScale = predictiveBackScale(predP)
                                         scaleX = (1f - 0.08f * sheetP) * predScale
                                         scaleY = (1f - 0.08f * sheetP) * predScale
@@ -970,10 +985,10 @@ fun TokiMusicApp(
                                         // 由 sharedBounds 从卡片边界扩张（见详情分支与
                                         // PlaylistCard），页面本体只淡入淡出，避免与
                                         // 边界动画双重位移；Pad 不启用、仍走下方原分支。
-                                        val toPlaylistHero = !pad && (targetState as? String)?.startsWith("playlist:") == true
-                                        val fromPlaylistHero = !pad && (initialState as? String)?.startsWith("playlist:") == true
+                                        val toPlaylistHero = !pad && sharedPageMotion && (targetState as? String)?.startsWith("playlist:") == true
+                                        val fromPlaylistHero = !pad && sharedPageMotion && (initialState as? String)?.startsWith("playlist:") == true
                                         when {
-                                            theme.reduceMotion -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                                            reduceMotion -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
                                             // 第六轮第 13 项：播放器面板从 MiniPlayer 处弹出——
                                             // 缩放 0.95→1 + 淡入 + 弹簧；关闭反向（缩放 1→0.95 +
                                             // 淡出，取代原来的底部滑出）。0.1.18 第 6 项：弹簧
@@ -1181,7 +1196,7 @@ fun TokiMusicApp(
                                         // 不再改变详情几何；手机走 hero 分支。
                                         (key as? String)?.startsWith("playlist:") == true -> {
                                             val pid = (key as String).removePrefix("playlist:").toLong()
-                                            if (!pad && !theme.reduceMotion) {
+                                            if (!pad && sharedPageMotion) {
 
                                                 // 本轮（0144）T3：手机版详情页根 = sharedBounds
                                                 // 目标（与主页推荐歌单卡同键 HeroMotion.
@@ -1267,8 +1282,8 @@ fun TokiMusicApp(
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             // 本轮（0144）T3：共享转场作用域（仅手机
                                             // 形态下传给推荐歌单卡；Pad 传 null）。
-                                            heroSharedScope = if (pad || theme.reduceMotion) null else this@SharedTransitionLayout,
-                                            heroVisibilityScope = if (pad || theme.reduceMotion) null else pageAnimScope,
+                                            heroSharedScope = if (pad || !sharedPageMotion) null else this@SharedTransitionLayout,
+                                            heroVisibilityScope = if (pad || !sharedPageMotion) null else pageAnimScope,
                                             onOpenArtist = { artistId = it },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
                                             onOpenQqArtist = { qqArtistMid = it },
@@ -1281,8 +1296,8 @@ fun TokiMusicApp(
                                             vm, topPadding, bottomPadding,
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
-                                            heroSharedScope = if (pad || theme.reduceMotion) null else this@SharedTransitionLayout,
-                                            heroVisibilityScope = if (pad || theme.reduceMotion) null else pageAnimScope,
+                                            heroSharedScope = if (pad || !sharedPageMotion) null else this@SharedTransitionLayout,
+                                            heroVisibilityScope = if (pad || !sharedPageMotion) null else pageAnimScope,
                                             onOpenArtist = { artistId = it },
                                             onOpenQqArtist = { qqArtistMid = it },
                                             pad = pad,
@@ -1451,9 +1466,9 @@ fun TokiMusicApp(
         // 透明度 tween200，退场 tween150 FastOutLinearIn。
         AnimatedVisibility(
             visible = showMiniPro,
-            enter = if (theme.reduceMotion) EnterTransition.None else
+            enter = if (reduceMotion) EnterTransition.None else
                 slideInVertically(TokiMotion.surfaceEnter()) { -it } + fadeIn(TokiMotion.scrimTween()),
-            exit = if (theme.reduceMotion) ExitTransition.None else
+            exit = if (reduceMotion) ExitTransition.None else
                 slideOutVertically(TokiMotion.exitTween()) { -it } + fadeOut(TokiMotion.exitTween()),
             label = "miniPlayerPro",
         ) {
