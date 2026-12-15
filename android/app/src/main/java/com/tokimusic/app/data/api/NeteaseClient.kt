@@ -231,8 +231,11 @@ class NeteaseClient(
         data: JSONObject,
         crypto: Crypto,
         skipAuthCookie: Boolean = false,
+        expectedLoginCookie: String? = null,
     ): DirectResponse = withContext(Dispatchers.IO) {
+        if (expectedLoginCookie != null) check(store.cookie == expectedLoginCookie)
         ensureAnonymousIfNeeded()
+        if (expectedLoginCookie != null) check(store.cookie == expectedLoginCookie)
         val ctx = cookieContext(uri, skipAuthCookie)
         val csrf = ctx["__csrf"] ?: ""
         val (url, body, headers) = when (crypto) {
@@ -737,6 +740,65 @@ class NeteaseClient(
                     ?: AppStrings.getOrFallback(R.string.err_request_failed, "请求失败，请重试"),
             )
         }
+    }
+
+    // Account-scoped relationships and ordinary private-message delivery. No new
+    // client identity or permission bypass; only the current, existing login.
+    // Network shape verified against the archived API Enhanced upstream modules
+    // user_follows.js, user_followeds.js and send_text.js.
+    override suspend fun listenTogetherFriends(uid: Long): List<LtUser> {
+        require(uid > 0)
+        val accountCookie = store.cookie
+        check(accountCookie.isNotBlank())
+        val limit = 100
+        suspend fun readList(key: String, endpoint: String, isFollowers: Boolean): List<LtUser> {
+            val people = linkedMapOf<Long, LtUser>()
+            var offset = 0
+            // TokiMusic must not poll social lists: one finite pass at user request.
+            repeat(100) {
+                check(store.cookie == accountCookie)
+                val body = if (isFollowers) {
+                    post(endpoint, obj(
+                        "userId" to uid, "time" to "0", "limit" to limit,
+                        "offset" to offset, "getcounts" to "true",
+                    ), Crypto.EAPI, expectedLoginCookie = accountCookie).body
+                } else {
+                    post(endpoint, obj("offset" to offset, "limit" to limit, "order" to true),
+                        Crypto.WEAPI, expectedLoginCookie = accountCookie).body
+                }
+                requireLtOk(body)
+                check(store.cookie == accountCookie)
+                val page = parseLtFriendPage(body, key, limit) ?: throw ltFriendsPayloadError()
+                val previousSize = people.size
+                page.users.forEach { person -> people.putIfAbsent(person.userId, person) }
+                if (!page.more) return people.values.toList()
+                if (page.consumed == 0 || people.size == previousSize) throw ltFriendsPayloadError()
+                offset += page.consumed
+            }
+            throw ltFriendsPayloadError()
+        }
+        val following = readList("follow", "/api/user/getfollows/$uid", isFollowers = false)
+        if (following.isEmpty()) return emptyList()
+        val followers = readList("followeds", "/api/user/getfolloweds/$uid", isFollowers = true)
+        return ltMutualFriends(uid, following, followers)
+    }
+
+    private fun ltFriendsPayloadError() = ApiException(
+        ApiErrorKind.Unknown,
+        message = AppStrings.getOrFallback(R.string.err_netease_unparsable, "网易返回了无法解析的内容"),
+    )
+
+    override suspend fun listenTogetherSendInvite(friendUid: Long, shareLink: String) {
+        require(friendUid > 0 && ltSafeOutboundInvite(shareLink))
+        val accountCookie = store.cookie
+        check(accountCookie.isNotBlank())
+        val body = post(
+            "/api/msg/private/send",
+            obj("type" to "text", "msg" to shareLink, "userIds" to "[$friendUid]"),
+            Crypto.EAPI,
+            expectedLoginCookie = accountCookie,
+        ).body
+        requireLtOk(body)
     }
 
     override suspend fun listenTogetherCreate(): String {

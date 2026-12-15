@@ -46,6 +46,8 @@ interface NeteaseApi {
     suspend fun lyric(id: Long): LyricPayload         // /lyric/new preferred, /lyric fallback (also when /lyric/new answers empty)
     // 一起听（本轮 0146；上游 module/listentogether_* + 官方主机参考页
     // public/listen_together_host.html 核对，模型与解析在 ListenTogether.kt）。
+    suspend fun listenTogetherFriends(uid: Long): List<LtUser>
+    suspend fun listenTogetherSendInvite(friendUid: Long, shareLink: String)
     suspend fun listenTogetherCreate(): String        // /api/listen/together/room/create (eapi) -> roomId
     suspend fun listenTogetherStatus(): LtStatus      // /api/listen/together/status/get (weapi)
     suspend fun listenTogetherRoomCheck(roomId: String): LtRoomCheck // /api/listen/together/room/check (eapi)

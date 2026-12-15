@@ -67,6 +67,25 @@ class ListenTogetherParseTest {
         assertTrue(nested.inRoom)
     }
 
+    @Test fun relationshipsOnlyShowMutualNonSelfAccountsAndDeduplicate() {
+        val followers = listOf(LtUser(7), LtUser(17), LtUser(4))
+        val following = listOf(LtUser(4), LtUser(7, "A"), LtUser(7, "duplicate"), LtUser(19))
+        assertEquals(listOf(LtUser(7, "A")), ltMutualFriends(4, following, followers))
+        val page = parseLtFriendPage(JSONObject(
+            """{"follow":[{"userId":7,"nickname":"A","avatarUrl":"https://p1.music.126.net/a"}],"more":true}""",
+        ), "follow", 100)
+        assertEquals(LtFriendPage(listOf(LtUser(7, "A", "https://p1.music.126.net/a")), 1, true), page)
+        assertNull(parseLtFriendPage(JSONObject("""{"data":{}}"""), "follow", 100))
+    }
+
+    @Test fun outboundDirectMessageOnlyContainsAnOfficialInviteLink() {
+        val invite = buildLtShareLink(8, "123", 7)
+        assertTrue(ltSafeOutboundInvite(invite))
+        assertFalse(ltSafeOutboundInvite(invite.replace("st.music.163.com", "evil.example")))
+        assertFalse(ltSafeOutboundInvite(invite + "&redirect=https://other.example"))
+        assertFalse(ltSafeOutboundInvite(invite.replace("inviterId=7", "inviterId=0")))
+    }
+
     @Test fun roomCheckPlayInfoNested() {
         val body = JSONObject(
             """{"code":200,"data":{

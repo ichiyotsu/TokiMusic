@@ -452,11 +452,14 @@ private fun LyricLineRow(
     karaokeHighlight: Boolean = true,
     onSeek: (Long) -> Unit = {},
 ) {
+    val romaji = line.romaji?.takeIf { showRomaji && it.isNotBlank() }
+    // Only the original has source-provided per-word timings.
+    val timedColor = if (romaji == null) textColor else dimColor
     val showTimedWords = isActive && karaokeHighlight && remember(line) { line.hasTimedWords() }
     val lyricText = if (showTimedWords) {
         val position = posState.value
-        remember(line, position, textColor, reduceMotion) {
-            val unsung = textColor.copy(alpha = textColor.alpha * 0.58f)
+        remember(line, position, timedColor, reduceMotion) {
+            val unsung = timedColor.copy(alpha = timedColor.alpha * 0.58f)
             buildAnnotatedString {
                 line.words.forEachIndexed { index, word ->
                     val progress = if (reduceMotion) {
@@ -464,7 +467,7 @@ private fun LyricLineRow(
                     } else {
                         YrcParser.wordProgress(word, position, YrcParser.effectiveWordDurationMs(line, index))
                     }
-                    withStyle(SpanStyle(color = lerp(unsung, textColor, progress))) { append(word.text) }
+                    withStyle(SpanStyle(color = lerp(unsung, timedColor, progress))) { append(word.text) }
                 }
             }
         }
@@ -514,9 +517,6 @@ private fun LyricLineRow(
                 renderEffect = if (blurPx > 0f) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
             },
     ) {
-        // The original lyric is always the same main line. Optional phonetics and
-        // translation add subordinate rows below it, without restyling the original.
-        val romajiShown = showRomaji && !line.romaji.isNullOrBlank()
         val translationShown = showTranslation && !line.translation.isNullOrBlank()
         val mainColor = if (isActive) textColor
             else textColor.copy(alpha = if (isPlayed) 0.75f else 0.85f)
@@ -526,35 +526,39 @@ private fun LyricLineRow(
             Modifier.fillMaxWidth().padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            TokiText(
-                lyricText,
+            val primaryStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
+            val secondaryStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp)
+            val measurePrimary: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { result ->
+                textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
+            }
+            if (romaji != null) TokiText(
+                romaji,
                 textAlign = TextAlign.Start,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+                style = primaryStyle,
                 fontWeight = FontWeight.Bold,
-                fontFamily = fontFamily,
+                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(romaji, InterFamily),
                 color = mainColor,
                 maxLines = Int.MAX_VALUE,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier.fillMaxWidth(),
-                onTextLayout = { result ->
-                    textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
-                },
+                onTextLayout = measurePrimary,
             )
-            if (romajiShown) TokiText(
-                line.romaji!!,
+            TokiText(
+                lyricText,
                 textAlign = TextAlign.Start,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                style = if (romaji == null) primaryStyle else secondaryStyle,
                 fontWeight = FontWeight.Bold,
-                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.romaji!!, InterFamily),
-                color = smallColor,
+                fontFamily = fontFamily,
+                color = if (romaji == null) mainColor else smallColor,
                 maxLines = Int.MAX_VALUE,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier.fillMaxWidth(),
+                onTextLayout = if (romaji == null) measurePrimary else null,
             )
             if (translationShown) TokiText(
                 line.translation!!,
                 textAlign = TextAlign.Start,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                style = secondaryStyle,
                 fontWeight = FontWeight.Bold,
                 fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.translation!!, InterFamily),
                 color = smallColor,

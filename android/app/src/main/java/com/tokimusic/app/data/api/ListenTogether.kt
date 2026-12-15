@@ -136,6 +136,28 @@ fun parseLtCreatedRoomId(body: JSONObject): String? {
     return roomIdString(data.optObjOrNull("roomInfo")) ?: roomIdString(data)
 }
 
+/** Each endpoint returns the selected account's own relationship list. */
+internal data class LtFriendPage(val users: List<LtUser>, val consumed: Int, val more: Boolean)
+
+internal fun parseLtFriendPage(body: JSONObject, key: String, pageSize: Int): LtFriendPage? {
+    val array = body.optJSONArray(key) ?: return null
+    val more = if (body.has("more") && !body.isNull("more")) body.optBoolean("more")
+        else array.length() >= pageSize
+    return LtFriendPage(parseLtUsers(array).filter { it.userId > 0 }, array.length(), more)
+}
+
+internal fun ltMutualFriends(uid: Long, following: List<LtUser>, followers: List<LtUser>): List<LtUser> {
+    val followerIds = followers.mapTo(hashSetOf()) { it.userId }
+    return following.filter { it.userId > 0 && it.userId != uid && it.userId in followerIds }.distinctBy { it.userId }
+}
+
+internal fun ltSafeOutboundInvite(link: String): Boolean {
+    val uri = runCatching { java.net.URI(link) }.getOrNull() ?: return false
+    return uri.scheme == "https" && uri.host == "st.music.163.com" && uri.port == -1 &&
+        uri.userInfo == null && uri.fragment == null && uri.rawPath == "/listen-together/share/" &&
+        Regex("songId=[0-9]+&roomId=[A-Za-z0-9_-]+&inviterId=[1-9][0-9]*").matches(uri.rawQuery.orEmpty())
+}
+
 /** status/get 响应（参考页：data.inRoom、data.roomInfo.roomUsers）。 */
 fun parseLtStatus(body: JSONObject): LtStatus {
     if (body.has("code") && body.optInt("code") != 200) return LtStatus(false, confirmed = false)
