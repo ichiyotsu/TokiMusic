@@ -74,6 +74,7 @@ import com.tokimusic.desktop.ui.OnboardingCanvas
 import com.tokimusic.desktop.ui.STARTUP_BRAND_MILLIS
 import com.tokimusic.desktop.ui.StartupSetup
 import com.tokimusic.desktop.ui.onboardingKind
+import com.tokimusic.desktop.update.APP_PACKAGE_NAME
 import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
@@ -192,7 +193,7 @@ private fun runApp() {
     if (showSplash) {
         Window(
             onCloseRequest = closeApp,
-            title = "TokiMusic",
+            title = APP_PACKAGE_NAME,
             state = rememberWindowState(
                 position = WindowPosition(Alignment.Center),
                 size = DpSize(480.dp, 250.dp),
@@ -226,7 +227,7 @@ private fun runApp() {
     DisposableEffect(state) { onDispose { state.dispose() } }
     Window(
         onCloseRequest = closeApp,
-        title = "TokiMusic",
+        title = APP_PACKAGE_NAME,
         state = windowState,
         icon = painterResource("icon.png"),
         decoration = WindowDecoration.Undecorated(),

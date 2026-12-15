@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$Launcher
+    [string]$Launcher,
+    [string]$ExpectedTitle = "TokiMusic"
 )
 $ErrorActionPreference = 'Stop'
 Add-Type @"
@@ -60,13 +61,13 @@ try {
         # Packaged launchers can create an app child process. Match the candidate's
         # window title and verify a different PID points to the exact candidate executable.
         $windows = @([TokiWindowProbe]::Find(0) | Where-Object {
-            $_.ProcessId -eq $process.Id -or ($_.Title -eq "TokiMusic" -and
+            $_.ProcessId -eq $process.Id -or ($_.Title -eq $ExpectedTitle -and
                 (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).Path -eq $exe)
         })
         foreach ($w in $windows) {
             $label = "HWND $($w.Handle): $($w.Width)x$($w.Height) $($w.Title)"
             if ($observed.Add($label)) { Write-Host "$($clock.ElapsedMilliseconds)ms $label" }
-            if ($w.Title -ne "TokiMusic" -or $w.Height -le 0) { continue }
+            if ($w.Title -ne $ExpectedTitle -or $w.Height -le 0) { continue }
             $aspect = $w.Width / $w.Height
             if ($aspect -ge 1.8 -and $aspect -le 2.05 -and $splashHandle -eq [IntPtr]::Zero) {
                 $splashHandle = $w.Handle
