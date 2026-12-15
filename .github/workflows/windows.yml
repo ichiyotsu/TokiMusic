@@ -7,7 +7,7 @@ name: Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main, akiho/windows-pad-stabilize, akiho/package-test-261013]
+    branches: [main, akiho/windows-pad-stabilize, akiho/package-test-261015]
     paths:
       - "windows/**"
       - "shared/player/**"
@@ -17,8 +17,8 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      ORG_GRADLE_PROJECT_tokiTestBuild: ${{ github.ref == 'refs/heads/akiho/package-test-261013' && 'true' || 'false' }}
-      TOKI_WINDOWS_PACKAGE: ${{ github.ref == 'refs/heads/akiho/package-test-261013' && 'TokiMusicTest' || 'TokiMusic' }}
+      ORG_GRADLE_PROJECT_tokiTestBuild: ${{ github.ref == 'refs/heads/akiho/package-test-261015' && 'true' || 'false' }}
+      TOKI_WINDOWS_PACKAGE: ${{ github.ref == 'refs/heads/akiho/package-test-261015' && 'TokiMusicTest' || 'TokiMusic' }}
     defaults:
       run:
         working-directory: windows
@@ -50,7 +50,7 @@ jobs:
           if ($plugins -lt 10) { throw "libVLC plugins folder looks empty ($plugins dlls)" }
           Write-Host "bundled libVLC OK: $plugins plugin dlls"
       - name: Verify splash and main window
-        if: github.ref == 'refs/heads/akiho/windows-pad-stabilize' || github.ref == 'refs/heads/akiho/package-test-261013'
+        if: github.ref == 'refs/heads/akiho/windows-pad-stabilize' || github.ref == 'refs/heads/akiho/package-test-261015'
         shell: pwsh
         run: |
           $package = $env:TOKI_WINDOWS_PACKAGE
@@ -65,8 +65,8 @@ jobs:
             windows/build/compose/binaries/main-release/msi/*.msi
           if-no-files-found: error
 
-  tag-test-261013:
-    if: github.repository == 'ichiyotsu/tokimusic' && github.ref == 'refs/heads/akiho/package-test-261013'
+  stage-test-261015:
+    if: github.repository == 'ichiyotsu/tokimusic' && github.ref == 'refs/heads/akiho/package-test-261015'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -77,7 +77,7 @@ jobs:
           ref: ${{ github.sha }}
       - name: Tag exactly this verified build without moving any existing tag
         env:
-          TAG: test-261013
+          TAG: test-261015
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -88,3 +88,19 @@ jobs:
             git tag "$TAG" "$GITHUB_SHA"
             git push origin "refs/tags/$TAG"
           fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: tokimusic-windows-installers
+          path: verified-installers
+      - name: Stage the checked Test EXE in an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ichiyotsu/tokimusic
+        run: |
+          set -euo pipefail
+          mapfile -t installers < <(find verified-installers -type f -name TokiMusicTest-26.12.16.exe)
+          test "${#installers[@]}" = 1
+          test "$(head -c 2 "${installers[0]}")" = MZ
+          cp "${installers[0]}" TokiMusicTest-261015.exe
+          sha256sum TokiMusicTest-261015.exe
+          gh release create test-261015 TokiMusicTest-261015.exe --verify-tag --draft --prerelease --latest=false --title Test261015 --notes '测试版安装包，可能包含恶性Bug。请谨慎下载体验，还是建议安装常规更新版本哦。'
