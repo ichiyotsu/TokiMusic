@@ -399,7 +399,7 @@ internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
                 style = if (indexWidth != null) indexStyle.copy(fontFeatureSettings = "tnum") else indexStyle,
                 color = rowSubtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(indexWidth ?: 28.dp),
-                textAlign = if (indexWidth != null) TextAlign.End else null,
+                textAlign = if (indexWidth != null) TextAlign.Start else null,
                 maxLines = 1,
                 softWrap = false,
             )

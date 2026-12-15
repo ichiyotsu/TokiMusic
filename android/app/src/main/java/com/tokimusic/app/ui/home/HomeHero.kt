@@ -56,7 +56,8 @@ import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
 
-private val HeroActionShape = RoundedCornerShape(24.dp)
+private val HeroActionRadius = 24.dp
+private val HeroActionShape = RoundedCornerShape(HeroActionRadius)
 private val HeroActionGutter = 6.dp
 
 internal enum class HomeHeroMode { Resume, GrantAudio, ScanLocal, OpenLibrary, Search }
@@ -247,21 +248,30 @@ private fun heroSilhouette(px: Float, rtl: Boolean, notch: Boolean, press: Float
         val h = size.height
         val sm = minOf(24f * px, w * .10f, h * .18f)
         val lg = minOf((58f - 5f * press) * px, w * .24f, h * .40f)
-        // The action is flush with the outer edges; retain only the inner gutter.
-        val clearance = HeroActionGutter.value
-        val indent = if (notch) (ExpressiveActionHeight.value + clearance + 16f) * px else sm
-        val notchWidth = (ExpressiveActionWidth.value + clearance) * px
+        val actionGap = HeroActionGutter.value * px
+        val actionRadius = HeroActionRadius.value * px
+        val notchTop = h - ExpressiveActionHeight.value * px - actionGap
+        val notchStart = w - ExpressiveActionWidth.value * px - actionGap
+        val notchRadius = actionRadius + actionGap
         val direction = if (rtl) -1f else 1f
         val origin = if (rtl) w else 0f
         fun x(value: Float) = origin + direction * value
         moveTo(x(sm), 0f)
         lineTo(x(w - lg), 0f)
         quadraticBezierTo(x(w), 0f, x(w), lg)
-        if (notch && h > 117f * px && w > notchWidth + 100f * px) {
-            lineTo(x(w), h - indent + 7f * px)
-            cubicTo(x(w), h - indent + 18f * px, x(w - 24f * px), h - indent + 16f * px, x(w - 44f * px), h - indent + 16f * px)
-            cubicTo(x(w - notchWidth + 10f * px), h - indent + 16f * px, x(w - notchWidth), h - 44f * px, x(w - notchWidth), h - 24f * px)
-            cubicTo(x(w - notchWidth), h - 9f * px, x(w - notchWidth - 1f * px), h, x(w - notchWidth - 17f * px), h)
+        if (notch && h > 117f * px && notchStart > 100f * px) {
+            // An outward offset of the action's rounded corner keeps the gap
+            // identical above, on the start edge, and around their shared bend.
+            val edgeRadius = 9f * px
+            val arcX = notchStart + notchRadius
+            val arcY = notchTop + notchRadius
+            val tangent = notchRadius * 0.55228475f
+            lineTo(x(w), notchTop - edgeRadius)
+            quadraticBezierTo(x(w), notchTop, x(w - edgeRadius), notchTop)
+            lineTo(x(arcX), notchTop)
+            cubicTo(x(arcX - tangent), notchTop, x(notchStart), arcY - tangent, x(notchStart), arcY)
+            lineTo(x(notchStart), h - edgeRadius)
+            quadraticBezierTo(x(notchStart), h, x(notchStart - edgeRadius), h)
         } else {
             lineTo(x(w), h - sm)
             quadraticBezierTo(x(w), h, x(w - sm), h)
