@@ -11,11 +11,11 @@ plugins {
 group = "com.tokimusic"
 // Preview packaging is opt-in so this branch can never change the standard package identity by accident.
 val testBuild = providers.gradleProperty("tokiTestBuild").map(String::toBooleanStrict).orElse(false).get()
-version = if (testBuild) "261013" else "0.2.0"
+version = if (testBuild) "261014" else "0.2.0"
 val appVersion = version.toString()
 val appPackageName = if (testBuild) "TokiMusicTest" else "TokiMusic"
 // The public Test code and MSI upgrade version intentionally differ.
-val installerUpgradeVersion = if (testBuild) "26.12.14" else "0.2.0"
+val installerUpgradeVersion = if (testBuild) "26.12.15" else "0.2.0"
 
 // Compile the same Compose wide layouts and queue rules as the Android app.
 kotlin.sourceSets.named("main") {

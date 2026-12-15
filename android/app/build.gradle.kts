@@ -52,8 +52,8 @@ android {
         minSdk = 36
         targetSdk = 36
         // Supersedes the withdrawn 0.2.0 build (33) without uninstalling it.
-        versionCode = 261215
-        versionName = "261013"
+        versionCode = 261216
+        versionName = "261014"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
