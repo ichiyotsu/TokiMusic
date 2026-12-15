@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.LocalReduceMotion
+import com.tokimusic.app.ui.theme.LocalSheetCardBlurEnabled
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.TokiSheetGlassStyle
@@ -167,6 +168,7 @@ private fun TokiTwoDetentSheet(
     val scope = rememberCoroutineScope()
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     var closing by remember { mutableStateOf(false) }
+    var enteringQuickly by remember { mutableStateOf(quickEntrance && !reduceMotion) }
     var contentHeightPx by remember { mutableStateOf<Int?>(null) }
     val onContentHeightChanged = remember { { pixels: Int? ->
         contentHeightPx = pixels?.takeIf { it > 0 }
@@ -177,14 +179,18 @@ private fun TokiTwoDetentSheet(
     val animatedBound = remember { Animatable(0f) }
     var hasMeasuredContent by remember { mutableStateOf(false) }
     LaunchedEffect(reduceMotion, openingOffset) {
-        if (!closing) {
-            if (reduceMotion) offset.snapTo(openingOffset)
-            else if (offset.value == 1f) {
-                val entrance = if (quickEntrance) {
-                    tween<Float>(durationMillis = 150, easing = Easing(::quickSheetEntranceFraction))
-                } else TokiMotion.surfaceEnter()
-                offset.animateTo(openingOffset, entrance)
+        try {
+            if (!closing) {
+                if (reduceMotion) offset.snapTo(openingOffset)
+                else if (offset.value == 1f) {
+                    val entrance = if (quickEntrance) {
+                        tween<Float>(durationMillis = 150, easing = Easing(::quickSheetEntranceFraction))
+                    } else TokiMotion.surfaceEnter()
+                    offset.animateTo(openingOffset, entrance)
+                }
             }
+        } finally {
+            enteringQuickly = false
         }
     }
     val dismissAnimated: () -> Unit = {
@@ -335,7 +341,12 @@ private fun TokiTwoDetentSheet(
                         ),
                     )
                 }
-                CompositionLocalProvider(LocalFloatingSheetContentHeight provides onContentHeightChanged) {
+                CompositionLocalProvider(
+                    LocalFloatingSheetContentHeight provides onContentHeightChanged,
+                    // Keep the outer frost live while the viewport changes size.
+                    // Cards keep their tinted glaze, but only start sampling once settled.
+                    LocalSheetCardBlurEnabled provides (!enteringQuickly || reduceMotion),
+                ) {
                     content()
                 }
             }

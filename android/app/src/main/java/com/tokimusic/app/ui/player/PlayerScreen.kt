@@ -1615,58 +1615,105 @@ fun PlayerScreen(
             val flightFrom = flightFromRect
             val flightTo = flightToRect
             if (flightFrom != null && flightTo != null) {
-                val p = coverFlight.value
-                val r = Rect(
-                    flightFrom.left + (flightTo.left - flightFrom.left) * p,
-                    flightFrom.top + (flightTo.top - flightFrom.top) * p,
-                    flightFrom.right + (flightTo.right - flightFrom.right) * p,
-                    flightFrom.bottom + (flightTo.bottom - flightFrom.bottom) * p,
+                LyricCoverFlightArtwork(
+                    song = song,
+                    from = flightFrom,
+                    to = flightTo,
+                    coverCorner = coverCorner,
+                    progress = { coverFlight.value },
+                    modifier = Modifier.align(AbsoluteAlignment.TopLeft),
                 )
-                Box(
-                    Modifier.offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
-                        .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() })
-                        .clip(RoundedCornerShape(coverCorner))
-                        .background(Color.Black.copy(alpha = 0.3f)),
-                ) {
-                    AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
-                }
             }
-            // 第 14 项歌名飞行覆盖层：歌名/歌手自控制簇大标题位
-            // 缓动上移至顶部行标题位（字号同步线性插值），与封面
-            // 同一缓动时钟；两处真标题飞行期间隐形。
             val titleFrom = titleFromRect
             val titleTo = titleToRect
             if (titleFrom != null && titleTo != null) {
-                val p = coverFlight.value
-                val tx = titleFrom.left + (titleTo.left - titleFrom.left) * p
-                val ty = titleFrom.top + (titleTo.top - titleFrom.top) * p
-                val titleSp = if (flightToLyrics) 24f + (20f - 24f) * p else 20f + (24f - 20f) * p
-                val artistSp = if (flightToLyrics) 16f + (14f - 16f) * p else 14f + (16f - 14f) * p
-                Column(
-                    Modifier.offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
-                        .width(with(density) { (titleFrom.width + (titleTo.width - titleFrom.width) * p).toDp() }),
-                ) {
-                    TokiText(
-                        song.name,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = titleSp.sp),
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name),
-                        color = onCover,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TokiText(
-                        song.artistText,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = artistSp.sp),
-                        fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText),
-                        color = onCoverDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                LyricCoverFlightTitle(
+                    song, titleFrom, titleTo, flightToLyrics, onCover, onCoverDim,
+                    progress = { coverFlight.value },
+                )
             }
         }
 
+    }
+}
+
+/**
+ * Keep Coil's constraints fixed for the whole lyrics transition; only its layer moves.
+ * The layer scales about the center so substituting the animated rect is pixel-equivalent.
+ */
+@Composable
+private fun LyricCoverFlightArtwork(
+    song: Song,
+    from: Rect,
+    to: Rect,
+    coverCorner: Dp,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val width = maxOf(from.width, to.width).coerceAtLeast(1f)
+    val height = maxOf(from.height, to.height).coerceAtLeast(1f)
+    Box(
+        modifier
+            .size(with(density) { width.toDp() }, with(density) { height.toDp() })
+            .graphicsLayer {
+                val p = progress()
+                val targetWidth = from.width + (to.width - from.width) * p
+                val targetHeight = from.height + (to.height - from.height) * p
+                val xScale = targetWidth / size.width.coerceAtLeast(1f)
+                val yScale = targetHeight / size.height.coerceAtLeast(1f)
+                scaleX = xScale
+                scaleY = yScale
+                translationX = from.center.x + (to.center.x - from.center.x) * p - size.width / 2f
+                translationY = from.center.y + (to.center.y - from.center.y) * p - size.height / 2f
+                // Match the old physical corner instead of shrinking it with the rendered bitmap.
+                shape = RoundedCornerShape(coverCorner / minOf(xScale, yScale).coerceAtLeast(0.01f))
+                clip = true
+            }
+            .background(Color.Black.copy(alpha = 0.3f)),
+    ) {
+        AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
+    }
+}
+
+/** Preserve the type scale animation without recomposing the containing player each frame. */
+@Composable
+private fun LyricCoverFlightTitle(
+    song: Song,
+    from: Rect,
+    to: Rect,
+    toLyrics: Boolean,
+    titleColor: Color,
+    artistColor: Color,
+    progress: () -> Float,
+) {
+    val density = LocalDensity.current
+    val p = progress()
+    val tx = from.left + (to.left - from.left) * p
+    val ty = from.top + (to.top - from.top) * p
+    val titleSp = if (toLyrics) 24f + (20f - 24f) * p else 20f + (24f - 20f) * p
+    val artistSp = if (toLyrics) 16f + (14f - 16f) * p else 14f + (16f - 14f) * p
+    Column(
+        Modifier.offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+            .width(with(density) { (from.width + (to.width - from.width) * p).toDp() }),
+    ) {
+        TokiText(
+            song.name,
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = titleSp.sp),
+            fontWeight = FontWeight.Bold,
+            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name),
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TokiText(
+            song.artistText,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = artistSp.sp),
+            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText),
+            color = artistColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -2450,8 +2497,15 @@ private fun RowScope.TitleActions(
     lyricsBg: Color = buttonBg,
     onMore: () -> Unit,
 ) {
+    // Keep the hue, but separate the button surfaces from low-chroma covers.
+    // Mixing towards the paired ink naturally lightens dark palettes and
+    // deepens light ones, without dimming the symbols or the selected state.
+    val visibleButtonBg = if (buttonBg.alpha > 0.30f) {
+        lerp(buttonBg.copy(alpha = 0.96f), buttonTint.copy(alpha = 0.96f), 0.18f)
+    } else buttonBg
+    val visibleEdge = buttonTint.copy(alpha = 0.28f)
     TokiLongPressLabel(if (liked) stringResource(R.string.player_unlike) else stringResource(R.string.player_like)) {
-        CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = buttonBg, onClick = onToggleLike)
+        CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = visibleButtonBg, edge = visibleEdge, onClick = onToggleLike)
     }
     if (onLyrics != null) {
         val label = stringResource(if (lyricsSelected) R.string.player_back_to_cover else R.string.player_lyrics_label)
@@ -2460,7 +2514,8 @@ private fun RowScope.TitleActions(
             CircleArtButton(
                 Icons.Rounded.FormatQuote,
                 tint = if (lyricsSelected) lyricsTint else buttonTint,
-                bgColor = if (lyricsSelected) lyricsBg else buttonBg,
+                bgColor = if (lyricsSelected) lyricsBg else visibleButtonBg,
+                edge = if (lyricsSelected) Color.Transparent else visibleEdge,
                 label = label,
                 selection = lyricsSelected,
                 onClick = onLyrics,
@@ -2469,7 +2524,7 @@ private fun RowScope.TitleActions(
     }
     Spacer(Modifier.width(if (onLyrics == null) 12.dp else 8.dp))
     TokiLongPressLabel(stringResource(R.string.player_more)) {
-        CircleArtButton(Icons.Rounded.MoreHoriz, buttonTint, bgColor = buttonBg, onClick = onMore)
+        CircleArtButton(Icons.Rounded.MoreHoriz, buttonTint, bgColor = visibleButtonBg, edge = visibleEdge, onClick = onMore)
     }
 }
 
@@ -2483,13 +2538,16 @@ private fun CircleArtButton(
     bgColor: Color = Color.White.copy(alpha = 0.14f),
     label: String? = null,
     selection: Boolean? = null,
+    edge: Color = Color.Transparent,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         Modifier.size(size)
-            .clip(RoundedCornerShape(percent = 50))
+            .clip(shape)
             .background(bgColor)
+            .then(if (edge.alpha > 0f) Modifier.border(1.dp, edge, shape) else Modifier)
             .then(if (selection != null) Modifier.semantics { selected = selection } else Modifier)
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick)
             // 第六轮第 32 项：按压回弹（上一首/下一首、标题行喜欢/更多、恢复的

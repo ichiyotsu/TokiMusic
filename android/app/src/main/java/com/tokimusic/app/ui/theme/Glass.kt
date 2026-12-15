@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -303,6 +304,9 @@ fun tokiChromeGlassModifier(
 fun tokiSheetGlassModifier(state: HazeState, pageTint: Color? = null): Modifier =
     Modifier.tokiChromeGlass(state, veilColor = pageTint)
 
+/** Only quick sheet entrances postpone their secondary blur passes. */
+internal val LocalSheetCardBlurEnabled = compositionLocalOf { true }
+
 /** A separately frosted card: real source blur, theme glaze, and a fine rounded edge. */
 @Composable
 fun Modifier.tokiSheetButtonGlass(
@@ -316,19 +320,25 @@ fun Modifier.tokiSheetButtonGlass(
     // so the ink stays readable even over near-white or near-black artwork.
     val glaze = lerp(veilColor, if (dark) Color.Black else Color.White, if (dark) 0.28f else 0.08f)
     val edge = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (dark) 0.19f else 0.13f)
-    return clip(shape)
-        .hazeBlur(
-            input = HazeInput.Sources(state),
-            style = HazeBlurStyle {
+    val blur = if (LocalSheetCardBlurEnabled.current) {
+        val style = remember(glaze) {
+            HazeBlurStyle {
                 blurEnabled(true)
                 blurRadius(TokiGlassParams.sheetCardBlurRadius)
                 noiseFactor(TokiGlassParams.noise)
                 backgroundColor(Color.Transparent)
                 colorEffects(emptyList())
                 fallbackColorEffect(HazeColorEffect.tint(glaze))
-            },
+            }
+        }
+        Modifier.hazeBlur(
+            input = HazeInput.Sources(state),
+            style = style,
             performanceMode = HazePerformanceMode.Quality,
         )
+    } else Modifier
+    return clip(shape)
+        .then(blur)
         .background(glaze.copy(alpha = opacity))
         .border(0.5.dp, edge, shape)
 }
