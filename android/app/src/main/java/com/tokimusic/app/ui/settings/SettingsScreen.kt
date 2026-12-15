@@ -177,6 +177,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import com.tokimusic.app.ui.components.TokiGlassDropdown
+import com.tokimusic.app.ui.components.dropdownRegionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntRect
 import com.tokimusic.app.ui.components.TokiText
 
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
@@ -317,6 +320,7 @@ fun SettingsPage(
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
     val pageColor = tokiPageColor()
     val hazeState = remember { HazeState() }
+    var dropdownRegion by remember { mutableStateOf<IntRect?>(null) }
     val activeSub = sub
     val navigateBack = if (activeSub != null) backToParent else onClose
     BackHandler(enabled = active, onBack = navigateBack)
@@ -341,6 +345,7 @@ fun SettingsPage(
                     .then(if (pad) Modifier.widthIn(max = 720.dp) else Modifier)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
+                    .onGloballyPositioned { dropdownRegion = it.dropdownRegionInWindow() }
                     .hazeSource(hazeState),
             ) {
                 Box(Modifier.fillMaxSize()) {
@@ -393,7 +398,7 @@ fun SettingsPage(
                         ) { sub = it }
                         SettingsSub.General -> generalSection(vm)
                         SettingsSub.Storage -> storageSection(vm)
-                        SettingsSub.Personalize -> personalizeSection(vm, theme, onTheme)
+                        SettingsSub.Personalize -> personalizeSection(theme, onTheme, { dropdownRegion }, hazeState)
                         SettingsSub.Playback -> {
                             audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
                             item {
@@ -1305,9 +1310,10 @@ private fun LazyListScope.aboutSection(vm: AppViewModel, onCheckUpdate: () -> Un
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
-    vm: AppViewModel,
     theme: ThemePreferences,
     onTheme: (ThemePreferences) -> Unit,
+    dropdownRegion: () -> IntRect?,
+    hazeState: HazeState,
 ) {
     // 外观开关已删（第二轮第 4 项）：主题 / 动态取色 / 种子色控件
     // 随之删除。0.1.17 第 8 项：莫奈配色已删。
@@ -1346,30 +1352,35 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
         val currentLabel = AppLocale.OPTIONS.firstOrNull { it.first == language }?.second
             ?: AppLocale.OPTIONS.first().second
         SettingsSubCard(SegmentPosition.Single) {
-            Box {
-                Row(
-                    Modifier.fillMaxWidth().height(64.dp).clickable { languageMenuOpen = true },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TokiText(stringResource(R.string.settings_language), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    TokiText(currentLabel, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Icon(
-                        Icons.Rounded.ArrowDropDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(
+                Modifier.fillMaxWidth().height(64.dp).clickable { languageMenuOpen = true },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TokiText(stringResource(R.string.settings_language), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Box {
+                    Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TokiText(currentLabel, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(
+                            Icons.Rounded.ArrowDropDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TokiGlassDropdown(
+                        expanded = languageMenuOpen,
+                        onDismiss = { languageMenuOpen = false },
+                        options = AppLocale.OPTIONS,
+                        selected = AppLocale.OPTIONS.firstOrNull { it.first == language } ?: AppLocale.OPTIONS.first(),
+                        optionLabel = { it.second },
+                        region = dropdownRegion(),
+                        hazeState = hazeState,
+                        expandFromValue = true,
+                        onSelect = { (tag, _) ->
+                            language = tag
+                            AppLocale.set(context, tag)
+                        },
                     )
                 }
-                TokiGlassDropdown(
-                    expanded = languageMenuOpen,
-                    onDismiss = { languageMenuOpen = false },
-                    options = AppLocale.OPTIONS,
-                    selected = AppLocale.OPTIONS.firstOrNull { it.first == language } ?: AppLocale.OPTIONS.first(),
-                    optionLabel = { it.second },
-                    onSelect = { (tag, _) ->
-                        language = tag
-                        AppLocale.set(context, tag)
-                    },
-                )
             }
         }
     }

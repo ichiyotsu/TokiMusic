@@ -59,6 +59,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -70,6 +72,7 @@ import com.tokimusic.app.ui.components.PopupEdgeInset
 import com.tokimusic.app.ui.components.usePadPopupRegion
 import com.tokimusic.app.ui.theme.tokiSheetGlassModifier
 import com.tokimusic.app.ui.components.TokiGlassDropdown
+import com.tokimusic.app.ui.components.dropdownRegionInWindow
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import dev.chrisbanes.haze.HazeInput
@@ -123,6 +126,7 @@ internal fun SearchOverlay(
             mutableStateOf(initialSearch?.filter ?: history.firstOrNull()?.filter ?: SearchFilter.Songs)
         }
         var optionsOpen by remember { mutableStateOf(false) }
+        var dropdownRegion by remember { mutableStateOf<IntRect?>(null) }
         val menuHaze = rememberHazeState()
         var shown by remember { mutableStateOf(reduceMotion) }
         val entrance by animateFloatAsState(
@@ -156,7 +160,8 @@ internal fun SearchOverlay(
             Box(
                 Modifier.align(AbsoluteAlignment.TopRight)
                     .fillMaxHeight().fillMaxWidth(if (padRegion) PadPopupWidthFraction else 1f)
-                    .safeDrawingPadding().imePadding().padding(PopupEdgeInset),
+                    .safeDrawingPadding().imePadding().padding(PopupEdgeInset)
+                    .onGloballyPositioned { dropdownRegion = it.dropdownRegionInWindow() },
                 contentAlignment = Alignment.TopCenter,
             ) {
                 val shape = RoundedCornerShape(PopupCornerRadius)
@@ -205,6 +210,7 @@ internal fun SearchOverlay(
                                 selected = filter,
                                 optionLabel = { stringResource(it.labelRes) },
                                 onSelect = { filter = it },
+                                region = dropdownRegion,
                                 hazeState = menuHaze,
                             )
                         }
