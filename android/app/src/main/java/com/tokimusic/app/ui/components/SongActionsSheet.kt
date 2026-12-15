@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
@@ -74,6 +75,7 @@ fun SongActionsSheet(
     onToggleLike: () -> Unit,
     onAddToPlaylist: (Playlist) -> Unit,
     onRemoveFromPlaylist: () -> Unit,
+    onDownload: (() -> Unit)? = null,
     hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     val song = context.song
@@ -118,6 +120,15 @@ fun SongActionsSheet(
                         )
                         SongActionButton(label = stringResource(R.string.sheet_about), icon = Icons.Rounded.Info, tint = TokiPlayKeyIcon, onClick = { step = SongActionsStep.About }, modifier = Modifier.weight(1f))
                         SongActionButton(label = stringResource(R.string.sheet_add), icon = Icons.Rounded.PlaylistAdd, tint = TokiPlayKeyIcon, onClick = { step = SongActionsStep.Add }, modifier = Modifier.weight(1f))
+                        if (onDownload != null) {
+                            SongActionButton(
+                                label = stringResource(R.string.sheet_download_song),
+                                icon = Icons.Rounded.FileDownload,
+                                tint = TokiPlayKeyIcon,
+                                onClick = onDownload,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         if (context.isOwnPlaylist) {
                             SongActionButton(
                                 label = stringResource(R.string.sheet_delete),

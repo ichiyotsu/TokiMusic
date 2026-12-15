@@ -41,7 +41,6 @@
     <string name="settings_design_desc">ライトモードとモーション軽減、表示言語を切り替えます。</string>
     <string name="settings_audio_desc">再生音質を選び、システムの空間オーディオを切り替えます。</string>
     <string name="settings_lyrics_desc">翻訳とローマ字表示、ライブ・ロック画面・フローティング歌詞。</string>
-    <string name="settings_achievements_desc">各ソースの加入日数と記録を見て、聴いてきた道のりを振り返ります。</string>
     <string name="settings_account_desc">Googleアカウントを連携し、自分のDriveで設定とレベルを同期。</string>
     <string name="settings_general">一般</string>
     <string name="settings_sources">音楽ソース</string>
@@ -49,7 +48,6 @@
     <string name="settings_design">デザイン</string>
     <string name="settings_audio">オーディオ</string>
     <string name="settings_lyrics">歌詞</string>
-    <string name="settings_achievements">実績</string>
     <string name="settings_account">アカウント</string>
     <string name="settings_avatar_changed">アバターを変更しました</string>
     <string name="settings_avatar_change_failed">アバターの変更に失敗しました</string>
@@ -64,19 +62,8 @@
     <string name="settings_login">ログイン</string>
 
     <!-- 設定 · 実績 -->
-    <string name="settings_companion_toki_title">TokiMusicとの日々</string>
-    <string name="settings_companion_toki_desc">TokiMusicに初めてログインした日から数えた日数です。</string>
-    <string name="settings_joined_days">加入して %1$d 日</string>
     <string name="achievement_joined_label">加入日数</string>
     <string name="achievement_day_unit">日</string>
-    <string name="settings_joined_days_unknown">加入して — 日</string>
-    <string name="settings_achieved">達成済み</string>
-    <string name="settings_achieved_days_unknown">達成済み（日数不明）</string>
-    <string name="settings_join_days">加入日数</string>
-    <string name="settings_join_days_login_hint">ログインすると加入日数が表示されます</string>
-    <string name="settings_achievement_progress">進捗：%1$s</string>
-    <string name="settings_achievement_status">状態：%1$s</string>
-    <string name="settings_more_achievements">実績は今後も追加されます</string>
 
     <!-- 設定 · 一般 -->
     <string name="settings_scrobble">再生履歴を送信</string>

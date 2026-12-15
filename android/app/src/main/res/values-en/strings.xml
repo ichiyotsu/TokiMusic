@@ -41,7 +41,6 @@
     <string name="settings_design_desc">Switch light mode and reduced motion, and choose the display language.</string>
     <string name="settings_audio_desc">Choose playback quality and turn system spatial audio on or off.</string>
     <string name="settings_lyrics_desc">Translation and romaji display, plus live, lock-screen and floating lyrics.</string>
-    <string name="settings_achievements_desc">Days joined and companion records from each source, and your journey.</string>
     <string name="settings_account_desc">Bind a Google account and sync settings and level via your Drive.</string>
     <string name="settings_general">General</string>
     <string name="settings_sources">Music sources</string>
@@ -49,7 +48,6 @@
     <string name="settings_design">Design</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_lyrics">Lyrics</string>
-    <string name="settings_achievements">Achievements</string>
     <string name="settings_account">Account</string>
     <string name="settings_avatar_changed">Avatar changed</string>
     <string name="settings_avatar_change_failed">Failed to change avatar</string>
@@ -64,19 +62,8 @@
     <string name="settings_login">Log in</string>
 
     <!-- Settings · Achievements -->
-    <string name="settings_companion_toki_title">Time with TokiMusic</string>
-    <string name="settings_companion_toki_desc">Days counted from your first login in TokiMusic.</string>
-    <string name="settings_joined_days">Joined %1$d days ago</string>
     <string name="achievement_joined_label">Days joined</string>
     <string name="achievement_day_unit">days</string>
-    <string name="settings_joined_days_unknown">Joined — days ago</string>
-    <string name="settings_achieved">Achieved</string>
-    <string name="settings_achieved_days_unknown">Achieved (days unknown)</string>
-    <string name="settings_join_days">Days joined</string>
-    <string name="settings_join_days_login_hint">Log in to see your days joined</string>
-    <string name="settings_achievement_progress">Progress: %1$s</string>
-    <string name="settings_achievement_status">Status: %1$s</string>
-    <string name="settings_more_achievements">More achievements coming soon</string>
 
     <!-- Settings · General -->
     <string name="settings_scrobble">Report listening history</string>

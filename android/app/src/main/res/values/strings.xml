@@ -44,7 +44,6 @@
     <string name="settings_design_desc">切换浅色模式与减少动效，并选择界面显示所用的语言。</string>
     <string name="settings_audio_desc">选择播放音质档位，并开启或关闭系统的空间音频效果。</string>
     <string name="settings_lyrics_desc">设置翻译与罗马音显示，以及实时、锁屏和悬浮歌词。</string>
-    <string name="settings_achievements_desc">查看各来源的加入天数与陪伴记录，回顾你的听歌历程。</string>
     <string name="settings_account_desc">绑定 Google 账号，用自己的 Drive 同步设置与等级。</string>
     <string name="settings_general">通用</string>
     <string name="settings_sources">音源</string>
@@ -52,7 +51,6 @@
     <string name="settings_design">设计</string>
     <string name="settings_audio">音频</string>
     <string name="settings_lyrics">歌词</string>
-    <string name="settings_achievements">成就</string>
     <string name="settings_account">账号</string>
     <string name="settings_avatar_changed">头像已更换</string>
     <string name="settings_avatar_change_failed">头像更换失败</string>
@@ -67,19 +65,8 @@
     <string name="settings_login">登录</string>
 
     <!-- 设置 · 成就 -->
-    <string name="settings_companion_toki_title">TokiMusic 陪伴</string>
-    <string name="settings_companion_toki_desc">从第一次在 TokiMusic 登录起计算的陪伴天数。</string>
-    <string name="settings_joined_days">已加入 %1$d 天</string>
     <string name="achievement_joined_label">已加入天数</string>
     <string name="achievement_day_unit">天</string>
-    <string name="settings_joined_days_unknown">已加入 — 天</string>
-    <string name="settings_achieved">已达成</string>
-    <string name="settings_achieved_days_unknown">已达成（天数未知）</string>
-    <string name="settings_join_days">加入天数</string>
-    <string name="settings_join_days_login_hint">登录后查看加入天数</string>
-    <string name="settings_achievement_progress">进度：%1$s</string>
-    <string name="settings_achievement_status">状态：%1$s</string>
-    <string name="settings_more_achievements">更多成就即将到来</string>
 
     <!-- 设置 · 通用 -->
     <string name="settings_scrobble">听歌记录上报</string>

@@ -496,7 +496,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val localTracks: StateFlow<List<com.tokimusic.app.data.local.LocalTrack>> = _localTracks
     private val downloadBadgeDirectory = java.io.File(getApplication<android.app.Application>().filesDir, "local_import/download")
     internal val verifiedDownloadBadgeKeys: kotlinx.coroutines.flow.Flow<Set<String>> = localTracks
-        .map { com.tokimusic.app.data.local.verifiedDownloadBadgeKeys(downloadBadgeDirectory, it) }
+        .map { tracks ->
+            com.tokimusic.app.data.local.verifiedDownloadBadgeKeys(downloadBadgeDirectory, tracks) { uri ->
+                runCatching {
+                    getApplication<android.app.Application>().contentResolver.openInputStream(uri)
+                        ?.use { it.read() >= 0 } == true
+                }.getOrDefault(false)
+            }
+        }
         .distinctUntilChanged()
         .flowOn(Dispatchers.IO)
     private val _localKeys = MutableStateFlow(com.tokimusic.app.data.local.localTrackKeys(localLibraryStore.all()))
@@ -563,7 +570,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 localLibraryStore.remove(track.uri)
                 if (track.uri.startsWith("file://")) {
-                    runCatching { java.io.File(android.net.Uri.parse(track.uri).path ?: "").delete() }
+                    runCatching {
+                        val path = android.net.Uri.parse(track.uri).path ?: return@runCatching
+                        val file = java.io.File(path).canonicalFile
+                        val privateFiles = getApplication<android.app.Application>().filesDir.canonicalFile
+                        if (file.toPath().startsWith(privateFiles.toPath())) file.delete()
+                    }
                 }
                 // 本轮：导入时落盘的封面/歌词资产一并删（只认本应用
                 // 的资产目录，不碰用户文件）。
@@ -1917,9 +1929,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         MusicSource.LOCAL -> null
     }
 
+    private fun canDownload(source: MusicSource): Boolean {
+        if (source != MusicSource.NETEASE && source != MusicSource.QQ) return false
+        if (isLocalModeNow()) {
+            _userMessage.value = AppStrings.getOrFallback(R.string.msg_download_local_mode, "本地模式下无法下载，请先开启来源")
+            return false
+        }
+        if (isSourceDisabled(source)) {
+            _userMessage.value = AppStrings.getOrFallback(R.string.msg_download_source_off, "该来源已关闭，无法下载")
+            return false
+        }
+        if (source == MusicSource.QQ && (store.qqMusicId.isBlank() || store.qqMusicKey.isBlank())) {
+            _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic")
+            return false
+        }
+        return true
+    }
+
+    private val singleDownloadKeys = mutableSetOf<Pair<MusicSource, String>>()
+
+    fun downloadSong(song: Song) {
+        if (!canDownload(song.source)) return
+        val key = song.source to if (song.source == MusicSource.NETEASE) song.id.toString() else song.sourceId
+        if (!singleDownloadKeys.add(key)) return
+        viewModelScope.launch {
+            try {
+                val existing = withContext(Dispatchers.IO) {
+                    localLibraryStore.findFor(song)?.takeIf { localImporter.exists(it.uri) }
+                }
+                val saved = existing ?: downloadOneSong(song)
+                if (saved != null && existing == null) {
+                    withContext(Dispatchers.IO) { localLibraryStore.putAll(listOf(saved)) }
+                    refreshLocalTracks()
+                }
+                _userMessage.value = if (saved != null) {
+                    AppStrings.getOrFallback(R.string.msg_download_done, "下载完成：%1\$d 首", 1)
+                } else {
+                    AppStrings.getOrFallback(R.string.msg_download_all_failed, "下载失败：%1\$d 首均无法下载", 1)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _userMessage.value = AppStrings.getOrFallback(R.string.msg_download_all_failed, "下载失败：%1\$d 首均无法下载", 1)
+            } finally {
+                singleDownloadKeys.remove(key)
+            }
+        }
+    }
+
     /**
-     * 整单下载：逐首走源自身取址路由下载到 filesDir/local_import/
-     * download/，以真实 originSource/originId 登记进本地库（本地优先
+     * 整单下载：逐首走源自身取址路由，优先用已有的公开源目录，
+     * 无法写入时保存到 TokiMusic 的本地下载目录，以真实 originSource/originId 登记进本地库（本地优先
      * 播放自动命中、离线可播），歌单登记进下载歌单表并镜像到本地页。
      * 单首失败计数不中断；已在本地库且文件还在的歌跳过下载、照样进
      * 歌单。门控与播放同口径：本地模式/源关闭不可下载，QQ 需登录。
@@ -1931,18 +1991,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _userMessage.value = AppStrings.getOrFallback(R.string.msg_download_empty, "歌单暂无可下载曲目")
             return
         }
-        if (isLocalModeNow()) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_download_local_mode, "本地模式下无法下载，请先开启来源")
-            return
-        }
-        if (isSourceDisabled(source)) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_download_source_off, "该来源已关闭，无法下载")
-            return
-        }
-        if (source == MusicSource.QQ && (store.qqMusicId.isBlank() || store.qqMusicKey.isBlank())) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic")
-            return
-        }
+        if (!canDownload(source)) return
         val key = downloadProgressKey(playlist)
         if (key in _downloadProgress.value) return
         _downloadResults.value = _downloadResults.value - key
@@ -2001,8 +2050,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 下载一首歌到 download 桶并造登记条目；任何一步失败返回 null。 */
+    /** 按歌曲来源选择下载目录并造登记条目；任何一步失败返回 null。 */
     private suspend fun downloadOneSong(song: Song): com.tokimusic.app.data.local.LocalTrack? {
+        if (isSourceDisabled(song.source) || isLocalModeNow()) return null
+        if (song.source == MusicSource.QQ && (store.qqMusicId.isBlank() || store.qqMusicKey.isBlank())) return null
         val url = downloadUrlFor(song) ?: return null
         return withContext(Dispatchers.IO) {
             val ext = url.substringBefore('?').substringAfterLast('.', "").lowercase()
@@ -2012,20 +2063,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 else -> song.sourceId
             }
             val safeId = originId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-            val dir = downloadBadgeDirectory.apply { mkdirs() }
-            val file = java.io.File(dir, "dl_${song.source.name.lowercase()}_$safeId.$ext")
-            val request = okhttp3.Request.Builder().url(url).build()
-            val ok = runCatching {
-                downloadHttp.newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use false
-                    val body = resp.body ?: return@use false
-                    file.outputStream().use { out -> body.byteStream().copyTo(out) }
-                    file.length() > 0
-                }
-            }.getOrDefault(false)
-            if (!ok) {
-                runCatching { file.delete() }
-                return@withContext null
+            val app = getApplication<android.app.Application>()
+            val uploadName = "dl_${song.source.name.lowercase()}_$safeId.$ext"
+            val mime = when (ext) {
+                "flac" -> "audio/flac"
+                "m4a" -> "audio/mp4"
+                "ogg" -> "audio/ogg"
+                "wav" -> "audio/wav"
+                else -> "audio/mpeg"
+            }
+            val tree = when (song.source) {
+                MusicSource.NETEASE -> store.localTreeNetease
+                MusicSource.QQ -> store.localTreeQq
+                else -> ""
+            }
+            val staged = runCatching { java.io.File.createTempFile("toki_audio_", ".$ext", app.cacheDir) }
+                .getOrNull() ?: return@withContext null
+            val audioUri = try {
+                val request = okhttp3.Request.Builder().url(url).build()
+                val ok = runCatching {
+                    downloadHttp.newCall(request).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use false
+                        val body = resp.body ?: return@use false
+                        val expectedLength = body.contentLength()
+                        val written = staged.outputStream().use { body.byteStream().copyTo(it) }
+                        written > 0 && (expectedLength < 0 || expectedLength == written)
+                    }
+                }.getOrDefault(false)
+                if (!ok) return@withContext null
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                com.tokimusic.app.data.local.SourceDownloadDestination(app, downloadBadgeDirectory)
+                    .publish(staged, song.source, tree, uploadName, mime) ?: return@withContext null
+            } finally {
+                staged.delete()
             }
             // 封面（尽力）：下原图到 local_covers，登记其 file://。
             var coverUri = ""
@@ -2072,10 +2142,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 artist = song.artists.joinToString(" / ") { it.name },
                 album = song.albumName,
                 durationMs = song.durationMs,
-                uri = android.net.Uri.fromFile(file).toString(),
+                uri = audioUri,
                 format = ext,
                 cover = coverUri,
                 lyric = lyricPath,
+                downloadedByToki = true,
             )
         }
     }

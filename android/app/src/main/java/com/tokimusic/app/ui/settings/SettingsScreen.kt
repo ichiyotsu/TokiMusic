@@ -61,17 +61,16 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -154,11 +153,9 @@ import com.tokimusic.app.ui.components.Avatar
 import com.tokimusic.app.ui.components.TokiSlider
 import com.tokimusic.app.ui.components.TokiSwitch
 import com.tokimusic.app.ui.components.TokiDialog
-import com.tokimusic.app.ui.components.TokiStatusSheet
 import com.tokimusic.app.ui.components.SegmentPosition
 import com.tokimusic.app.ui.components.SettingsRow
 import com.tokimusic.app.ui.components.TokiLongPressLabel
-import com.tokimusic.app.ui.components.daysSince
 import com.tokimusic.app.ui.components.defaultCustomId
 import com.tokimusic.app.ui.components.positionOf
 import com.tokimusic.app.ui.components.segmentedCorners
@@ -171,7 +168,9 @@ import dev.chrisbanes.haze.hazeSource
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.components.detailListRowShape
+import com.tokimusic.app.ui.components.BetaBadge
 import com.tokimusic.app.ui.components.MusicSourceCard
+import com.tokimusic.app.ui.components.SourceActionIcon
 import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.theme.ThemePreferences
@@ -195,7 +194,7 @@ import com.tokimusic.app.ui.components.TokiText
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
 // 见一级页入口行与二级页标题行的 BetaBadge）。
-private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Achievements(R.string.settings_achievements), Account(R.string.settings_account), About(R.string.settings_about_page) }
+private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Account(R.string.settings_account), About(R.string.settings_about_page) }
 
 
 /**
@@ -286,7 +285,6 @@ fun SettingsPage(
     active: Boolean,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
-    var achievementDetailEntry by remember { mutableStateOf<JoinedDayEntry?>(null) }
     // 0.1.16 第 2 条：一级页各板块首次淡入上浮只播一次——播过的组
     // 记在这里（「我的」页面作用域）；二级页切换会重建 LazyColumn，回来
     // 时已播过的组直接显示（切换本身已有 AnimatedContent 过渡）。
@@ -298,8 +296,7 @@ fun SettingsPage(
     // 不受影响（新旧内容各拿各的状态）。
     val listStates = remember { mutableMapOf<SettingsSub?, LazyListState>() }
     val backToParent = {
-        if (sub == SettingsSub.Achievements && achievementDetailEntry != null) achievementDetailEntry = null
-        else if (sub == SettingsSub.StatusBarLyrics) sub = SettingsSub.Playback
+        if (sub == SettingsSub.StatusBarLyrics) sub = SettingsSub.Playback
         else sub = null
     }
     val profile by vm.profile.collectAsState()
@@ -320,7 +317,6 @@ fun SettingsPage(
     var availableUpdate by remember { mutableStateOf<LatestRelease?>(null) }
     var checkingForUpdate by remember { mutableStateOf(false) }
     LaunchedEffect(sub) {
-        if (sub != SettingsSub.Achievements) achievementDetailEntry = null
         if (sub != SettingsSub.About) availableUpdate = null
     }
     val updateScope = rememberCoroutineScope()
@@ -355,8 +351,7 @@ fun SettingsPage(
                 strong = true,
                 titleFontFamily = if (activeSub == null) FredokaFamily else null,
                 titleFontWeight = if (activeSub == null) FontWeight.SemiBold else null,
-                titleBadge = if (activeSub == SettingsSub.Account ||
-                    activeSub == SettingsSub.Achievements) "beta" else null,
+                titleBadge = if (activeSub == SettingsSub.Account) "beta" else null,
                 shadowAlpha = 0.8f,
             )
             Box(
@@ -455,7 +450,6 @@ fun SettingsPage(
                                 }
                             }
                         }
-                        SettingsSub.Achievements -> achievementsSection(vm) { achievementDetailEntry = it }
                         SettingsSub.Account -> accountSection(vm)
                     }
                 }
@@ -519,11 +513,6 @@ fun SettingsPage(
                     )
                 }
             }
-        }
-    }
-    if (active && sub == SettingsSub.Achievements) {
-        achievementDetailEntry?.let { entry ->
-            AchievementDetailSheet(entry, hazeState) { achievementDetailEntry = null }
         }
     }
     if (sub == SettingsSub.About) {
@@ -845,17 +834,6 @@ private fun LazyListScope.mainEntrySections(
             SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle)
             SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle)
             SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.Middle)
-            // 0.1.13 第 12 项：成就页入口（加入天数搬进成就页）。
-            val achievementsContext = LocalContext.current
-            SubRow(
-                title = stringResource(R.string.settings_achievements),
-                onClick = {
-                    Toast.makeText(achievementsContext, R.string.settings_achievements_rebuilding, Toast.LENGTH_SHORT).show()
-                },
-                position = SegmentPosition.Middle,
-                badge = "beta",
-                showChevron = false,
-            )
             // 本轮（0124）第 18 项：「Toki 账号」二级页（Google 绑定 +
             // Drive 同步）——替换 0.1.21 的「管理你的 Toki 账号」占位
             // 入口（原为只弹提示的假入口）。
@@ -932,200 +910,6 @@ private fun SubRow(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = if (selected) sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/**
- * 本轮（0127）第 6 条：beta 小徽章——与音乐等级徽章（资料库等级块 /
- * 悬浮标题栏 titleBadge）同款：surfaceContainerHigh 底、6dp 圆角、
- * labelSmall、onSurfaceVariant 字。
- */
-@Composable
-private fun BetaBadge(modifier: Modifier = Modifier) {
-    Box(
-        modifier.clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        TokiText(
-            "beta",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** 0.1.13 第 12 项：加入天数的一行（label + 天数；days 为 null 时显示“—”）。
- * 本轮（0136）第 11 条：加 joinedDateText——加入日期的数字文本
- * （yyyy-MM-dd），成就页来源列表的 X/Y 位显示它。 */
-data class JoinedDayEntry(val label: String, val iconRes: Int, val days: Int?, val joinedDateText: String? = null)
-
-/** 加入日期的数字格式（纯函数，可单测）：yyyy-MM-dd、UTC——与
- * QqQimei 的日期格式化同口径（固定时区，设备时区不影响日期）。 */
-fun formatJoinDate(epochMs: Long): String {
-    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-    fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-    return fmt.format(java.util.Date(epochMs))
-}
-
-/**
- * 0.1.13 第 12 项：成就页的加入天数行（纯函数，可单测）——
- * TokiMusic（首次登录时间起算，需 > 0 才显示）、NeteaseMusic
- * （createDays，< 0 时 days 为 null）。QQMusic 不显示：QQ 接口不返回
- * 注册时间，首次登录与手动填写两种替代均已被用户否决（2026-11-24），
- * 见 NOTES。未登录的源不显示。
- *
- * 本轮（0136）第 11 条：joinedDateText 口径——TokiMusic 是本地
- * firstLoginMs 的真实日期；NeteaseMusic 网易云不给可用注册时间
- * 戳（/api/v1/user/detail 的 createTime 恒 -1，第五轮第 24 项已
- * 实测，上游模块只是透传），日期只能由服务端 createDays 反推
- * （now − createDays 天），误差至多一天；详情页的大数字用
- * createDays 原值、不经反推。
- */
-fun joinedDaysEntries(
-    firstLoginMs: Long,
-    nowMs: Long,
-): List<JoinedDayEntry> {
-    // 2026-12-11 第 8 项：网易云等级/时长同步删除，成就只留本地
-    // TokiMusic 陪伴天数。
-    if (firstLoginMs <= 0L) return emptyList()
-    return listOf(
-        JoinedDayEntry(
-            "TokiMusic", R.drawable.ic_launcher_foreground,
-            daysSince(firstLoginMs, nowMs).toInt(),
-            joinedDateText = formatJoinDate(firstLoginMs),
-        ),
-    )
-}
-
-/** 本轮（0124）第 7 项：成就详情（纯函数，JVM 单测覆盖）——点勋章卡看详情：名称、说明、进度/解锁状态。 */
-data class AchievementDetail(
-    val title: String,
-    val description: String,
-    val progressText: String,
-    val statusText: String,
-)
-
-/**
- * 本轮（0127）第 9 条：成就详情的文案标签——默认值是简体中文
- * （既有单测锁定的口径不变），UI 层用 stringResource 拼当前
- * 语言的标签传入，纯函数本身不依赖 Android 资源。
- */
-data class AchievementLabels(
-    val tokiTitle: String = "TokiMusic 陪伴",
-    val tokiDesc: String = "从第一次在 TokiMusic 登录起计算的陪伴天数。",
-    val joinedDaysTemplate: String = "已加入 %1\$d 天",
-    val joinedDaysUnknown: String = "已加入 — 天",
-    val achieved: String = "已达成",
-    val achievedDaysUnknown: String = "已达成（天数未知）",
-)
-
-fun achievementDetail(entry: JoinedDayEntry, labels: AchievementLabels = AchievementLabels()): AchievementDetail = when (entry.label) {
-    "TokiMusic" -> AchievementDetail(
-        title = labels.tokiTitle,
-        description = labels.tokiDesc,
-        progressText = entry.days?.let { labels.joinedDaysTemplate.format(it) } ?: labels.joinedDaysUnknown,
-        statusText = labels.achieved,
-    )
-    else -> AchievementDetail(
-        title = entry.label,
-        description = "",
-        progressText = entry.days?.let { labels.joinedDaysTemplate.format(it) } ?: labels.joinedDaysUnknown,
-        statusText = labels.achieved,
-    )
-}
-
-/** Achievement sources stay in the list; details open in their own modal window. */
-private fun androidx.compose.foundation.lazy.LazyListScope.achievementsSection(
-    vm: AppViewModel,
-    onOpenDetail: (JoinedDayEntry) -> Unit,
-) {
-    val entries = joinedDaysEntries(vm.store.firstLoginMs, System.currentTimeMillis())
-    item {
-        // 0.1.16 第 2 条：标题不再自带上下边距——组间 12dp 由 spacedBy 给。
-        TokiText(stringResource(R.string.settings_join_days), Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium)
-    }
-    if (entries.isEmpty()) {
-        item {
-            TokiText(
-                stringResource(R.string.settings_join_days_login_hint),
-                Modifier.padding(horizontal = 4.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    } else {
-        items(entries) { entry ->
-            AchievementSourceRow(entry, selected = false) { onOpenDetail(entry) }
-        }
-    }
-    item {
-        TokiText(
-            stringResource(R.string.settings_more_achievements),
-            Modifier.padding(horizontal = 4.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-}
-
-/** 成就来源列表的一行（本轮 0136 第 11 条）：源名 + 加入日期数字
- * 两行文本；Pad 上选中行走 primaryContainer 选中态（与第 10 条
- * 设置入口行同口径），手机行无选中态（点按即进二级页）。 */
-@Composable
-private fun AchievementSourceRow(entry: JoinedDayEntry, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        TokiText(
-            entry.label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else Color.Unspecified,
-        )
-        entry.joinedDateText?.let { date ->
-            TokiText(
-                date,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AchievementDetailSheet(entry: JoinedDayEntry, hazeState: HazeState, onDismiss: () -> Unit) {
-    val detail = achievementDetail(
-        entry,
-        AchievementLabels(
-            tokiTitle = stringResource(R.string.settings_companion_toki_title),
-            tokiDesc = stringResource(R.string.settings_companion_toki_desc),
-            joinedDaysTemplate = stringResource(R.string.settings_joined_days),
-            joinedDaysUnknown = stringResource(R.string.settings_joined_days_unknown),
-            achieved = stringResource(R.string.settings_achieved),
-            achievedDaysUnknown = stringResource(R.string.settings_achieved_days_unknown),
-        ),
-    )
-    TokiStatusSheet(
-        icon = Icons.Rounded.EmojiEvents,
-        title = detail.title,
-        subtitle = detail.description.takeIf { it.isNotBlank() },
-        onDismiss = onDismiss,
-        hazeState = hazeState,
-        closeLabel = stringResource(android.R.string.ok),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TokiText(stringResource(R.string.settings_achievement_status, detail.statusText))
-            TokiText(entry.label, style = MaterialTheme.typography.titleMedium)
-            TokiText(
-                entry.days?.let { stringResource(R.string.settings_joined_days, it) }
-                    ?: stringResource(R.string.settings_joined_days_unknown),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -2018,9 +1802,11 @@ private fun SourceRow(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!loggedIn || expired) TextButton(onClick = onLogin) {
+                SourceActionIcon(Icons.AutoMirrored.Rounded.Login)
                 TokiText(stringResource(R.string.settings_login))
             }
             if (loggedIn) TextButton(onClick = onLogout) {
+                SourceActionIcon(Icons.AutoMirrored.Rounded.Logout)
                 TokiText(stringResource(R.string.settings_logout))
             }
         }

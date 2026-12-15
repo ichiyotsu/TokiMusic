@@ -4,14 +4,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -28,6 +34,8 @@ internal fun MusicSourceCard(
     canToggle: Boolean,
     onToggle: (Boolean) -> Unit,
     icon: (@Composable () -> Unit)? = null,
+    beta: Boolean = false,
+    statusNote: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glass = LocalTokiSheetGlass.current
@@ -52,9 +60,20 @@ internal fun MusicSourceCard(
             ) {
                 icon?.invoke()
                 Column(Modifier.weight(1f)) {
-                    TokiText(title, style = MaterialTheme.typography.titleMedium)
+                    if (beta) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TokiText(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+                            BetaBadge()
+                        }
+                    } else {
+                        TokiText(title, style = MaterialTheme.typography.titleMedium)
+                    }
+                    val status = stringResource(if (enabled) R.string.settings_source_enabled else R.string.settings_source_disabled)
                     TokiText(
-                        stringResource(if (enabled) R.string.settings_source_enabled else R.string.settings_source_disabled),
+                        if (statusNote == null) status else "$status · $statusNote",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -68,4 +87,11 @@ internal fun MusicSourceCard(
             content()
         }
     }
+}
+
+/** Decorative leading icon; the button text is the accessible label. */
+@Composable
+internal fun SourceActionIcon(image: ImageVector) {
+    Icon(image, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
 }

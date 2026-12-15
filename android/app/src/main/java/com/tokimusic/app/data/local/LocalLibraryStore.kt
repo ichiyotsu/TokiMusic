@@ -34,6 +34,7 @@ data class LocalTrack(
     /** 歌词文件路径（本轮）：导入时把嵌入/旁挂歌词落盘到
      * filesDir/local_lyrics/ 的绝对路径；没有为空串。 */
     val lyric: String = "",
+    val downloadedByToki: Boolean = false,
 )
 
 /**
@@ -64,6 +65,7 @@ class LocalLibraryStore(context: Context) {
                     format = o.optString("format", ""),
                     cover = o.optString("cover", ""),
                     lyric = o.optString("lyric", ""),
+                    downloadedByToki = o.optBoolean("downloadedByToki"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -74,7 +76,9 @@ class LocalLibraryStore(context: Context) {
         if (tracks.isEmpty()) return
         val byUri = LinkedHashMap<String, LocalTrack>()
         for (t in all()) byUri[t.uri] = t
-        for (t in tracks) byUri[t.uri] = t
+        for (t in tracks) {
+            byUri[t.uri] = if (byUri[t.uri]?.downloadedByToki == true) t.copy(downloadedByToki = true) else t
+        }
         save(byUri.values.toList())
     }
 
@@ -97,7 +101,8 @@ class LocalLibraryStore(context: Context) {
                     .put("uri", t.uri)
                     .put("format", t.format)
                     .put("cover", t.cover)
-                    .put("lyric", t.lyric),
+                    .put("lyric", t.lyric)
+                    .put("downloadedByToki", t.downloadedByToki),
             )
         }
         prefs.edit().putString(KEY, arr.toString()).apply()

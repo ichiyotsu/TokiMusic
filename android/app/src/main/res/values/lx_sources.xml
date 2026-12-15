@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="lx_title">洛雪自定义音源 · Beta</string>
-    <string name="lx_description">导入本地洛雪 .js 文件。仅支持部分网易云、QQ 音乐播放脚本。</string>
+    <string name="lx_title">洛雪自定义音源</string>
     <string name="lx_import">导入 .js</string>
     <string name="lx_replace">替换 .js</string>
     <string name="lx_delete">移除</string>

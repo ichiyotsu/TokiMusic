@@ -37,7 +37,6 @@
     <string name="settings_design_desc">切換淺色模式與減少動效，並選擇介面顯示所用的語言。</string>
     <string name="settings_audio_desc">選擇播放音質檔位，並開啟或關閉系統的空間音訊效果。</string>
     <string name="settings_lyrics_desc">設定翻譯與羅馬音顯示，以及即時、鎖屏和懸浮歌詞。</string>
-    <string name="settings_achievements_desc">查看各來源的加入天數與陪伴記錄，回顧你的聽歌歷程。</string>
     <string name="settings_account_desc">綁定 Google 帳號，用自己的 Drive 同步設定與等級。</string>
     <string name="settings_general">通用</string>
     <string name="settings_sources">音源</string>
@@ -45,7 +44,6 @@
     <string name="settings_design">設計</string>
     <string name="settings_audio">音訊</string>
     <string name="settings_lyrics">歌詞</string>
-    <string name="settings_achievements">成就</string>
     <string name="settings_account">賬號</string>
     <string name="settings_avatar_changed">頭像已更換</string>
     <string name="settings_avatar_change_failed">頭像更換失敗</string>
@@ -58,19 +56,8 @@
     <string name="settings_logged_in">已登入</string>
     <string name="settings_logout">退出登入</string>
     <string name="settings_login">登入</string>
-    <string name="settings_companion_toki_title">TokiMusic 陪伴</string>
-    <string name="settings_companion_toki_desc">從第一次在 TokiMusic 登入起計算的陪伴天數。</string>
-    <string name="settings_joined_days">已加入 %1$d 天</string>
     <string name="achievement_joined_label">已加入天數</string>
     <string name="achievement_day_unit">天</string>
-    <string name="settings_joined_days_unknown">已加入 — 天</string>
-    <string name="settings_achieved">已達成</string>
-    <string name="settings_achieved_days_unknown">已達成（天數未知）</string>
-    <string name="settings_join_days">加入天數</string>
-    <string name="settings_join_days_login_hint">登入後檢視加入天數</string>
-    <string name="settings_achievement_progress">進度：%1$s</string>
-    <string name="settings_achievement_status">狀態：%1$s</string>
-    <string name="settings_more_achievements">更多成就即將到來</string>
     <string name="settings_scrobble">聽歌記錄上報</string>
     <string name="settings_scrobble_desc">開啟後，播放的歌曲會同步到你的 NeteaseMusic 聽歌記錄；僅上報此來源的歌曲，需要先登入。</string>
     <string name="settings_algo_unavailable">演算法推薦暫不可用</string>

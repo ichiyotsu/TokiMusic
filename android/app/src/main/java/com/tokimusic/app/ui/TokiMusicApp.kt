@@ -124,7 +124,6 @@ import com.tokimusic.app.ui.library.LibrarySection
 import com.tokimusic.app.ui.stats.ListeningStatsScreen
 import com.tokimusic.app.ui.player.MiniPlayer
 import com.tokimusic.app.ui.player.MiniPlayerPro
-import com.tokimusic.app.ui.player.ListenTogetherPanel
 import com.tokimusic.app.ui.player.MoreSheet
 import com.tokimusic.app.ui.player.PlayerQueueStage
 import com.tokimusic.app.ui.player.PlayerScreen
@@ -254,7 +253,6 @@ fun TokiMusicApp(
         // 顶部 28dp 内边距 + 圆角裁切的面板 Box 包着，子层画不出去）。
         var playerShowMore by rememberSaveable { mutableStateOf(false) }
         var playerQueueStage by rememberSaveable { mutableStateOf(PlayerQueueStage.Closed) }
-        var playerShowListenTogether by rememberSaveable { mutableStateOf(false) }
         val defaultPlaylistTitle = stringResource(R.string.app_playlist)
         var playlistTitle by remember { mutableStateOf(defaultPlaylistTitle) }
         // Round 3 item 12: artist + album detail pages (same level as
@@ -408,7 +406,7 @@ fun TokiMusicApp(
         ) {
         // More/Listen Together sample the phone player visible over the main chrome source.
         val phonePlayerModalHaze = rememberHazeState()
-        val capturePhonePlayer = !pad && showPlayer && (playerShowMore || playerShowListenTogether)
+        val capturePhonePlayer = !pad && showPlayer && playerShowMore
         val playerModalHaze = if (capturePhonePlayer) phonePlayerModalHaze else hazeState
         // 加强档磨砂（第二轮第 1 项）：导航胶囊 + 悬浮标题共用。
         val barGlass = tokiContentChromeStrong(hazeState)
@@ -1488,9 +1486,6 @@ fun TokiMusicApp(
             MiniPlayerPro(vm, coverColors = playerCoverColors, onClose = { showMiniPro = false }, pad = pad, hazeState = hazeState, miniBounds = padMiniBounds)
         }
         when {
-            playerShowListenTogether -> ListenTogetherPanel(vm, pad, playerModalHaze, playerCoverColors) {
-                playerShowListenTogether = false
-            }
             playerShowMore -> playerState.current?.let { moreSong ->
                 MoreSheet(
                     vm = vm,
@@ -1502,12 +1497,9 @@ fun TokiMusicApp(
                         playerShowMore = false
                     },
                     onListenTogether = {
-                        if (!vm.listenTogetherState.value.inRoom && moreSong.source != MusicSource.NETEASE) {
-                            vm.showMessage(context.getString(R.string.msg_listen_together_netease_only))
-                        } else {
-                            playerShowMore = false
-                            playerShowListenTogether = true
-                        }
+                        android.widget.Toast.makeText(
+                            context, R.string.player_listen_together_testing, android.widget.Toast.LENGTH_SHORT,
+                        ).show()
                     },
                     onDismiss = { playerShowMore = false },
                     pad = pad,
@@ -1539,6 +1531,9 @@ fun TokiMusicApp(
                 onToggleLike = { vm.toggleLike(ctx.song.id) },
                 onAddToPlaylist = { pl -> vm.addSongToPlaylist(ctx.song, pl); vm.closeSongActions() },
                 onRemoveFromPlaylist = { ctx.playlistId?.let { vm.removeSongFromPlaylist(ctx.song, it) }; vm.closeSongActions() },
+                onDownload = if (ctx.song.source == MusicSource.NETEASE || ctx.song.source == MusicSource.QQ) {
+                    { vm.downloadSong(ctx.song); vm.closeSongActions() }
+                } else null,
                 hazeState = hazeState,
             )
         }

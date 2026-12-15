@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="lx_title">LX custom source · Beta</string>
-    <string name="lx_description">Import a local LX .js file. Only some NetEase and QQMusic playback scripts are supported.</string>
+    <string name="lx_title">LX custom source</string>
     <string name="lx_import">Import .js</string>
     <string name="lx_replace">Replace .js</string>
     <string name="lx_delete">Remove</string>
