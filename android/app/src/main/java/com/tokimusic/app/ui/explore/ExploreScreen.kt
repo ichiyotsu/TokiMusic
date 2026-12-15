@@ -25,6 +25,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -121,9 +122,16 @@ fun ExploreScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             items(visiblePlaylists, key = { it.id }) { playlist ->
+                                val totalDurationMs by produceState<Long?>(null, playlist.id, playlist.trackCount, playlist.source) {
+                                    value = null
+                                    // A quick swipe past a card shouldn't fetch its whole playlist.
+                                    kotlinx.coroutines.delay(350)
+                                    value = vm.recommendedPlaylistDurationMs(playlist)
+                                }
                                 PlaylistCard(
                                     playlist, showSourceBadge = bothEnabled, cardWidth = padCellWidthDp.dp,
                                     heroSharedScope = heroSharedScope, heroVisibilityScope = heroVisibilityScope,
+                                    totalDurationMs = totalDurationMs,
                                 ) { onOpenPlaylist(playlist.id) }
                             }
                         }

@@ -1,5 +1,7 @@
 package com.tokimusic.app.ui
 import android.app.Application
+import android.os.SystemClock
+import android.util.LruCache
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tokimusic.app.BuildConfig
@@ -18,6 +20,7 @@ import com.tokimusic.app.data.api.QqSongUrlResult
 import com.tokimusic.app.data.api.QrCheck
 import com.tokimusic.app.data.api.apiErrorText
 import com.tokimusic.app.data.decodeQueue
+import com.tokimusic.app.data.completePlaylistDurationMs
 import com.tokimusic.app.data.encodeQueue
 import com.tokimusic.app.data.local.LocalBucket
 import com.tokimusic.app.data.local.LocalMusicScanner
@@ -46,6 +49,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.yield
 
 /** Login state, kept distinct from network state: "offline" must never look like "logged out". */
@@ -1746,6 +1752,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         scannedLocalSongs = songs
         // 0.1.20：本地池 = 扫描 ∪ 已导入登记。
         _home.value = _home.value.copy(localSongs = mergedLocalPool())
+    }
+
+    private data class DurationKey(val source: MusicSource, val id: Long, val count: Int)
+    private data class DurationEntry(val totalMs: Long?, val expiryMs: Long)
+    private val recommendedDurationCache = LruCache<DurationKey, DurationEntry>(96)
+    private val recommendedDurationRequests = Semaphore(2)
+
+    /** Optional metadata: never waits on the Explore feed or requests other recommendations. */
+    internal suspend fun recommendedPlaylistDurationMs(playlist: Playlist): Long? {
+        if (playlist.trackCount <= 0 || isSourceDisabled(playlist.source)) return null
+        val key = DurationKey(playlist.source, playlist.id, playlist.trackCount)
+        fun cached() = recommendedDurationCache.get(key)?.takeIf { it.expiryMs > SystemClock.elapsedRealtime() }
+        cached()?.let { return it.totalMs }
+        return recommendedDurationRequests.withPermit {
+            cached()?.let { return@withPermit it.totalMs }
+            if (isSourceDisabled(playlist.source)) return@withPermit null
+            val duration = try {
+                withTimeoutOrNull(8_000) {
+                    withContext(Dispatchers.IO) {
+                        val snapshot = playlistSnapshots.get(playlist.id)
+                        val cachedTotal = snapshot?.let { (details, songs) ->
+                            verifiedRecommendedDuration(playlist, details, songs)
+                        }
+                        if (cachedTotal != null) return@withContext cachedTotal
+                        // Prevent large playlists from monopolizing background provider work.
+                        if (playlist.trackCount > 500) return@withContext null
+                        when (playlist.source) {
+                            MusicSource.NETEASE -> if (playlist.id > 0L) {
+                                val (details, songs) = api.playlistDetail(playlist.id)
+                                verifiedRecommendedDuration(playlist, details, songs)
+                            } else null
+                            MusicSource.QQ -> qqRecommendedPlaylistDuration(playlist)
+                            else -> null
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val ttl = if (duration == null) 60_000L else 20 * 60_000L
+            recommendedDurationCache.put(key, DurationEntry(duration, SystemClock.elapsedRealtime() + ttl))
+            duration
+        }
+    }
+
+    private fun verifiedRecommendedDuration(playlist: Playlist, details: Playlist, songs: List<Song>): Long? {
+        if (details.id != playlist.id || details.source != playlist.source ||
+            (details.trackCount > 0 && details.trackCount != playlist.trackCount)
+        ) return null
+        return completePlaylistDurationMs(playlist.trackCount, songs.map { it.durationMs })
+    }
+
+    private suspend fun qqRecommendedPlaylistDuration(playlist: Playlist): Long? {
+        val dissid = QqPlaylistIds.dissidOf(playlist.id) ?: return null
+        val durations = ArrayList<Long>(playlist.trackCount)
+        val seen = HashSet<Long>(playlist.trackCount)
+        while (durations.size < playlist.trackCount) {
+            if (isSourceDisabled(MusicSource.QQ)) return null
+            val count = minOf(100, playlist.trackCount - durations.size)
+            val (details, page) = qqClient.playlistDetail(dissid, num = count, begin = durations.size)
+            if (details.id != playlist.id || (details.trackCount > 0 && details.trackCount != playlist.trackCount) ||
+                page.size != count
+            ) return null
+            for (track in page) {
+                // A provider repeating the first page must not produce a false total.
+                if (!seen.add(track.id)) return null
+                durations.add(track.durationMs)
+            }
+        }
+        return completePlaylistDurationMs(playlist.trackCount, durations)
     }
 
     /** Playlist detail, routed by id namespace (sixth round, batch 2): QQ diss / toplist synthetic ids go to QqClient, everything else to NetEase. */

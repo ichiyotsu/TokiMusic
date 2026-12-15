@@ -32,6 +32,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +82,7 @@ import coil.imageLoader
 import com.tokimusic.app.ui.theme.hintOpenedPlaylistArtwork
 import com.tokimusic.app.ui.theme.warmPlaylistArtworkColors
 import com.tokimusic.app.R
+import com.tokimusic.app.data.formatPlaylistCardDuration
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
 import androidx.compose.ui.res.stringResource
@@ -290,21 +294,24 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     // selectedContentColor 是均衡器色，与选中底成对。
     selectedColor: Color? = null, selectedContentColor: Color? = null,
     fadeLongTitle: Boolean = false,
+    roundedSelectionProgress: Float? = null,
     onClick: () -> Unit) {
-    // 2026-12-13 批次 A 第 1 项（覆盖 Phase C 状态即形状的行胶囊）：
-    // 当前播放行不再套圆角选中框/胶囊——整行直接上选中色，底色
-    // 满行宽（详情行即满分段栏宽、普通列表即满屏宽），400ms
-    // colorTween 过渡；封面圆角变正圆与尾部均衡器保留。
+    // Shared detail lists animate a rounded current-track tile; other lists keep their existing treatment.
+    val reduceSelectionMotion = roundedSelectionProgress != null && LocalReduceMotion.current
     val currentBg by animateColorAsState(
         targetValue = if (isCurrent) selectedColor ?: MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        animationSpec = TokiMotion.colorTween(),
+        animationSpec = if (reduceSelectionMotion) snap() else TokiMotion.colorTween(),
         label = "songRowCurrentBg",
     )
-    val coverCorner by animateDpAsState(
-        targetValue = if (isCurrent) 24.dp else 14.dp,
-        animationSpec = TokiMotion.cirroSpring(400, 0.1f),
-        label = "songRowCoverCorner",
-    )
+    val coverCorner = if (roundedSelectionProgress != null) {
+        (14f + 5f * roundedSelectionProgress.coerceIn(0f, 1f)).dp
+    } else {
+        animateDpAsState(
+            targetValue = if (isCurrent) 24.dp else 14.dp,
+            animationSpec = TokiMotion.cirroSpring(400, 0.1f),
+            label = "songRowCoverCorner",
+        ).value
+    }
     // 第三轮第 12 项：副标题里的歌手名带 "artist" 注解，可点进歌手页；
     // 点副标题其他部分仍走行点击（播放）。不传 onOpenArtist 时副标题
     // 是普通文本（播放队列等处）。
@@ -343,9 +350,7 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     }
     Row(
         rowModifier
-            // 批次 A 第 1 项：选中底先于内边距绘制、满行宽；内容
-            // 内缩与改前一致（横 horizontalPadding、纵 2+8=10dp），
-            // 行高与文字位置一字不变，只是底色不再内缩成胶囊。
+            .then(if (roundedSelectionProgress != null) Modifier.semantics { selected = isCurrent } else Modifier)
             .background(currentBg)
             .pressDim(rowInteraction)
             .padding(horizontal = horizontalPadding, vertical = 10.dp),
@@ -418,9 +423,8 @@ fun Song.isCurrentOf(current: Song?): Boolean =
                 TokiText(dimmedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        // 当前行尾部均衡器：播放中跳动、暂停静止低位；颜色与整行
-        // 选中底成对（详情页主题 on 色 / 全局 onPrimaryContainer）。
-        if (isCurrent && !dimmed) {
+        // Detail rows indicate selection with color and shape, leaving duration in place.
+        if (roundedSelectionProgress == null && isCurrent && !dimmed) {
             EqualizerBars(active = isPlaying, color = selectedContentColor ?: MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(8.dp))
         }
@@ -447,6 +451,7 @@ fun Song.isCurrentOf(current: Song?): Boolean =
     heroSharedScope: SharedTransitionScope? = null,
     heroVisibilityScope: AnimatedVisibilityScope? = null,
     emptyArtwork: (@Composable () -> Unit)? = null,
+    totalDurationMs: Long? = null,
     onClick: () -> Unit,
 ) {
     val heroModifier = if (heroSharedScope != null && heroVisibilityScope != null) {
@@ -511,7 +516,15 @@ fun Song.isCurrentOf(current: Song?): Boolean =
         }
         Spacer(Modifier.height(8.dp))
         TokiText(playlist.name, style = MaterialTheme.typography.bodyMedium, fontFamily = fontFamilyForText(playlist.name, CjkBoldFamily), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        TokiText(stringResource(R.string.common_song_count, playlist.trackCount), style = MaterialTheme.typography.bodySmall, fontFamily = CjkBoldFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val metadata = if (totalDurationMs != null) {
+            stringResource(R.string.playlist_count_duration, playlist.trackCount, formatPlaylistCardDuration(totalDurationMs))
+        } else {
+            stringResource(R.string.common_song_count, playlist.trackCount)
+        }
+        TokiText(
+            metadata, style = MaterialTheme.typography.bodySmall, fontFamily = CjkBoldFamily,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

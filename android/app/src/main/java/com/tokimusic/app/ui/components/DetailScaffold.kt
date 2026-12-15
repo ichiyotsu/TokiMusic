@@ -1,6 +1,8 @@
 package com.tokimusic.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,6 +82,7 @@ import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.ui.pressBigButton
 import com.tokimusic.app.ui.pressRebound
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.DetailCoverTheme
 import com.tokimusic.app.ui.theme.DetailPagePalette
@@ -396,8 +399,7 @@ internal fun DetailInfoHeader(
     wide: Boolean,
     info: @Composable ColumnScope.() -> Unit,
     controls: (@Composable () -> Unit)?,
-    metadata: @Composable ColumnScope.() -> Unit,
-    phoneMetadataInline: Boolean = false,
+    metadata: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     if (wide) {
         Row(
@@ -407,30 +409,20 @@ internal fun DetailInfoHeader(
         ) {
             Column(Modifier.weight(1f)) {
                 info()
-                Spacer(Modifier.height(8.dp))
-                metadata()
+                if (metadata != null) {
+                    Spacer(Modifier.height(8.dp))
+                    metadata()
+                }
             }
             controls?.invoke()
         }
     } else {
         Column(Modifier.fillMaxWidth()) {
             info()
-            Spacer(Modifier.height(16.dp))
-            if (phoneMetadataInline) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (controls != null) {
-                        controls()
-                        Spacer(Modifier.width(16.dp))
-                    }
-                    Column { metadata() }
-                }
-            } else {
-                if (controls != null) {
-                    controls()
-                    Spacer(Modifier.height(12.dp))
-                }
-                metadata()
-            }
+            if (controls != null || metadata != null) Spacer(Modifier.height(16.dp))
+            controls?.invoke()
+            if (controls != null && metadata != null) Spacer(Modifier.height(12.dp))
+            metadata?.invoke(this)
         }
     }
 }
@@ -443,10 +435,10 @@ internal fun detailTrackColumnCount(songCount: Int, column: Int): Int =
 
 internal fun detailTrackIndexAt(row: Int, column: Int): Int = row * 2 + column
 
-internal fun LazyListScope.detailTrackItems(
-    tracks: List<Song>,
+internal fun <T> LazyListScope.detailTrackItems(
+    tracks: List<T>,
     wide: Boolean,
-    content: @Composable (song: Song, index: Int, segmentIndex: Int, segmentSize: Int) -> Unit,
+    content: @Composable (item: T, index: Int, segmentIndex: Int, segmentSize: Int) -> Unit,
 ) {
     if (!wide) {
         itemsIndexed(tracks) { index, song -> content(song, index, index, tracks.size) }
@@ -483,6 +475,15 @@ fun DetailTitle(text: String, color: Color) {
 /** Grouped list silhouette shared by details, Mine and the Media Library. */
 internal fun detailListRowShape(position: SegmentPosition) = segmentedCorners(position, 20.dp, small = 8.dp)
 
+/** Match the playlist detail row's outer margin, segment gap and corners. */
+internal fun Modifier.detailListRowFrame(position: SegmentPosition, selectedProgress: Float = 0f): Modifier {
+    val progress = selectedProgress.coerceIn(0f, 1f)
+    val corners = if (progress == 0f) detailListRowShape(position) else segmentedCorners(
+        position, large = (20f + 14f * progress).dp, small = (8f + 26f * progress).dp,
+    )
+    return fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(corners)
+}
+
 /**
  * 详情页歌曲行（两页共用）：分段圆角（大 20dp / 小 8dp）+ 统一行底色 +
  * 行上下 4dp、页边 16dp；内部是共用的 [SongRow]。
@@ -516,16 +517,20 @@ fun DetailSongRow(
     onMore: () -> Unit = {},
     segmentIndex: Int = index,
     segmentSize: Int = size,
+    showSourceBadge: Boolean = false,
     onClick: () -> Unit,
 ) {
     // 2026-12-13 第 2 项：列表底改磨砂玻璃——主题色 veil 更透
     // （α0.26，低于全局 chrome 的 0.45），采样详情渐变真模糊；
     // 无主题/不在模板内时回退调用方实色。
     val detailHaze = com.tokimusic.app.ui.theme.LocalDetailHazeState.current
+    val selectionProgress by animateFloatAsState(
+        targetValue = if (isCurrent) 1f else 0f,
+        animationSpec = if (LocalReduceMotion.current) snap() else TokiMotion.colorTween(),
+        label = "detailSongRowSelection",
+    )
     Box(
-        Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(detailListRowShape(positionOf(segmentIndex, segmentSize)))
+        Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize), selectionProgress)
             .then(
                 when {
                     theme != null && detailHaze != null ->
@@ -540,6 +545,7 @@ fun DetailSongRow(
                 song, index, trailingText = trailingText,
                 onOpenArtist = onOpenArtist,
                 horizontalPadding = 16.dp,
+                showSourceBadge = showSourceBadge,
                 onLongPress = onLongPress,
                 dimmed = dimmed,
                 dimmedLabel = dimmedLabel,
@@ -549,12 +555,9 @@ fun DetailSongRow(
                 // （onContainer 带色相，副文降一档透明度）。
                 titleColor = theme?.onContainer,
                 subtitleColor = theme?.onContainer?.copy(alpha = 0.66f),
-                // 批次 A 第 1 项：当前行整栏上主题选中色（强档
-                // containerStrong 实色，满分段栏宽、无圆角框），
-                // 均衡器与之成对走 onContainer。
                 selectedColor = theme?.containerStrong,
-                selectedContentColor = theme?.onContainer,
                 fadeLongTitle = true,
+                roundedSelectionProgress = selectionProgress,
             ) { onClick() }
             // 长按行内展开（Cirro animateBounds 配方）：bounds
             // spring 300/0.1 进、内容 fade200；收起 exitTween150。

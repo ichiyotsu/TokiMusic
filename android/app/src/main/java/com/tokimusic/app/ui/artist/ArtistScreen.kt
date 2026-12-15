@@ -218,7 +218,7 @@ fun ArtistScreen(
     val listenedIds = remember(mine.record) { mine.record.filter { it.playCount > 0 }.map { it.song.id }.toSet() }
     val listenedCount = allSongs.count { it.id in listenedIds }
     val totalCount = if ((a?.musicSize ?: 0) > 0) a!!.musicSize else allSongs.size
-    val totalMs = allSongs.sumOf { it.durationMs }
+    val totalMs = remember(allSongs) { allSongs.sumOf { it.durationMs.coerceAtLeast(0L) } }
     var section by remember { mutableStateOf(ArtistSection.Songs) }
     // 本轮（0136）第 7 条：「歌曲 x/x · 专辑」pill 行一份两用——
     // 流内是列表第一项，滚过它之后同一份内容作悬浮替身钉在顶栏
@@ -276,13 +276,20 @@ fun ArtistScreen(
         titleBlock = {
             DetailInfoHeader(
                 wide = pad,
-                phoneMetadataInline = true,
                 info = {
                     DetailTitle(a?.name ?: stringResource(R.string.common_loading), detailTheme.title)
                     val counts = a?.let {
                         listOf(
                             if (it.musicSize > 0) stringResource(R.string.artist_song_count, it.musicSize) else "",
                             if (it.albumSize > 0) stringResource(R.string.artist_album_count, it.albumSize) else "",
+                            if (totalMs > 0L) {
+                                val duration = formatTotalDurationMs(totalMs)
+                                if ((it.musicSize > 0 && allSongs.size != it.musicSize) ||
+                                    allSongs.any { song -> song.durationMs <= 0L }
+                                ) {
+                                    stringResource(R.string.artist_loaded_duration, duration)
+                                } else duration
+                            } else "",
                             // 0.1.18 第 21 项 a：已关注（仅网易云；QQ 无关注接口）
                             // 时在统计行末尾加"已关注 X 天"——天数按本地记录的
                             // 关注时间算（服务端 sublist 没有关注时间字段，见
@@ -350,15 +357,6 @@ fun ArtistScreen(
                         )
                     }
                 } else null,
-                metadata = {
-                    TokiText(
-                        stringResource(R.string.playlist_count_duration, allSongs.size, formatTotalDurationMs(totalMs)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = detailTheme.titleDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
             )
         },
         listContent = {

@@ -373,6 +373,7 @@
     <string name="artist_load_failed">歌手加载失败</string>
     <string name="artist_song_count">%1$d 首歌曲</string>
     <string name="artist_album_count">%1$d 张专辑</string>
+    <string name="artist_loaded_duration">已加载时长 %1$s</string>
     <string name="artist_followed_days">已关注 %1$d 天</string>
     <string name="artist_collapse">收起</string>
     <string name="artist_expand">展开</string>

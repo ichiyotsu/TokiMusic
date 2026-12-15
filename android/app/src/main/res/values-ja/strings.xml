@@ -370,6 +370,7 @@
     <string name="artist_load_failed">アーティストの読み込みに失敗しました</string>
     <string name="artist_song_count">%1$d曲</string>
     <string name="artist_album_count">%1$d 枚のアルバム</string>
+    <string name="artist_loaded_duration">読み込み済みの曲：%1$s</string>
     <string name="artist_followed_days">フォローして %1$d 日</string>
     <string name="artist_collapse">折りたたむ</string>
     <string name="artist_expand">展開</string>

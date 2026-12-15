@@ -90,7 +90,9 @@ import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.components.TokiCardRow
 import com.tokimusic.app.ui.components.SegmentPosition
-import com.tokimusic.app.ui.components.detailListRowShape
+import com.tokimusic.app.ui.components.DetailSongRow
+import com.tokimusic.app.ui.components.detailListRowFrame
+import com.tokimusic.app.ui.components.detailTrackItems
 import com.tokimusic.app.ui.components.positionOf
 import com.tokimusic.app.ui.components.SectionTitle
 import com.tokimusic.app.ui.components.SongRow
@@ -311,9 +313,8 @@ fun LibraryScreen(
                     else -> LazyColumn(
                         Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist, currentSong = playerState.current, isPlaying = playerState.isPlaying)
+                        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist, currentSong = playerState.current, isPlaying = playerState.isPlaying, wide = pad)
                     }
                 }
             }
@@ -327,13 +328,12 @@ fun LibraryScreen(
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // 页内大标题已删（第二轮第 3 项）：标题走 TokiUI 悬浮模糊标题，
         // 头像入口在标题行右侧（见 TokiMusicApp）。
         // Round 3 item 2: no in-page back row — the floating header
         // (OverlayTitleHeader) carries the back chip + title now.
-        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist, currentSong = playerState.current, isPlaying = playerState.isPlaying)
+        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist, currentSong = playerState.current, isPlaying = playerState.isPlaying, wide = pad)
     }
     } else {
         // 手机一级页单列（统计量已提升到分支外，见 Box 前的注释）。
@@ -384,16 +384,18 @@ internal fun LazyListScope.librarySectionItems(
     onOpenPlaylist: (Long) -> Unit,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
+    wide: Boolean = false,
 ) {
     when (section) {
-        LibrarySection.Liked -> likedSongsSection(sectionLikedSongs, { id -> resolveArtistTap(sectionLikedSongs, id, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
+        LibrarySection.Liked -> librarySongItems(sectionLikedSongs, R.string.library_no_liked, wide, { id -> resolveArtistTap(sectionLikedSongs, id, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
             val playable = sectionLikedSongs.filter { vm.songBlockedLabel(it) == null }
             val idx = playable.indexOf(song)
             if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_liked, "收藏"))
         }
-        LibrarySection.Playlists -> playlistsSection(sectionPlaylists, profileUid, false, onOpenPlaylist)
+        LibrarySection.Playlists -> playlistsSection(sectionPlaylists, profileUid, wide, false, onOpenPlaylist)
         LibrarySection.Artists -> artistsSection(
             sectionArtists,
+            wide,
             onOpenArtist,
             onOpenQqArtist,
             followDaysLabel = { artist ->
@@ -412,8 +414,8 @@ internal fun LazyListScope.librarySectionItems(
                 }
             },
         )
-        LibrarySection.Albums -> albumsSection(sectionAlbums, onOpenAlbum)
-        LibrarySection.Songs -> songsSection(recentSongs, { id -> resolveArtistTap(recentSongs, id, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
+        LibrarySection.Albums -> albumsSection(sectionAlbums, wide, onOpenAlbum)
+        LibrarySection.Songs -> librarySongItems(recentSongs, R.string.library_no_recent, wide, { id -> resolveArtistTap(recentSongs, id, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }, currentSong = currentSong, isPlaying = isPlaying) { song ->
             val playable = recentSongs.filter { vm.songBlockedLabel(it) == null }
             val idx = playable.indexOf(song)
             if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_songs, "歌曲"))
@@ -519,35 +521,46 @@ internal fun LazyListScope.librarySideItems(
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.likedSongsSection(
-    likedSongs: List<com.tokimusic.app.data.model.Song>,
+private fun LazyListScope.librarySongItems(
+    songs: List<Song>,
+    @androidx.annotation.StringRes emptyLabel: Int,
+    wide: Boolean,
     onOpenArtist: (Long) -> Unit,
-    showSourceBadge: Boolean = false,
-    onLongPressSong: (com.tokimusic.app.data.model.Song) -> Unit,
-    blockedLabel: (com.tokimusic.app.data.model.Song) -> String? = { null },
-    currentSong: Song? = null,
-    isPlaying: Boolean = false,
-    onPlay: (com.tokimusic.app.data.model.Song) -> Unit,
+    showSourceBadge: Boolean,
+    onLongPressSong: (Song) -> Unit,
+    blockedLabel: (Song) -> String?,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onPlay: (Song) -> Unit,
 ) {
-    if (likedSongs.isEmpty()) {
+    if (songs.isEmpty()) {
         item {
             TokiText(
-                stringResource(R.string.library_no_liked),
+                stringResource(emptyLabel),
                 Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     } else {
-        itemsIndexed(likedSongs) { i, song ->
+        detailTrackItems(songs, wide) { song, index, segmentIndex, segmentSize ->
             val blocked = blockedLabel(song)
-            Box(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(detailListRowShape(positionOf(i, likedSongs.size)))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
-            ) {
-                SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, horizontalPadding = 16.dp, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
-            }
+            DetailSongRow(
+                song = song,
+                index = index,
+                size = songs.size,
+                rowBackground = MaterialTheme.colorScheme.surfaceContainer,
+                onOpenArtist = onOpenArtist,
+                onLongPress = onLongPressSong,
+                dimmed = blocked != null,
+                dimmedLabel = blocked,
+                isCurrent = song.isCurrentOf(currentSong),
+                isPlaying = isPlaying,
+                segmentIndex = segmentIndex,
+                segmentSize = segmentSize,
+                showSourceBadge = showSourceBadge,
+                onClick = { onPlay(song) },
+            )
         }
     }
 }
@@ -555,6 +568,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.likedSongsSection(
 private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
     myPlaylists: List<com.tokimusic.app.data.model.Playlist>,
     myUid: Long,
+    wide: Boolean,
     showSourceBadge: Boolean = false,
     onOpenPlaylist: (Long) -> Unit,
 ) {
@@ -585,28 +599,27 @@ private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        itemsIndexed(list) { index, playlist ->
+        detailTrackItems(list, wide) { playlist, _, segmentIndex, segmentSize ->
         // 0.1.17 第 8 项：Monet 已删——歌单行底色改回默认
         // surfaceContainer（20dp 圆角，16dp 横向内边距，与歌单详情页同款）。
         val rowInteraction = remember { MutableInteractionSource() }
         val artworkLoader = LocalContext.current.imageLoader
         val artworkScope = rememberCoroutineScope()
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(detailListRowShape(positionOf(index, list.size)))
+            Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .clickable(interactionSource = rowInteraction, indication = null) {
                     hintOpenedPlaylistArtwork(artworkLoader, playlist.id, playlist.coverUrl)
                     onOpenPlaylist(playlist.id)
                 }
                 .pressCard(rowInteraction)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(56.dp)) {
+            Box(Modifier.size(48.dp)) {
                 AsyncImage(
                     playlist.coverUrl, playlist.name,
-                    Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)),
+                    Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Crop,
                     onSuccess = { state ->
                         artworkScope.launch { warmPlaylistArtworkColors(artworkLoader, playlist.coverUrl, state.result) }
@@ -637,6 +650,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.artistsSection(
     artists: List<Artist>,
+    wide: Boolean,
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit = {},
     followDaysLabel: (Artist) -> String? = { null },
@@ -657,15 +671,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistsSection(
         // 追加「已关注 X 天」，由 followDaysLabel 决定，其他源恒空），
         // 行右端 chevron 进详情图标。点按路由不变：QQ 按 mid 进 QQ
         // 歌手页，网易云按 id 进网易云歌手页。
-        itemsIndexed(artists) { index, artist ->
+        detailTrackItems(artists, wide) { artist, _, segmentIndex, segmentSize ->
             val rowInteraction = remember { MutableInteractionSource() }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(detailListRowShape(positionOf(index, artists.size)))
+                Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable(interactionSource = rowInteraction, indication = null) { if (artist.mid.isNotBlank()) onOpenQqArtist(artist.mid) else onOpenArtist(artist.id) }
                     .pressDim(rowInteraction)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -692,7 +705,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistsSection(
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.albumsSection(albums: List<Album>, onOpenAlbum: (Long) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.albumsSection(albums: List<Album>, wide: Boolean, onOpenAlbum: (Long) -> Unit) {
     if (albums.isEmpty()) {
         item {
             TokiText(
@@ -703,44 +716,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.albumsSection(albums:
             )
         }
     } else {
-        itemsIndexed(albums) { index, album ->
-            AlbumRow(album, positionOf(index, albums.size)) { onOpenAlbum(album.id) }
-        }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.songsSection(
-    recent: List<com.tokimusic.app.data.model.Song>,
-    onOpenArtist: (Long) -> Unit,
-    showSourceBadge: Boolean = false,
-    onLongPressSong: (com.tokimusic.app.data.model.Song) -> Unit,
-    blockedLabel: (com.tokimusic.app.data.model.Song) -> String? = { null },
-    currentSong: Song? = null,
-    isPlaying: Boolean = false,
-    onPlay: (com.tokimusic.app.data.model.Song) -> Unit,
-) {
-    // “歌曲”行定义（PLAN 默认）：最近播放全量列表。
-    // 大排查 S8：最近播放为空时之前整栏空白、无任何提示（喜欢/歌手/
-    // 专辑栏都有空态），补一行空态文案。
-    if (recent.isEmpty()) {
-        item {
-            TokiText(
-                stringResource(R.string.library_no_recent),
-                Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    } else {
-        itemsIndexed(recent) { i, song ->
-            val blocked = blockedLabel(song)
-            Box(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(detailListRowShape(positionOf(i, recent.size)))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
-            ) {
-                SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = onLongPressSong, horizontalPadding = 16.dp, showSourceBadge = showSourceBadge, dimmed = blocked != null, dimmedLabel = blocked, isCurrent = song.isCurrentOf(currentSong), isPlaying = isPlaying) { onPlay(song) }
-            }
+        detailTrackItems(albums, wide) { album, _, segmentIndex, segmentSize ->
+            AlbumRow(album, positionOf(segmentIndex, segmentSize)) { onOpenAlbum(album.id) }
         }
     }
 }
@@ -749,12 +726,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.songsSection(
 private fun AlbumRow(album: Album, position: SegmentPosition, onClick: () -> Unit) {
     val rowInteraction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            .clip(detailListRowShape(position))
+        Modifier.detailListRowFrame(position)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
             .pressDim(rowInteraction)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(

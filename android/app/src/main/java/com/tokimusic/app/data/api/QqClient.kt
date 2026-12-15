@@ -1411,14 +1411,14 @@ class QqClient(
         )
     }
 
-    /** One QQ playlist's info + songs (no login needed; first page only). */
-    suspend fun playlistDetail(dissid: Long, num: Int = 100): Pair<Playlist, List<Song>> {
+    /** One QQ playlist page (no login needed). Ordinary detail keeps its existing first page. */
+    suspend fun playlistDetail(dissid: Long, num: Int = 100, begin: Int = 0): Pair<Playlist, List<Song>> {
         val resp = cgi(
             module = "music.srfDissInfo.DissInfo",
             method = "CgiGetDiss",
             param = JSONObject()
                 .put("disstid", dissid).put("dirid", 0).put("tag", true)
-                .put("song_begin", 0).put("song_num", num).put("userinfo", true)
+                .put("song_begin", begin).put("song_num", num).put("userinfo", true)
                 .put("orderlist", true).put("onlysonglist", false),
         )
         val data = resp.optJSONObject("data")
