@@ -1,0 +1,30 @@
+name: Anchor Android Test261016
+on:
+  push:
+    branches: [akiho/release-test-261016-final]
+    paths: [.github/workflows/anchor-test-261016-final.yml]
+jobs:
+  anchor:
+    if: github.repository == 'ichiyotsu/tokimusic' && github.ref == 'refs/heads/akiho/release-test-261016-final'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERIFIED_SOURCE: ba2af12b93abfc80e5d9cefe787af23292324b27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Create the one Test tag at this verified packaging commit
+        run: |
+          set -euo pipefail
+          ref=refs/tags/test-261016
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$VERIFIED_SOURCE"
+          existing="$(git ls-remote --refs origin "$ref" | cut -f1)"
+          if [[ -n "$existing" ]]; then
+            test "$existing" = "$GITHUB_SHA"
+          else
+            git push "--force-with-lease=$ref:" origin "$GITHUB_SHA:$ref"
+          fi
+          test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$GITHUB_SHA"
