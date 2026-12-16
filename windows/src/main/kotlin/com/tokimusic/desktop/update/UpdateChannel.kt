@@ -32,6 +32,19 @@ fun testCodeFromTag(tag: String): Int? {
     return code.toIntOrNull()
 }
 
+
+private val sequentialTestVersion = Regex("""Test\.([1-9][0-9]*)""", RegexOption.IGNORE_CASE)
+
+private fun testSequence(value: String): Int? =
+    sequentialTestVersion.matchEntire(value)?.groupValues?.get(1)?.toIntOrNull()
+
+/** New Test.N builds come after every legacy date-code build; compare N numerically. */
+private fun testVersionRank(version: String): Long? {
+    val value = version.trim()
+    return testSequence(value)?.let { Int.MAX_VALUE.toLong() + it }
+        ?: value.toIntOrNull()?.takeIf { it >= 0 }?.toLong()
+}
+
 private val standardTag = Regex("""v?([0-9]+\.[0-9]+\.[0-9]+)(?:-(alpha|beta|rc)([0-9]+))?""")
 
 /** Positive when latest is newer; final > rc > beta > alpha of the same base. */
@@ -48,7 +61,7 @@ fun compareVersions(current: String, latest: String): Int {
 }
 
 data class ChannelRelease(
-    /** 标准版为 semver（如 0.1.29），测试版为代号字符串（如 261203）。 */
+    /** 标准版为 semver；测试版为 Test.N 或旧数字代号。 */
     val version: String,
     /** 对应渠道安装包下载地址（标准版 .exe / 测试版 TokiMusicTest-{代号}.exe）。 */
     val exeUrl: String?,
@@ -72,12 +85,17 @@ fun pickLatestTestRelease(json: String): ChannelRelease? =
     releasesFrom(json) { obj ->
         if (obj.optBoolean("draft") || !obj.optBoolean("prerelease")) return@releasesFrom null
         val tag = obj.optString("tag_name")
-        val code = testCodeFromTag(tag)?.toString()?.takeIf { it.length == 6 } ?: return@releasesFrom null
-        val packageVersion = code.chunked(2).joinToString(".") { it.toInt().toString() }
-        val url = pickExeUrl(obj, tag, setOf("TokiMusicTest-$code.exe", "TokiMusicTest-$packageVersion.exe"))
+        val sequence = testSequence(tag)
+        val version = sequence?.let { "Test.$it" }
+            ?: testCodeFromTag(tag)?.toString()?.takeIf { it.length == 6 }
             ?: return@releasesFrom null
-        ChannelRelease(code, url)
-    }.maxByOrNull { it.version.toInt() }
+        val names = if (sequence != null) setOf("TokiMusicTest-$version.exe") else {
+            val packageVersion = version.chunked(2).joinToString(".") { it.toInt().toString() }
+            setOf("TokiMusicTest-$version.exe", "TokiMusicTest-$packageVersion.exe")
+        }
+        val url = pickExeUrl(obj, tag, names) ?: return@releasesFrom null
+        ChannelRelease(version, url)
+    }.maxByOrNull { testVersionRank(it.version) ?: 0L }
 
 private fun releasesFrom(json: String, parse: (JSONObject) -> ChannelRelease?): List<ChannelRelease> {
     val array = JSONArray(json)
@@ -124,7 +142,7 @@ sealed interface UpdateCheckResult {
 }
 
 /** 按渠道判定新旧（纯函数）：标准版 semver 比较，测试版代号数值比较；
- * 测试版列表无 test- prerelease（release 为 null）视为已是最新。 */
+ * 测试版列表无有效 Test 预发布（release 为 null）视为已是最新。 */
 fun evaluateUpdate(
     channel: UpdateChannel,
     currentVersion: String,
@@ -133,8 +151,11 @@ fun evaluateUpdate(
     if (release?.exeUrl == null) return UpdateCheckResult.UpToDate
     val newer = when (channel) {
         UpdateChannel.STANDARD -> compareVersions(currentVersion, release.version) > 0
-        UpdateChannel.TEST ->
-            (release.version.toIntOrNull() ?: 0) > (currentVersion.trim().toIntOrNull() ?: return UpdateCheckResult.Failed)
+        UpdateChannel.TEST -> {
+            val currentRank = testVersionRank(currentVersion) ?: return UpdateCheckResult.Failed
+            val latestRank = testVersionRank(release.version) ?: return UpdateCheckResult.Failed
+            latestRank > currentRank
+        }
     }
     return if (newer) UpdateCheckResult.UpdateAvailable(release) else UpdateCheckResult.UpToDate
 }

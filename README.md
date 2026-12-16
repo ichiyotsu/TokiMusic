@@ -135,3 +135,7 @@ docs/      DESIGN.md（Android = TokiUI；iOS/Windows 仍是上一套说明）/ 
 ## 免责声明
 
 第三方非官方应用，与网易、网易云音乐无关。音乐版权归版权方所有。本项目仅供学习交流（iOS / Windows 需自备 API 服务）；请勿用于商业用途或侵犯版权的行为。
+
+## TokiMusicTest
+
+测试包使用 `Test.1`、`Test.2`……独立编号。见[测试包发布规范](docs/test-release-standard.md)。

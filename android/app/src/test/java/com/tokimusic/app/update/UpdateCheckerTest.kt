@@ -181,4 +181,40 @@ class UpdateCheckerTest {
         val result = UpdateChecker.checkForUpdate("261202", "com.tokimusic.test", server.url("releases").toString())
         assertEquals(UpdateCheckResult.UpToDate, result)
     }
+
+    @Test fun testSequenceSortsNumericallyAndKeepsPlatformAndChannelSeparate() = runBlocking {
+        fun asset(version: String, filename: String = "TokiMusicTest-$version.apk", state: String = "uploaded") =
+            """{"name":"$filename","state":"$state","browser_download_url":"https://example.com/$filename","size":400}"""
+        fun release(tag: String, item: String, prerelease: Boolean = true, draft: Boolean = false) =
+            """{"tag_name":"$tag","prerelease":$prerelease,"draft":$draft,"assets":[$item]}"""
+        val list = listOf(
+            release("test-261203", asset("261203")),
+            release("Test.2", asset("Test.2")),
+            release("Test.10", asset("Test.10")),
+            release("Test.11", asset("Test.11", "TokiMusicTest-Test.11.exe")),
+            release("Test.12", asset("Test.12", state = "new")),
+            release("Test.13", asset("Test.13"), draft = true),
+            release("Test.14", asset("Test.14"), prerelease = false),
+            release("Test.15", asset("Test.15", "TokiMusic-Test.15.apk")),
+            release("Test.00", asset("Test.00")),
+        ).joinToString(",", "[", "]")
+        assertEquals("Test.10", pickLatestTestRelease(list)?.version)
+        assertTrue(isTestVersion("Test.10"))
+        assertFalse(isTestVersion("Test.00"))
+        for (current in listOf("261219", "Test.2", "Test.10", "Test.11")) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(list))
+            val result = UpdateChecker.checkForUpdate(current, "com.tokimusic.test", server.url("releases").toString())
+            if (current == "261219" || current == "Test.2") {
+                assertEquals("Test.10", (result as UpdateCheckResult.UpdateAvailable).release.version)
+            } else {
+                assertEquals(UpdateCheckResult.UpToDate, result)
+            }
+        }
+        server.enqueue(MockResponse().setResponseCode(200).setBody(release("Test.100", asset("Test.100"), prerelease = false)))
+        assertEquals(
+            UpdateCheckResult.UpToDate,
+            UpdateChecker.checkForUpdate("0.2.1", "com.tokimusic.app", server.url("latest").toString()),
+        )
+    }
+
 }

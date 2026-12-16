@@ -48,10 +48,23 @@ fun compareVersions(current: String, latest: String): Int {
     return 0
 }
 
+
+private val sequentialTestVersion = Regex("""Test\.([1-9][0-9]*)""", RegexOption.IGNORE_CASE)
+
+private fun testSequence(value: String): Int? =
+    sequentialTestVersion.matchEntire(value)?.groupValues?.get(1)?.toIntOrNull()
+
+/** New Test.N builds come after every legacy date-code build; compare N numerically. */
+private fun testVersionRank(version: String): Long? {
+    val value = version.trim()
+    return testSequence(value)?.let { Int.MAX_VALUE.toLong() + it }
+        ?: value.toIntOrNull()?.takeIf { it >= 0 }?.toLong()
+}
+
 /** Release text distinguishes Test build codes from standard semver (including beta/alpha). */
 fun isTestVersion(version: String): Boolean {
     val code = version.trim().removePrefix("v")
-    return code.isNotEmpty() && code.all { it in '0'..'9' }
+    return testSequence(code) != null || (code.isNotEmpty() && code.all { it in '0'..'9' })
 }
 
 /** 从 releases/latest 的 JSON 解析版本、说明与 APK 下载地址。 */
@@ -105,12 +118,16 @@ fun testCodeFromTag(tag: String): Int? {
 fun pickLatestTestRelease(json: String): LatestRelease? {
     val array = JSONArray(json)
     var best: LatestRelease? = null
-    var bestCode = -1
+    var bestRank = -1L
     for (i in 0 until array.length()) {
         val obj = array.optJSONObject(i) ?: continue
         if (obj.optBoolean("draft", false) || !obj.optBoolean("prerelease", false)) continue
-        val code = testCodeFromTag(obj.optString("tag_name")) ?: continue
-        if (code <= bestCode) continue
+        val tag = obj.optString("tag_name")
+        val sequence = testSequence(tag)
+        val version = sequence?.let { "Test.$it" } ?: testCodeFromTag(tag)?.toString() ?: continue
+        val rank = testVersionRank(version) ?: continue
+        if (rank <= bestRank) continue
+        val expectedApk = "TokiMusicTest-$version.apk"
 
         val assets = obj.optJSONArray("assets") ?: continue
         var apk: JSONObject? = null
@@ -121,20 +138,20 @@ fun pickLatestTestRelease(json: String): LatestRelease? {
                 asset.optString("browser_download_url").isBlank() ||
                 asset.optString("state", "uploaded") != "uploaded"
             ) continue
-            if (apk == null) apk = asset
-            if (name == "TokiMusicTest-$code.apk") {
+            if (sequence == null && apk == null) apk = asset
+            if (name == expectedApk) {
                 apk = asset
                 break
             }
         }
         val download = apk ?: continue
         best = LatestRelease(
-            version = code.toString(),
+            version = version,
             notes = obj.optString("body", ""),
             apkUrl = download.optString("browser_download_url"),
             apkSizeBytes = download.optLong("size", -1).takeIf { it >= 0 },
         )
-        bestCode = code
+        bestRank = rank
     }
     return best
 }
@@ -150,8 +167,8 @@ object UpdateChecker {
 
     /**
      * 查一次更新，按包名分渠道：标准版读 releases/latest 做 semver
-     * 比较；测试版读 releases 列表挑 test- prerelease 代号最大者，
-     * 与当前代号（currentVersion 的数值）比较。apiUrl 仅供测试注入。
+     * 比较；测试版读 releases 列表，从 Test.N 与旧 test-数字预发布中
+     * 挑选可下载的新版。apiUrl 仅供测试注入。
      */
     suspend fun checkForUpdate(
         currentVersion: String,
@@ -172,6 +189,9 @@ object UpdateChecker {
                     UpdateChannel.STANDARD -> {
                         val release = parseLatestRelease(body)
                             ?: return@withContext UpdateCheckResult.Failed
+                        if (isTestVersion(release.version) || testCodeFromTag(release.version) != null) {
+                            return@withContext UpdateCheckResult.UpToDate
+                        }
                         if (compareVersions(currentVersion, release.version) > 0) {
                             UpdateCheckResult.UpdateAvailable(release)
                         } else {
@@ -179,12 +199,14 @@ object UpdateChecker {
                         }
                     }
                     UpdateChannel.TEST -> {
-                        // 没有可下载 APK 的 test- prerelease：不提示更新。
+                        // 没有可下载 APK 的 Test 预发布：不提示更新。
                         val release = pickLatestTestRelease(body)
                             ?: return@withContext UpdateCheckResult.UpToDate
-                        val currentCode = currentVersion.trim().toIntOrNull() ?: 0
-                        val latestCode = release.version.toIntOrNull() ?: 0
-                        if (latestCode > currentCode) {
+                        val currentRank = testVersionRank(currentVersion)
+                            ?: return@withContext UpdateCheckResult.Failed
+                        val latestRank = testVersionRank(release.version)
+                            ?: return@withContext UpdateCheckResult.Failed
+                        if (latestRank > currentRank) {
                             UpdateCheckResult.UpdateAvailable(release)
                         } else {
                             UpdateCheckResult.UpToDate

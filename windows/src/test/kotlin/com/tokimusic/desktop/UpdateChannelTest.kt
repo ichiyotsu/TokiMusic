@@ -138,4 +138,26 @@ class UpdateChannelTest {
         assertTrue(!com.tokimusic.desktop.update.APP_VERSION.contains("$"))
         assertTrue(com.tokimusic.desktop.update.APP_VERSION.isNotBlank())
     }
+
+    @Test fun sequentialTestSortsNumericallyWithoutMaskingWindowsOrStable() {
+        fun release(tag: String, file: String, state: String = "uploaded", prerelease: Boolean = true, draft: Boolean = false) =
+            """{"tag_name":"$tag","prerelease":$prerelease,"draft":$draft,"assets":[{"name":"$file","state":"$state","size":1024,"browser_download_url":"https://github.com/ichiyotsu/tokimusic/releases/download/$tag/$file"}]}"""
+        val list = listOf(
+            release("test-261219", "TokiMusicTest-261219.exe"),
+            release("Test.2", "TokiMusicTest-Test.2.exe"),
+            release("Test.10", "TokiMusicTest-Test.10.exe"),
+            release("Test.11", "TokiMusicTest-Test.11.apk"),
+            release("Test.12", "TokiMusicTest-Test.12.exe", state = "new"),
+            release("Test.13", "TokiMusicTest-Test.13.exe", draft = true),
+            release("Test.14", "TokiMusicTest-Test.14.exe", prerelease = false),
+        ).joinToString(",", "[", "]")
+        val result = pickLatestTestRelease(list)!!
+        assertEquals("Test.10", result.version)
+        assertTrue(evaluateUpdate(UpdateChannel.TEST, "261219", result) is UpdateCheckResult.UpdateAvailable)
+        assertTrue(evaluateUpdate(UpdateChannel.TEST, "Test.2", result) is UpdateCheckResult.UpdateAvailable)
+        assertEquals(UpdateCheckResult.UpToDate, evaluateUpdate(UpdateChannel.TEST, "Test.10", result))
+        assertEquals(UpdateCheckResult.UpToDate, evaluateUpdate(UpdateChannel.TEST, "Test.11", result))
+        assertEquals(null, com.tokimusic.desktop.update.pickLatestStandardRelease(list))
+    }
+
 }
