@@ -572,44 +572,48 @@ fun PlayerSheet(
                 29f * dpPx + 50f * dpPx,
                 collapsedTopPx + 59f * dpPx,
             )
-            // 2026-12-12 第 2a 项：overlay 改精确矩形布局——按轨迹
-            // rect 的真实宽高 measure + place，不再 requiredSize
-            // 大封面逻辑尺寸再 graphicsLayer 缩小（旧法布局盒
-            // 342dp 塞在 70dp 高、clip 胶囊形的容器里靠缩放层
-            // 绘制，真机上封面被层裁剪吃掉、只剩占位；昨晚的
-            // requiredSize 只修了约束压扁，没修这一层）。
-            // 静止态 alpha 0（MiniPlayer 自绘封面），p 0→0.08
-            // 与自绘封面交叉淡入，展开末段与真实大封面交接不变。
+            // The flight lives above the sheet: its image is measured once at a
+            // stable size, then moved/scaled during placement. Keep constraint-
+            // based cropping for the potentially rectangular Home origin.
             if (sheetActive && overlayActive) Box(
                 Modifier.fillMaxSize()
                     .layout { measurable, _ ->
-                        val p = progress.value.coerceIn(0f, 1f)
-                        val rect = coverTrajectoryRect(miniRect, targetRect, p)
-                        val w = rect.width.roundToInt().coerceAtLeast(0)
-                        val h = rect.height.roundToInt().coerceAtLeast(0)
-                        val placeable = measurable.measure(Constraints.fixed(w, h))
+                        val imageSize = maxOf(
+                            miniRect.width, miniRect.height, targetRect.width, targetRect.height,
+                        ).roundToInt().coerceAtLeast(1)
+                        val stableImage = artworkOrigin == null
+                        val homeRect = if (stableImage) null else
+                            coverTrajectoryRect(miniRect, targetRect, progress.value)
+                        val measuredWidth = homeRect?.width?.roundToInt()?.coerceAtLeast(1) ?: imageSize
+                        val measuredHeight = homeRect?.height?.roundToInt()?.coerceAtLeast(1) ?: imageSize
+                        val placeable = measurable.measure(Constraints.fixed(measuredWidth, measuredHeight))
                         layout(widthPx.roundToInt(), heightPx.roundToInt()) {
-                            placeable.place(
-                                rect.left.roundToInt(),
-                                rect.top.roundToInt(),
-                            )
-                        }
-                    }
-                    .graphicsLayer {
-                        val p = progress.value.coerceIn(0f, 1f)
-                        val pauseFactor = lerpF(1f, pauseScaleAnim, p)
-                        scaleX = pauseFactor
-                        scaleY = pauseFactor
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        shape = RoundedCornerShape(lerpF(if (artworkOrigin == null) 14f else 26f, targetCornerDp, p).dp)
-                        clip = true
-                        shadowElevation = 24f * dpPx * p
-                        alpha = when {
-                            p >= 0.999f -> 0f
-                            coverAnchor == PlayerCoverAnchor.Hidden ->
-                                smoothstep(p / 0.08f) *
-                                    (1f - smoothstep((p - 0.7f) / 0.3f))
-                            else -> smoothstep(p / 0.08f)
+                            val p = progress.value.coerceIn(0f, 1f)
+                            val rect = homeRect ?: coverTrajectoryRect(miniRect, targetRect, p)
+                            val sx = if (stableImage) rect.width.coerceAtLeast(1f) / measuredWidth else 1f
+                            val sy = if (stableImage) rect.height.coerceAtLeast(1f) / measuredHeight else 1f
+                            val cornerScale = minOf(sx, sy)
+                            placeable.placeWithLayer(rect.left.roundToInt(), rect.top.roundToInt()) {
+                                val pauseFactor = lerpF(1f, pauseScaleAnim, p)
+                                translationX = rect.width * (1f - pauseFactor) / 2f
+                                translationY = rect.height * (1f - pauseFactor) / 2f
+                                scaleX = sx * pauseFactor
+                                scaleY = sy * pauseFactor
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                shape = RoundedCornerShape(
+                                    (lerpF(if (artworkOrigin == null) 14f else 26f, targetCornerDp, p) /
+                                        cornerScale).dp,
+                                )
+                                clip = true
+                                shadowElevation = 24f * dpPx * p / cornerScale
+                                alpha = when {
+                                    p >= 0.999f -> 0f
+                                    coverAnchor == PlayerCoverAnchor.Hidden ->
+                                        smoothstep(p / 0.08f) *
+                                            (1f - smoothstep((p - 0.7f) / 0.3f))
+                                    else -> smoothstep(p / 0.08f)
+                                }
+                            }
                         }
                     }
                     .background(Color.Black.copy(alpha = 0.3f)),
