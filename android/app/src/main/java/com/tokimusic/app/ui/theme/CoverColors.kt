@@ -477,9 +477,13 @@ internal fun rememberOpenedPlaylistArtwork(playlistId: Long): String {
 
 /** Sample an image Coil has already decoded for an on-screen card; no second request. */
 internal suspend fun warmPlaylistArtworkColors(imageLoader: ImageLoader, url: String, result: SuccessResult) {
-    if (!isCacheableArtwork(url)) return
-    val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return
-    artworkCache(imageLoader).getOrLoad(url) {
+    if (isCacheableArtwork(url)) loadedArtworkColors(imageLoader, url, result)
+}
+
+/** Keep mutable local artwork out of the URL cache, but allow a card to theme itself from it. */
+internal suspend fun loadedArtworkColors(imageLoader: ImageLoader, url: String, result: SuccessResult): CoverColors? {
+    val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return null
+    suspend fun sample(): CoverColors? =
         withContext(Dispatchers.Default) {
             runCatching {
                 val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
@@ -500,7 +504,7 @@ internal suspend fun warmPlaylistArtworkColors(imageLoader: ImageLoader, url: St
                 null
             }
         }
-    }
+    return if (isCacheableArtwork(url)) artworkCache(imageLoader).getOrLoad(url) { sample() } else sample()
 }
 
 private fun paletteFromBitmap(bitmap: Bitmap): CoverColors? {

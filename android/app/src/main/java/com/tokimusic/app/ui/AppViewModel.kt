@@ -35,6 +35,7 @@ import com.tokimusic.app.player.shuffleStartIndex
 import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SongActionsContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1438,12 +1439,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _qqLoggedIn.value = store.qqMusicId.isNotBlank()
             viewModelScope.launch { loadHome() }
         } else {
-            viewModelScope.launch { loadSession(refreshLocalMemories = false) }
+            viewModelScope.launch {
+                // Public recommendations don't need the account handshake. Keep
+                // permission/account-sensitive requests behind session validation.
+                val session = async { validateNeteaseSession() }
+                launch { session.await()?.let { loadSessionLibrary(it) } }
+                loadHome(startupSession = session)
+            }
             refreshQqSession()
         }
         // 0.1.21 播放事件库定期瘦身：距上次整理超过一周才跑（先聚合
         // 再剪，月度聚合长期保留，见 PlayEventLog.compactIfDue）。
         viewModelScope.launch {
+            delay(5_000) // Maintenance can wait until the initial UI has loaded.
             val now = System.currentTimeMillis()
             val ran = withContext(Dispatchers.IO) {
                 runCatching { player.playEventLog.compactIfDue(now, store.playLogLastCompactMs) }
@@ -1597,9 +1605,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun loadSession(refreshLocalMemories: Boolean = true): Unit = coroutineScope {
-        if (store.cookie.isNotBlank()) api.refreshLogin()
+    private suspend fun validateNeteaseSession(): UserProfile? {
         try {
+            if (store.cookie.isNotBlank()) api.refreshLogin()
             val p = api.loginStatus()
             if (p == null) {
                 _profile.value = null; _authState.value = AuthState.LoggedOut
@@ -1611,12 +1619,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 用户升级后首次启动都走这里（loadSession）；老用户从本轮
                 // 版本起算，之前无法回补；退出登录不清除。
                 if (store.firstLoginMs == 0L) store.firstLoginMs = System.currentTimeMillis()
-                // Library endpoints don't sit on Home's startup critical path.
-                launch {
-                    yield() // Dispatch the Home requests first, then start Library.
-                    loadSessionLibrary(p)
-                }
             }
+            return p
         } catch (e: ApiException) {
             when (e.kind) {
                 ApiErrorKind.NotLoggedIn -> {
@@ -1635,11 +1639,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             _authState.value = AuthState.Offline
         }
-        // Only the account status gates the personalized sections, not Library's
-        // profile / playlists / listening history requests.
+        return null
+    }
+
+    private suspend fun loadSession(): Unit = coroutineScope {
+        validateNeteaseSession()?.let { profile ->
+            launch {
+                yield()
+                loadSessionLibrary(profile)
+            }
+        }
         loadHome()
-        // Cold start already launches this in init, including local mode.
-        if (refreshLocalMemories) refreshRetrospectives()
+        refreshRetrospectives()
     }
 
     private suspend fun loadSessionLibrary(p: UserProfile) {
@@ -1680,7 +1691,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun loadHome(refresh: Boolean = false): Boolean {
+    private suspend fun loadHome(
+        refresh: Boolean = false,
+        startupSession: Deferred<UserProfile?>? = null,
+    ): Boolean {
         val generation = ++homeLoadGeneration
         if (refresh) {
             // 本轮（0127）第 19 条：手动刷新推进推荐窗口（见下方 copy）。
@@ -1706,12 +1720,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // 端推荐池同一请求恒返回同一有序集，只取前 12 时刷新无感。
             val plsD = async { if (neEnabled) runCatching { api.personalized(30) }.getOrNull() else emptyList() }
             val newsD = async { if (neEnabled) runCatching { api.newSongs() }.getOrNull() else emptyList() }
-            val dailyD = async { if (neEnabled && profile != null) api.dailySongs() else emptyList() }
-            // No dedicated radar endpoint exists: the radar mix is built from the
-            // weekly listening record (top songs by score), which is what the
-            // radar is — songs matching the user's current taste.
-            val radarD = async {
-                if (neEnabled && profile != null) runCatching { api.userRecord(profile.uid, weekly = true) }.getOrDefault(emptyList()).map { it.song }.take(20) else emptyList()
+            fun homeRequestIsCurrent() =
+                generation == homeLoadGeneration && neEnabled == _neteaseEnabled.value &&
+                    qqEnabledNow == _qqEnabled.value
+            val nePersonalD = async {
+                val account = if (startupSession == null) profile else startupSession.await()
+                if (!neEnabled || account == null || !homeRequestIsCurrent() ||
+                    account.uid != _profile.value?.uid
+                ) return@async null
+                val daily = async { api.dailySongs() }
+                val radar = async {
+                    runCatching { api.userRecord(account.uid, weekly = true) }
+                        .getOrDefault(emptyList()).map { it.song }.take(20)
+                }
+                Triple(account.uid, daily.await(), radar.await())
             }
             // 本轮（0127）第 17 条：主页最近播放已删，loadHome 不再
             // 算 recentD；resolveLocalRecent 只剩资料库（loadMine）在用。
@@ -1722,13 +1744,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // （匿名可用）并行加入；失败只留空，不影响其他区。
             val qqDailyD = async { if (qqEnabledNow) runCatching { qqClient.recommendDaily() }.getOrDefault(emptyList()) else emptyList() }
             val qqRadarD = async { if (qqEnabledNow) runCatching { qqClient.recommendRadar() }.getOrDefault(emptyList()) else emptyList() }
+            if (startupSession != null) {
+                // Release the initial loading state on the first usable section;
+                // a slow companion endpoint should not hide faster content.
+                fun <T> showEarly(
+                    response: Deferred<List<T>?>,
+                    section: HomeUiState.(List<T>) -> HomeUiState,
+                ) {
+                    launch {
+                        val items = response.await().orEmpty()
+                        if (items.isNotEmpty() && homeRequestIsCurrent()) {
+                            _home.update { current -> current.section(items).copy(loading = false) }
+                        }
+                    }
+                }
+                showEarly(plsD) { items -> copy(
+                    playlists = com.tokimusic.app.ui.home.rotateRecommendWindow(items, recommendRotation, 12),
+                    playlistsFull = com.tokimusic.app.ui.home.rotateRecommendList(items, recommendRotation, 12),
+                ) }
+                showEarly(newsD) { copy(newSongs = it) }
+                showEarly(qqPlsD) { items -> copy(
+                    qqPlaylists = com.tokimusic.app.ui.home.rotateRecommendList(items, recommendRotation, 6),
+                ) }
+                showEarly(qqNewsD) { copy(qqNewSongs = it) }
+            }
             val pls = plsD.await()
             val news = newsD.await()
             val qqPls = qqPlsD.await()
             val qqTop = qqTopD.await()
             val qqNews = qqNewsD.await()
             ensureActive()
-            if (generation != homeLoadGeneration) return@coroutineScope true
+            if (!homeRequestIsCurrent()) return@coroutineScope true
             if (!neEnabled && qqEnabledNow && !_neteaseEnabled.value && _qqEnabled.value) {
                 // Both screens use the same unmodified chart list in QQ-only mode.
                 if (qqTop != null) {
@@ -1752,7 +1798,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false,
                 isPullRefreshing = false,
                 error = failed,
-                loggedIn = profile != null,
+                loggedIn = _profile.value != null,
                 daily = _home.value.daily.takeIf { keepNetease } ?: emptyList(),
                 radar = _home.value.radar.takeIf { keepNetease } ?: emptyList(),
                 qqDaily = _home.value.qqDaily.takeIf { keepQq } ?: emptyList(),
@@ -1778,12 +1824,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 playlistsFull = _home.value.playlistsFull,
             )
             launch {
-                val daily = dailyD.await()
-                val radar = radarD.await()
-                if (generation == homeLoadGeneration && neEnabled == _neteaseEnabled.value &&
-                    profile?.uid == _profile.value?.uid
-                ) {
-                    _home.update { it.copy(daily = daily, radar = radar) }
+                val personal = nePersonalD.await()
+                if (homeRequestIsCurrent()) {
+                    val currentProfile = _profile.value
+                    if (personal != null && personal.first == currentProfile?.uid) {
+                        homeNeteaseAccount = personal.first
+                        _home.update { it.copy(loggedIn = true, daily = personal.second, radar = personal.third) }
+                    } else if (startupSession != null) {
+                        _home.update { it.copy(loggedIn = currentProfile != null) }
+                    }
                 }
             }
             launch {

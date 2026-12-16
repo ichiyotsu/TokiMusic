@@ -27,7 +27,10 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -50,11 +54,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.SuccessResult
 import com.tokimusic.app.ui.components.ExpressiveActionHeight
 import com.tokimusic.app.ui.components.ExpressiveActionWidth
 import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.theme.CoverColors
+import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
+import com.tokimusic.app.ui.theme.loadedArtworkColors
 
 private val HeroActionRadius = 24.dp
 private val HeroActionShape = RoundedCornerShape(HeroActionRadius)
@@ -107,6 +117,19 @@ internal fun HomeHero(
         label = "homeHeroPress",
     )
     val hasPlay = playIcon != null && onPlayClick != null
+    val imageLoader = LocalContext.current.imageLoader
+    val lightMode = !LocalDarkTheme.current
+    var loadedArtwork by remember(imageLoader, cover) { mutableStateOf<SuccessResult?>(null) }
+    var coverColors by remember(imageLoader, cover) { mutableStateOf<CoverColors?>(null) }
+    LaunchedEffect(imageLoader, cover, loadedArtwork, hasPlay) {
+        val result = loadedArtwork
+        if (hasPlay && !cover.isNullOrBlank() && result != null) {
+            coverColors = loadedArtworkColors(imageLoader, cover, result)
+        }
+    }
+    val playColors = remember(coverColors, lightMode) {
+        coverColors?.let { detailCoverThemeFor(it, lightMode) }
+    }
     val px = with(LocalDensity.current) { 1.dp.toPx() }
     val shape = remember(px, rtl, press, hasPlay) { heroSilhouette(px, rtl, hasPlay, press.coerceIn(0f, 1f)) }
     val textInk = colors.onSurface
@@ -152,6 +175,8 @@ internal fun HomeHero(
                             Spacer(Modifier.weight(.28f))
                             AsyncImage(
                                 model = cover,
+                                imageLoader = imageLoader,
+                                onSuccess = { if (hasPlay) loadedArtwork = it.result },
                                 contentDescription = null,
                                 modifier = Modifier.weight(.72f).fillMaxHeight().then(
                                     if (onArtworkBounds != null) {
@@ -230,10 +255,10 @@ internal fun HomeHero(
                             val scale = 1f - .10f * press.coerceIn(0f, 1f)
                             scaleX = scale
                             scaleY = scale
-                        }.background(colors.primary, HeroActionShape),
+                        }.background(playColors?.accent ?: colors.primary, HeroActionShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(playIcon, playLabel, Modifier.size(27.dp), tint = colors.onPrimary)
+                        Icon(playIcon, playLabel, Modifier.size(27.dp), tint = playColors?.accentOn ?: colors.onPrimary)
                     }
                 }
             }
