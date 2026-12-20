@@ -18,7 +18,12 @@ class LightSchemeTest {
         assertTrue(light.background.luminance() > 0.9f)
         assertTrue(light.onBackground.luminance() < 0.05f)
         assertEquals(TokiCardLight, light.surfaceContainer)
-        assertEquals(TokiSecondaryLight, light.onSurfaceVariant)
+        assertEquals(TokiSecondaryLight, light.secondary)
+        // Muted labels use a separate, darker foreground on the light card.
+        assertTrue(light.onSurfaceVariant.luminance() < light.secondary.luminance())
+        val cardContrast = (light.surfaceVariant.luminance() + 0.05f) /
+            (light.onSurfaceVariant.luminance() + 0.05f)
+        assertTrue("Normal text should reach 4.5:1 on the light card", cardContrast >= 4.5f)
         // 播放键两模式同值（米色键 + 深棕图标在白底上成立）。
         assertEquals(TokiPlayKey, light.primary)
         assertEquals(TokiPlayKeyIcon, light.onPrimary)
