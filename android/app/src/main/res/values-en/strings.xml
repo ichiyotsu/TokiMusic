@@ -589,4 +589,12 @@
     <string name="home_legacy_migration_open">Open the old app</string>
     <string name="action_enable_status_lyrics">Show live lyrics</string>
     <string name="action_disable_status_lyrics">Hide live lyrics</string>
+    <string name="player_layout_cover">Cover</string>
+    <string name="player_layout_controls">Controls</string>
+    <string name="player_layout_lyrics">Lyrics</string>
+    
+    <string name="player_layout_page">Layout %1$d of %2$d</string>
+    <string name="player_layout_demo">Now Playing</string>
+    <string name="player_layout_sub">Player preview</string>
+    <string name="player_layout_page_title">Player layout</string>
 </resources>

@@ -776,6 +776,9 @@ fun PlayerScreen(
     onBigCoverSizePx: ((Int) -> Unit)? = null,
 ) {
     val queueOpen = queueStage.isOpen
+    val fullScreenLyrics = !pad && vm.store.playerLyricsLayout == 1
+    val fullBleedCover = !pad && vm.store.playerCoverLayout == 1
+    val showFullBleedCover = fullBleedCover && !queueOpen
     val state by vm.player.state.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
@@ -811,6 +814,7 @@ fun PlayerScreen(
     // 归 PlayerSheet 的单封面 overlay（coverOverlayActive 时隐形）。
     val coverAnchor = when {
         playerView == PlayerView.Cover -> PlayerCoverAnchor.Big
+        fullScreenLyrics -> PlayerCoverAnchor.Hidden
         else -> PlayerCoverAnchor.LyricsTop
     }
     LaunchedEffect(coverAnchor) { onCoverAnchor?.invoke(coverAnchor) }
@@ -964,10 +968,10 @@ fun PlayerScreen(
     var coverFlightActive by remember { mutableStateOf(false) }
     var flightToLyrics by remember { mutableStateOf(false) }
     var prevPlayerView by remember { mutableStateOf(playerView) }
-    LaunchedEffect(playerView, reduceMotion) {
+    LaunchedEffect(playerView, reduceMotion, fullBleedCover, fullScreenLyrics) {
         val prev = prevPlayerView
         prevPlayerView = playerView
-        if (pad || reduceMotion || prev == playerView) return@LaunchedEffect
+        if (pad || fullBleedCover || fullScreenLyrics || reduceMotion || prev == playerView) return@LaunchedEffect
         // 只处理 Cover ↔ 非 Cover；歌词 ↔ 队列之间不飞（仍走原淡入淡出）。
         if (prev != PlayerView.Cover && playerView != PlayerView.Cover) return@LaunchedEffect
         val toLyrics = playerView != PlayerView.Cover
@@ -1308,7 +1312,21 @@ fun PlayerScreen(
             }
     }
     val lyricsPageLayout: @Composable () -> Unit = {
-        Column(
+        if (fullScreenLyrics) {
+            Box(Modifier.fillMaxSize().padding(top = playerPanelGap).navigationBarsPadding()) {
+                Box(Modifier.fillMaxSize().padding(top = 48.dp)) {
+                    lyricsPane({ playerView = PlayerView.Cover }, null, null, null, null, null)
+                }
+                val closeLabel = stringResource(R.string.player_back_to_cover)
+                Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) {
+                    TokiLongPressLabel(closeLabel) {
+                        CircleArtButton(Icons.Rounded.Close, tint = onCover, bgColor = buttonBg, label = closeLabel) {
+                            playerView = PlayerView.Cover
+                        }
+                    }
+                }
+            }
+        } else Column(
             Modifier.fillMaxSize().padding(top = playerPanelGap).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(playerPanelGap),
         ) {
@@ -1337,6 +1355,20 @@ fun PlayerScreen(
             Modifier.fillMaxSize().background(coverColors.toBrush())
                 .onSizeChanged { panelHeightPx = it.height },
         )
+        if (showFullBleedCover && playerView == PlayerView.Cover) {
+            AsyncImage(
+                model = song.picUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.5f)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithCache {
+                        val fade = Brush.verticalGradient(
+                            0f to Color.White, 0.54f to Color.White,
+                            0.82f to Color.White.copy(alpha = 0.38f), 1f to Color.Transparent,
+                        )
+                        onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
+                    },
+            )
+        }
         BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
             val availableWidth = maxWidth
             val playerSafeTop = statusBarTopInset.coerceIn(0.dp, maxHeight)
@@ -1508,7 +1540,14 @@ fun PlayerScreen(
                                         // T2 飞行接线（边界回报 / 飞行期间隐形）；Phase C
                                         // 第 2 步 sheet overlay 接管期间同样隐形，边长回报
                                         // 给 sheet 做轨迹终点量测缓存。
-                                        PlayerCoverArt(
+                                        if (showFullBleedCover) {
+                                            Box(Modifier.matchParentSize().clickable(
+                                                role = Role.Button, onClickLabel = stringResource(R.string.player_lyrics_label),
+                                            ) {
+                                                onQueueStageChange(PlayerQueueStage.Closed)
+                                                playerView = PlayerView.Lyrics
+                                            })
+                                        } else PlayerCoverArt(
                                             song, coverCorner,
                                             onClick = { onQueueStageChange(PlayerQueueStage.Closed); playerView = PlayerView.Lyrics },
                                             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp).alpha(1f - backdropStrength),
@@ -1546,6 +1585,7 @@ fun PlayerScreen(
                                             queueFraction = queueFraction,
                                             queueOpen = queueOpen,
                                             compactControls = shortArea,
+                                            insTransport = vm.store.playerControlsLayout == 1,
                                             coverColors = coverColors,
                                             playbackPosition = playbackPosition,
                                             titleHidden = coverFlightActive,
@@ -1953,6 +1993,7 @@ private fun PlayerControlCluster(
     queueFraction: Float = 0f,
     queueOpen: Boolean = false,
     compactControls: Boolean = false,
+    insTransport: Boolean = false,
     // 大改版 Phase B：三键悬浮色块的封面主题色来源。
     coverColors: CoverColors? = null,
     playbackPosition: MutableLongState,
@@ -2108,7 +2149,8 @@ private fun PlayerControlCluster(
             if (motionEnabled && nextPressed) 1.18f else 1f, TokiMotion.playKey(), label = "nextKeyWeight",
         )
         Row(
-            Modifier.fillMaxWidth().height(if (compactControls) 56.dp else 80.dp),
+            Modifier.then(if (insTransport) Modifier.widthIn(max = 300.dp).align(Alignment.CenterHorizontally) else Modifier)
+                .fillMaxWidth().height(if (compactControls || insTransport) 56.dp else 80.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2117,11 +2159,11 @@ private fun PlayerControlCluster(
                 Box(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(skipBg)
+                        .background(if (insTransport) Color.Transparent else skipBg)
                         .clickable(interactionSource = prevInteraction, indication = ripple()) { vm.player.previous() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.player_prev), tint = skipTint, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.player_prev), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(32.dp))
                 }
             }
             }
@@ -2130,15 +2172,15 @@ private fun PlayerControlCluster(
                 Box(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(playCorner))
-                        .background(playBg)
+                        .background(if (insTransport) Color.Transparent else playBg)
                         .clickable(interactionSource = playInteraction, indication = ripple()) { vm.player.toggle() },
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedPlayPauseGlyph(
                         playing = state.isPlaying,
                         actionLabel = playLabel,
-                        tint = playTint,
-                        size = 36.dp,
+                        tint = if (insTransport) titleColor else playTint,
+                        size = if (insTransport) 42.dp else 36.dp,
                     )
                 }
             }
@@ -2148,11 +2190,11 @@ private fun PlayerControlCluster(
                 Box(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(skipBg)
+                        .background(if (insTransport) Color.Transparent else skipBg)
                         .clickable(interactionSource = nextInteraction, indication = ripple()) { vm.player.next() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.player_next), tint = skipTint, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.player_next), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(32.dp))
                 }
             }
             }
@@ -2857,6 +2899,7 @@ internal fun MoreSheet(
                         .reportFloatingSheetContentHeight(),
                 ) {
                     MoreSheetPanelContent(vm, onPlayNext, onListenTogether)
+                    if (!pad) Box(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) { PlayerLayoutEntryGroup(vm) }
                 }
             }
         }

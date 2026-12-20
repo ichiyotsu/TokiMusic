@@ -146,6 +146,7 @@ import com.tokimusic.app.player.clampFloatingHorizontalFraction
 import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.player.PlayerLayoutEntryGroup
 import com.tokimusic.app.ui.AuthState
 import com.tokimusic.app.data.model.MusicSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -193,7 +194,7 @@ import com.tokimusic.app.ui.components.TokiText
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
 // 见一级页入口行与二级页标题行的 BetaBadge）。
-private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Account(R.string.settings_account), About(R.string.settings_about_page) }
+private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), PlayerLayouts(R.string.player_layout_page_title), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Account(R.string.settings_account), About(R.string.settings_about_page) }
 
 
 /**
@@ -295,8 +296,11 @@ fun SettingsPage(
     // 不受影响（新旧内容各拿各的状态）。
     val listStates = remember { mutableMapOf<SettingsSub?, LazyListState>() }
     val backToParent = {
-        if (sub == SettingsSub.StatusBarLyrics) sub = SettingsSub.Playback
-        else sub = null
+        sub = when (sub) {
+            SettingsSub.StatusBarLyrics -> SettingsSub.Playback
+            SettingsSub.PlayerLayouts -> SettingsSub.Personalize
+            else -> null
+        }
     }
     val profile by vm.profile.collectAsState()
     val authState by vm.authState.collectAsState()
@@ -409,7 +413,10 @@ fun SettingsPage(
                             onRequestConfirm = { sourceConfirm = it },
                         )
                         SettingsSub.Storage -> storageSection(vm)
-                        SettingsSub.Personalize -> personalizeSection(theme, onTheme, { dropdownRegion }, hazeState)
+                        SettingsSub.Personalize -> personalizeSection(theme, onTheme, { dropdownRegion }, hazeState) {
+                            sub = SettingsSub.PlayerLayouts
+                        }
+                        SettingsSub.PlayerLayouts -> item { PlayerLayoutEntryGroup(vm) }
                         SettingsSub.Playback -> {
                             audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
                             item {
@@ -1091,7 +1098,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     onTheme: (ThemePreferences) -> Unit,
     dropdownRegion: () -> IntRect?,
     hazeState: HazeState,
+    onOpenPlayerLayouts: () -> Unit,
 ) {
+    item {
+        SubRow(stringResource(R.string.player_layout_page_title), onClick = onOpenPlayerLayouts,
+            position = SegmentPosition.Single)
+    }
     item { DesignHeading(stringResource(R.string.design_theme_group)) }
     item {
         var picker by remember { mutableStateOf(false) }
