@@ -44,3 +44,16 @@ jobs:
           name: tokimusic-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Assemble unsigned Test APK for offline signing
+        if: github.ref == 'refs/heads/Test' && github.event_name == 'push'
+        working-directory: android
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Upload unsigned Test APK
+        if: github.ref == 'refs/heads/Test' && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tokimusic-test-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
