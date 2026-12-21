@@ -5,6 +5,14 @@ import org.junit.Test
 
 class DetailTrackLayoutTest {
     @Test
+    fun codesignPlaylistActionsStackInNarrowPanesAndAtLargeTextSizes() {
+        assertEquals(false, codesignPlaylistHeaderAside(false, 700f, 1f))
+        assertEquals(false, codesignPlaylistHeaderAside(true, 531f, 1f))
+        assertEquals(true, codesignPlaylistHeaderAside(true, 532f, 1f))
+        assertEquals(false, codesignPlaylistHeaderAside(true, 700f, 1.36f))
+    }
+
+    @Test
     fun emptyAndOddCountsDontCreateExtraRows() {
         assertEquals(0, detailTrackRowCount(0))
         assertEquals(1, detailTrackRowCount(1))

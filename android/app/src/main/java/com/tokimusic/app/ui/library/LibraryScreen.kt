@@ -445,23 +445,9 @@ internal fun LazyListScope.librarySideItems(
     onOpenSection: (LibrarySection) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    // 2026-12-11 第 8 项：网易云等级/听歌时长同步删除——媒体库
-    // 只显示本地 TokiMusic 等级与本机听歌时长。
-    item {
-        StatsPair(
-            level = "Lv.${localStats.level}",
-            minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
-            onMinutesClick = onOpenListeningStats,
-            onLevelClick = onOpenLevelDetail,
-            levelBadge = "beta",
-            // 批次 A 第 11 项：音乐等级块去掉 icon，只留 Lv 数值
-            // 与标签排版（与右侧听歌时长块同构对齐）。
-        )
-    }
     // 0.1.21：分区卡照常显示（不再按本地模式整组隐藏）；本地模式
     // 下也可进入（展示用既有本地状态数据，播放受门控）。
     item {
-        Spacer(Modifier.height(8.dp))
         // 0.1.17 第 8 项：Monet 已删——五个分区卡不再按色板取色，
         // 用默认 surfaceContainer 底色。
         TokiCardRow(
@@ -518,6 +504,19 @@ internal fun LazyListScope.librarySideItems(
             horizontalPadding = 16.dp,
             listPosition = SegmentPosition.Last,
         ) { onOpenSection(LibrarySection.Local) }
+    }
+    // CodesignⅠ: collections are the primary task; keep listening statistics below them.
+    item { Spacer(Modifier.height(16.dp)) }
+    item {
+        StatsPair(
+            level = "Lv.${localStats.level}",
+            minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
+            onMinutesClick = onOpenListeningStats,
+            onLevelClick = onOpenLevelDetail,
+            levelBadge = "beta",
+            // 批次 A 第 11 项：音乐等级块去掉 icon，只留 Lv 数值
+            // 与标签排版（与右侧听歌时长块同构对齐）。
+        )
     }
 }
 

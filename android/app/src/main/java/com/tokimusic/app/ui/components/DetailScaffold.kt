@@ -133,6 +133,7 @@ fun DetailScaffold(
     // Mix exchanges its top selector for the floating title on both form factors.
     showFloatingTitleOnPad: Boolean = false,
     coverArtwork: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
+    compactTitleInset: Dp = 24.dp,
 ) {
     val listState = rememberLazyListState()
     val titleScrollThresholdPx = with(LocalDensity.current) { 24.dp.roundToPx() }
@@ -371,7 +372,7 @@ fun DetailScaffold(
                             CollapsingCover(coverUrl, coverName, coverHeight, pageBackground, coverArtwork)
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .padding(start = 24.dp, end = 24.dp, top = contentStart, bottom = 16.dp),
+                                    .padding(start = compactTitleInset, end = compactTitleInset, top = contentStart, bottom = 16.dp),
                             ) {
                                 titleBlock()
                             }
@@ -404,7 +405,41 @@ internal fun DetailInfoHeader(
     info: @Composable ColumnScope.() -> Unit,
     controls: (@Composable () -> Unit)?,
     metadata: (@Composable ColumnScope.() -> Unit)? = null,
+    codesignPlaylist: Boolean = false,
 ) {
+    if (codesignPlaylist) {
+        // Keep the same reading order in both layouts. Stack actions when the
+        // measured pane can't fit a readable title next to the full control row.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val useAside = controls != null && codesignPlaylistHeaderAside(wide, maxWidth.value, LocalDensity.current.fontScale)
+            val identity: @Composable ColumnScope.() -> Unit = {
+                info()
+                if (metadata != null) {
+                    Spacer(Modifier.height(8.dp))
+                    metadata()
+                }
+            }
+            if (useAside) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    Column(Modifier.weight(1f), content = identity)
+                    controls?.invoke()
+                }
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    identity()
+                    if (controls != null) {
+                        Spacer(Modifier.height(16.dp))
+                        controls()
+                    }
+                }
+            }
+        }
+        return
+    }
     if (wide) {
         Row(
             Modifier.fillMaxWidth(),
@@ -430,6 +465,10 @@ internal fun DetailInfoHeader(
         }
     }
 }
+
+// Title column ≥ 320dp, actions up to 188dp, plus the 24dp gap.
+internal fun codesignPlaylistHeaderAside(wide: Boolean, paneWidthDp: Float, fontScale: Float): Boolean =
+    wide && paneWidthDp >= 532f && fontScale <= 1.35f
 
 internal fun detailTrackRowCount(songCount: Int): Int = songCount / 2 + songCount % 2
 

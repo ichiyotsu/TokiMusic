@@ -222,6 +222,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
         coverName = pl.name,
         palette = pagePalette,
         bottomFadeHeight = 32.dp,
+        compactTitleInset = if (pad) 24.dp else 16.dp,
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
         onScrolledChange = onScrolledChange,
@@ -245,8 +246,11 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                 tracks.isNotEmpty()
             DetailInfoHeader(
                 wide = pad,
+                codesignPlaylist = true,
                 info = {
+                    DetailTitle(pl.name, detailTheme.title)
                     if (pl.creatorName.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
                         TokiText(
                             pl.creatorName,
                             style = MaterialTheme.typography.titleSmall,
@@ -255,11 +259,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(4.dp))
                     }
-                    // 2026-12-11 第 3 项：歌单名固定完整显示（换行呈现，
-                    // 不再截断、不需要二次点击）；颜色走封面主题色。
-                    DetailTitle(pl.name, detailTheme.title)
                 },
                 controls = if (tracks.isNotEmpty()) {
                     {
@@ -307,8 +307,6 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                         stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = detailTheme.titleDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (pl.description.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
