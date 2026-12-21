@@ -95,12 +95,21 @@ fun parseLatestRelease(json: String): LatestRelease? {
 
 /** 更新渠道（用户裁决 2026-12-14）：标准版只读标准版 release，
  * 测试版只读测试版 release，互不串读。 */
-enum class UpdateChannel { STANDARD, TEST }
+enum class UpdateChannel { STANDARD, TEST, TEST_NEXT }
+
+private const val NEXT_TEST_TAG_PREFIX = "preview-"
+
+private fun nextTestSequence(tag: String): Int? =
+    if (tag.startsWith(NEXT_TEST_TAG_PREFIX)) testSequence(tag.removePrefix(NEXT_TEST_TAG_PREFIX)) else null
 
 /** 渠道判定（纯函数）：测试版包名 com.tokimusic.test 走 TEST，
  * 其余（含标准版 com.tokimusic.app）走 STANDARD。 */
 fun updateChannelForPackage(packageName: String): UpdateChannel =
-    if (packageName == "com.tokimusic.test") UpdateChannel.TEST else UpdateChannel.STANDARD
+    when (packageName) {
+        "com.tokimusic.test" -> UpdateChannel.TEST
+        "com.tokimusic.test.next" -> UpdateChannel.TEST_NEXT
+        else -> UpdateChannel.STANDARD
+    }
 
 /** Test tag 代号解析（纯函数）：test-YYMMNN → YYMMNN 数值；
  * 非 test- 前缀或后缀非纯数字返回 null。 */
@@ -115,7 +124,7 @@ fun testCodeFromTag(tag: String): Int? {
  * Pick the highest published Test prerelease with an Android APK.
  * Windows-only or not-yet-uploaded releases must not hide a usable Android update.
  */
-fun pickLatestTestRelease(json: String): LatestRelease? {
+fun pickLatestTestRelease(json: String, nextLineage: Boolean = false): LatestRelease? {
     val array = JSONArray(json)
     var best: LatestRelease? = null
     var bestRank = -1L
@@ -123,7 +132,8 @@ fun pickLatestTestRelease(json: String): LatestRelease? {
         val obj = array.optJSONObject(i) ?: continue
         if (obj.optBoolean("draft", false) || !obj.optBoolean("prerelease", false)) continue
         val tag = obj.optString("tag_name")
-        val sequence = testSequence(tag)
+        val sequence = if (nextLineage) nextTestSequence(tag) else testSequence(tag)
+        if (nextLineage && sequence == null) continue
         val version = sequence?.let { "Test.$it" } ?: testCodeFromTag(tag)?.toString() ?: continue
         val rank = testVersionRank(version) ?: continue
         if (rank <= bestRank) continue
@@ -139,7 +149,7 @@ fun pickLatestTestRelease(json: String): LatestRelease? {
                 asset.optString("browser_download_url").isBlank() ||
                 asset.optString("state", "uploaded") != "uploaded"
             ) continue
-            if ((sequence == null && apk == null) || name == legacyApk) apk = asset
+            if (!nextLineage && ((sequence == null && apk == null) || name == legacyApk)) apk = asset
             if (name == expectedApk) {
                 apk = asset
                 break
@@ -179,7 +189,7 @@ object UpdateChecker {
         val channel = updateChannelForPackage(packageName)
         try {
             val req = Request.Builder()
-                .url(apiUrl ?: if (channel == UpdateChannel.TEST) RELEASES_URL else LATEST_URL)
+                .url(apiUrl ?: if (channel == UpdateChannel.STANDARD) LATEST_URL else RELEASES_URL)
                 .header("User-Agent", "TokiMusic-Android")
                 .header("Accept", "application/vnd.github+json")
                 .build()
@@ -190,7 +200,7 @@ object UpdateChecker {
                     UpdateChannel.STANDARD -> {
                         val release = parseLatestRelease(body)
                             ?: return@withContext UpdateCheckResult.Failed
-                        if (isTestVersion(release.version) || testCodeFromTag(release.version) != null) {
+                        if (isTestVersion(release.version) || testCodeFromTag(release.version) != null || nextTestSequence(release.version) != null) {
                             return@withContext UpdateCheckResult.UpToDate
                         }
                         if (compareVersions(currentVersion, release.version) > 0) {
@@ -199,9 +209,9 @@ object UpdateChecker {
                             UpdateCheckResult.UpToDate
                         }
                     }
-                    UpdateChannel.TEST -> {
+                    UpdateChannel.TEST, UpdateChannel.TEST_NEXT -> {
                         // 没有可下载 APK 的 Test 预发布：不提示更新。
-                        val release = pickLatestTestRelease(body)
+                        val release = pickLatestTestRelease(body, nextLineage = channel == UpdateChannel.TEST_NEXT)
                             ?: return@withContext UpdateCheckResult.UpToDate
                         val currentRank = testVersionRank(currentVersion)
                             ?: return@withContext UpdateCheckResult.Failed

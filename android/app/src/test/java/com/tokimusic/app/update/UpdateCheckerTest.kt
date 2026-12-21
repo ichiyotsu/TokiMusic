@@ -217,4 +217,21 @@ class UpdateCheckerTest {
         )
     }
 
+
+    @Test fun separateSigningLineageNeverCrossesExistingUpdateTracks() = runBlocking {
+        fun release(tag: String, n: Int, prerelease: Boolean = true) =
+            """{"tag_name":"$tag","prerelease":$prerelease,"assets":[{"name":"TokiMusicTest.$n.apk","browser_download_url":"https://example.com/$n.apk","state":"uploaded"}]}"""
+        val list = listOf(release("Test.30", 30), release("preview-Test.22", 22),
+            release("preview-Test.23", 24), release("preview-Test.24", 24, false))
+            .joinToString(",", "[", "]")
+        assertEquals("Test.30", pickLatestTestRelease(list)?.version)
+        assertEquals("Test.22", pickLatestTestRelease(list, nextLineage = true)?.version)
+        assertEquals(UpdateChannel.TEST_NEXT, updateChannelForPackage("com.tokimusic.test.next"))
+        server.enqueue(MockResponse().setBody(list))
+        val next = UpdateChecker.checkForUpdate("Test.21", "com.tokimusic.test.next", server.url("/releases").toString())
+        assertEquals("Test.22", (next as UpdateCheckResult.UpdateAvailable).release.version)
+        server.enqueue(MockResponse().setBody(release("preview-Test.22", 22)))
+        assertEquals(UpdateCheckResult.UpToDate,
+            UpdateChecker.checkForUpdate("0.2.1", "com.tokimusic.mobile", server.url("/latest").toString()))
+    }
 }

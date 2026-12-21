@@ -47,11 +47,11 @@ android {
     namespace = "com.tokimusic.app"
     compileSdk = 37 // Compose 1.12 / core-ktx 1.19 dependencies require compiling against API 37+
     defaultConfig {
-        applicationId = "com.tokimusic.test"
+        applicationId = "com.tokimusic.test.next"
         // TokiUI Android target is Android 16+ (minSdk 36), same as TokiStudio.
         minSdk = 36
         targetSdk = 36
-        // Preserve the Test 261019 installation identity and advance its version code.
+        // Independent Android identity for the new Test signing lineage.
         versionCode = 261223
         versionName = "Test.21"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
