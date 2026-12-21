@@ -836,6 +836,7 @@ class PlaybackService : MediaSessionService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lyricLoad: Job? = null
     private lateinit var liveLyricsNotification: LiveLyricsNotification
+    private lateinit var systemLyricPlayer: SystemLyricSessionPlayer
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) liveLyricsNotification.clear()
@@ -852,6 +853,7 @@ class PlaybackService : MediaSessionService() {
                         if (!store.liveLyricsEnabled) liveLyricsNotification.clear()
                         updateLiveLyric(active, application as TokiMusicApplication)
                     }
+                    SettingsStore.SYSTEM_MEDIA_LYRICS_KEY -> updateLiveLyric(active, application as TokiMusicApplication)
                     SettingsStore.NETEASE_ENABLED_KEY -> mediaCard.refresh(active)
                 }
             }
@@ -880,7 +882,8 @@ class PlaybackService : MediaSessionService() {
         )
         val app = application as TokiMusicApplication
         mediaCard = SystemMediaCard(this, store, app.playbackFavorites, serviceScope)
-        session = MediaSession.Builder(this, player)
+        systemLyricPlayer = SystemLyricSessionPlayer(player)
+        session = MediaSession.Builder(this, systemLyricPlayer)
             .setSessionActivity(sessionActivity)
             .setCallback(mediaCard)
             .build()
@@ -902,7 +905,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying) liveLyricsNotification.clear()
-                else session?.let { updateLiveLyric(it, app) }
+                session?.let { updateLiveLyric(it, app) }
             }
         })
         serviceScope.launch {
@@ -914,7 +917,8 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             while (true) {
                 session?.let { updateLiveLyric(it, app) }
-                delay(if (store.liveLyricsEnabled || store.floatingLyricsEnabled) 300 else 750)
+                val fastSystemLyricTick = store.systemMediaLyricsEnabled && session?.player?.isPlaying == true
+                delay(if (store.liveLyricsEnabled || store.floatingLyricsEnabled || fastSystemLyricTick) 300 else 750)
             }
         }
         store.registerLiveLyricsListener(prefListener)
@@ -925,7 +929,8 @@ class PlaybackService : MediaSessionService() {
         val item = player.currentMediaItem
         val metadata = item?.mediaMetadata
         val trackKey = metadata?.extras?.getString(SESSION_LYRIC_KEY)
-        val enabled = store.liveLyricsEnabled || store.floatingLyricsEnabled
+        val systemLyricsEnabled = store.systemMediaLyricsEnabled
+        val enabled = store.liveLyricsEnabled || store.floatingLyricsEnabled || systemLyricsEnabled
         val key = trackKey.takeIf { enabled }
         if (key != lyricKey) {
             lyricKey = key
@@ -947,6 +952,11 @@ class PlaybackService : MediaSessionService() {
             ?.trim()?.takeIf(String::isNotEmpty) else null
         LiveLyricLine.update(key, line)
         liveLyricsNotification.update(store.liveLyricsEnabled, player.isPlaying, key, line)
+        val systemLine = if (systemLyricsEnabled && key != null && player.isPlaying) {
+            val position = (player.currentPosition + store.lyricTimingOffsetMs).coerceAtLeast(0L)
+            document.getOrNull(YrcParser.activeLineIndex(document, position))?.text
+        } else null
+        systemLyricPlayer.updateLyricTitle(systemMediaLyricTitle(systemLyricsEnabled, player.isPlaying, key, systemLine))
     }
 
     private suspend fun loadBackgroundLyrics(app: TokiMusicApplication, item: MediaItem): List<LyricLine> {

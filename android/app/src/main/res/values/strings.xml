@@ -603,4 +603,6 @@
     <string name="player_layout_page_title">播放器布局</string>
     <string name="player_layout_apply">应用</string>
     <string name="player_layout_demo_lyric">跟着节奏，唱着同一首歌</string>
+    <string name="settings_system_media_lyrics">系统媒体歌词</string>
+    <string name="settings_system_media_lyrics_desc">开启后，系统媒体卡片的歌名栏会显示当前歌词。</string>
 </resources>

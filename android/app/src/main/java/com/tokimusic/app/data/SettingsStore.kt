@@ -125,6 +125,9 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
      * 显示当前唱到的歌词行；关闭后恢复歌名。 */
     var liveLyricsEnabled: Boolean get() = prefs.getBoolean(LIVE_LYRICS_KEY, false)
         set(v) { prefs.edit().putBoolean(LIVE_LYRICS_KEY, v).apply() }
+    /** Projects the current lyric into Android's media session title only while playing. */
+    var systemMediaLyricsEnabled: Boolean get() = prefs.getBoolean(SYSTEM_MEDIA_LYRICS_KEY, false)
+        set(v) { prefs.edit().putBoolean(SYSTEM_MEDIA_LYRICS_KEY, v).apply() }
     /** 悬浮歌词开关（0.1.21 追加，默认关）：开启后在屏幕顶部以无背景、
      * 无边框、不可触摸的悬浮窗显示当前歌词行；本体不拦截任何操作，
      * 颜色/大小/位置只能在设置 > 歌词里调。需要悬浮窗权限
@@ -177,6 +180,7 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         /** 实时歌词开关的偏好 key（0.1.17 第 12 项）。 */
         const val NETEASE_ENABLED_KEY = "netease_enabled"
         const val LIVE_LYRICS_KEY = "live_lyrics_enabled"
+        const val SYSTEM_MEDIA_LYRICS_KEY = "system_media_lyrics_enabled"
         /** 听歌记录上报开关的偏好 key（0.1.17 第 13 项）。 */
         const val SCROBBLE_KEY = "scrobble_enabled"
     }

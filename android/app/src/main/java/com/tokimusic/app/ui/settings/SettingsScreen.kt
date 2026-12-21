@@ -1526,6 +1526,36 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    item {
+        var systemMediaLyrics by remember { mutableStateOf(vm.store.systemMediaLyricsEnabled) }
+        val setSystemMediaLyrics: (Boolean) -> Unit = { enabled ->
+            vm.store.systemMediaLyricsEnabled = enabled
+            systemMediaLyrics = enabled
+        }
+        SettingsSubCard(onClick = { setSystemMediaLyrics(!systemMediaLyrics) }) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TokiText(
+                            stringResource(R.string.settings_system_media_lyrics), Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        BetaBadge(Modifier.padding(start = 8.dp))
+                    }
+                    TokiText(
+                        stringResource(R.string.settings_system_media_lyrics_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TokiSwitch(checked = systemMediaLyrics, onCheckedChange = setSystemMediaLyrics)
+            }
+        }
+    }
     // 状态栏歌词开启后才显示设置入口。
     item {
         StatusBarLyricsEntry(vm, onOpenStatusBarLyrics)
