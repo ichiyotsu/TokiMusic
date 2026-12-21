@@ -84,7 +84,7 @@
     <string name="settings_about">关于 TokiMusic</string>
     <string name="settings_playback_page">播放</string>
     <string name="settings_about_page">关于</string>
-    <string name="settings_about_version">版本 %1$s · TokiUI %2$s</string>
+    <string name="settings_about_version">版本 %1$s · Codesign Beta</string>
     <string name="settings_no_crash_log">暂无崩溃日志</string>
     <string name="settings_export_crash_log">导出崩溃日志</string>
     <string name="settings_crash_count">已有 %1$d 份崩溃记录</string>
@@ -116,8 +116,8 @@
     <!-- 设置 · 歌词 -->
     <string name="settings_lyric_translation">翻译显示</string>
     <string name="settings_lyric_romaji">罗马音显示</string>
-    <string name="settings_live_lyrics">实时歌词</string>
-    <string name="settings_live_lyrics_desc">播放时在通知栏静默显示当前歌词，需要允许通知。锁屏、暂停或没有歌词时不显示；系统播放器仍显示歌名。</string>
+    <string name="settings_live_lyrics">通知栏实时歌词</string>
+    <string name="settings_live_lyrics_desc">播放时在通知栏静默显示当前歌词，需要允许通知。锁屏、暂停或没有歌词时不显示。</string>
     <string name="settings_floating_lyrics">状态栏歌词</string>
     <string name="settings_floating_customize">调整状态栏歌词</string>
     <string name="settings_floating_status_bar_desc">歌词显示在 Android 状态栏下方，不会遮挡状态栏，也不会拦截触摸。</string>
@@ -605,4 +605,5 @@
     <string name="player_layout_demo_lyric">跟着节奏，唱着同一首歌</string>
     <string name="settings_system_media_lyrics">系统媒体歌词</string>
     <string name="settings_system_media_lyrics_desc">开启后，系统媒体卡片的歌名栏会显示当前歌词。</string>
+    <string name="settings_system_lyrics_group">在系统中显示</string>
 </resources>

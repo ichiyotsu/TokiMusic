@@ -146,7 +146,7 @@ import com.tokimusic.app.player.clampFloatingHorizontalFraction
 import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
 import com.tokimusic.app.ui.AppViewModel
-import com.tokimusic.app.ui.player.PlayerLayoutEntryGroup
+import com.tokimusic.app.ui.player.PlayerLayoutEditorDialog
 import com.tokimusic.app.ui.AuthState
 import com.tokimusic.app.data.model.MusicSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -175,7 +175,6 @@ import com.tokimusic.app.ui.components.SourceActionIcon
 import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.theme.ThemePreferences
-import com.tokimusic.app.ui.theme.TokiUiHolder
 import com.tokimusic.app.BuildConfig
 import com.tokimusic.app.update.UpdateCheckResult
 import com.tokimusic.app.update.UpdateChecker
@@ -194,7 +193,7 @@ import com.tokimusic.app.ui.components.TokiText
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
 // 见一级页入口行与二级页标题行的 BetaBadge）。
-private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), PlayerLayouts(R.string.player_layout_page_title), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Account(R.string.settings_account), About(R.string.settings_about_page) }
+private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Account(R.string.settings_account), About(R.string.settings_about_page) }
 
 
 /**
@@ -285,6 +284,7 @@ fun SettingsPage(
     active: Boolean,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
+    var showLayoutEditor by remember { mutableStateOf(false) }
     // 0.1.16 第 2 条：一级页各板块首次淡入上浮只播一次——播过的组
     // 记在这里（「我的」页面作用域）；二级页切换会重建 LazyColumn，回来
     // 时已播过的组直接显示（切换本身已有 AnimatedContent 过渡）。
@@ -298,7 +298,6 @@ fun SettingsPage(
     val backToParent = {
         sub = when (sub) {
             SettingsSub.StatusBarLyrics -> SettingsSub.Playback
-            SettingsSub.PlayerLayouts -> SettingsSub.Personalize
             else -> null
         }
     }
@@ -355,7 +354,7 @@ fun SettingsPage(
                     .align(Alignment.CenterHorizontally)
                     .then(if (pad) Modifier.widthIn(max = 720.dp) else Modifier)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = if (pad) 24.dp else 16.dp)
                     .onGloballyPositioned { dropdownRegion = it.dropdownRegionInWindow() }
                     .hazeSource(hazeState),
             ) {
@@ -405,7 +404,7 @@ fun SettingsPage(
                             vm, profile, authState, customAvatarPath, customDisplayName, customUserId,
                             shownGroups,
                         ) { sub = it }
-                        SettingsSub.General -> generalSection(vm)
+                        SettingsSub.General -> generalSection(vm, { dropdownRegion }, hazeState)
                         SettingsSub.Sources -> sourceSections(
                             vm, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, qqAuthState,
                             onShowLogin = { showLogin = true },
@@ -413,19 +412,13 @@ fun SettingsPage(
                             onRequestConfirm = { sourceConfirm = it },
                         )
                         SettingsSub.Storage -> storageSection(vm)
-                        SettingsSub.Personalize -> personalizeSection(theme, onTheme, { dropdownRegion }, hazeState) {
-                            sub = SettingsSub.PlayerLayouts
+                        SettingsSub.Personalize -> personalizeSection(theme, onTheme) {
+                            showLayoutEditor = true
                         }
-                        SettingsSub.PlayerLayouts -> item { PlayerLayoutEntryGroup(vm) }
                         SettingsSub.Playback -> {
+                            item { DesignHeading(stringResource(R.string.settings_audio)) }
                             audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
-                            item {
-                                TokiText(
-                                    stringResource(R.string.settings_lyrics),
-                                    Modifier.padding(horizontal = 4.dp),
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                            }
+                            item { DesignHeading(stringResource(R.string.settings_lyrics)) }
                             lyricsSection(vm) { sub = SettingsSub.StatusBarLyrics }
                         }
                         SettingsSub.StatusBarLyrics -> item {
@@ -471,6 +464,9 @@ fun SettingsPage(
                 // 0.1.16 第 2 条：登录弹窗移出 LazyColumn——之前是零高度的
                 // list item，spacedBy(12.dp) 下会在列表底多出空隙；
                 // AlertDialog 是独立窗口，放哪里渲染都一样。
+                if (showLayoutEditor && activeSub == SettingsSub.Personalize) {
+                    PlayerLayoutEditorDialog(vm, onDismiss = { showLayoutEditor = false })
+                }
                 if (showLogin) LoginDialog(vm) { showLogin = false }
                 if (showQqLogin) QqSmsLoginDialog(vm, onDismiss = { showQqLogin = false })
                 // 第六轮第 19 项：开关 / 退出登录的二次确认弹窗（AlertDialog，
@@ -799,23 +795,24 @@ private fun LazyListScope.mainEntrySections(
     shownGroups: MutableSet<String>,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
-    // 0.1.15 第 21 项：五入口行同组分段圆角（通用首项、成就末项）。
-    // 0.1.16 第 2 条：五入口行是一组（stagger 第 3 档），组内 4dp 细缝。
-    item {
+    // Codesign: browsing/listening settings first, then app management.
+    item(key = "settings-listening-entries") {
         Column(
-            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-entries", 3, shownGroups)),
+            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-listening", 3, shownGroups)),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.First)
+            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle)
+            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Last)
+        }
+    }
+    item(key = "settings-management-entries") {
+        Column(
+            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-management", 4, shownGroups)),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First)
-            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Middle)
-            // 存储：占用总览、缓存清理与各类占用。
             SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle)
-            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle)
-            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.Middle)
-            // 本轮（0124）第 18 项：「Toki 账号」二级页（Google 绑定 +
-            // Drive 同步）——替换 0.1.21 的「管理你的 Toki 账号」占位
-            // 入口（原为只弹提示的假入口）。
-            // 本轮（0127）第 6 条：改名「账号」，行内标题后带 beta 徽章。
             SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta")
             SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last)
         }
@@ -907,7 +904,12 @@ suspend fun saveProfileAvatar(context: Context, uri: Uri): String? = withContext
     }.getOrNull()
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: AppViewModel) {
+private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
+    vm: AppViewModel,
+    dropdownRegion: () -> IntRect?,
+    hazeState: HazeState,
+) {
+    languageSettingsItem(dropdownRegion, hazeState)
     // 0.1.17 第 7 项：通用页备注文本全部移到栏外（音频页范式：卡片外
     // 单独 item 的 bodySmall 说明行）；每行开关一张 Single 卡 + 一条
     // 栏外备注，不再把说明塞进卡片里。
@@ -1010,9 +1012,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
 private fun LazyListScope.aboutSection(vm: AppViewModel) {
     item(key = "about-info") {
         AboutInfoCard {
-            TokiText(stringResource(R.string.settings_about_page), style = MaterialTheme.typography.titleLarge)
             TokiText("TokiMusic", style = MaterialTheme.typography.headlineMedium)
-            TokiText(stringResource(R.string.settings_about_version, vm.versionName, TokiUiHolder.semantic.version))
+            TokiText(stringResource(R.string.settings_about_version, vm.versionName))
             TokiText(
                 "versionCode ${BuildConfig.VERSION_CODE}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1096,8 +1097,6 @@ private fun AboutInfoCard(content: @Composable ColumnScope.() -> Unit) {
 private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     theme: ThemePreferences,
     onTheme: (ThemePreferences) -> Unit,
-    dropdownRegion: () -> IntRect?,
-    hazeState: HazeState,
     onOpenPlayerLayouts: () -> Unit,
 ) {
     item {
@@ -1108,8 +1107,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item {
         var picker by remember { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DesignSwitchRow(stringResource(R.string.settings_light_mode), theme.lightMode, SegmentPosition.First) {
+                onTheme(theme.copy(lightMode = it))
+            }
             val openPicker: (() -> Unit)? = if (theme.dynamicColor) null else ({ picker = true })
-            SettingsSubCard(SegmentPosition.First, onClick = openPicker) {
+            SettingsSubCard(SegmentPosition.Middle, onClick = openPicker) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(
                         stringResource(R.string.design_accent),
@@ -1135,28 +1137,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item { DesignHint(stringResource(R.string.design_wallpaper_color_hint)) }
     item { DesignHeading(stringResource(R.string.design_effects_group)) }
     item {
-        DesignSwitchRow(stringResource(R.string.design_shared_transition), theme.sharedPageMotion) {
-            onTheme(theme.copy(sharedPageMotion = it))
-        }
-    }
-    item { DesignHint(stringResource(R.string.design_shared_transition_hint)) }
-    item {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            DesignSwitchRow(stringResource(R.string.settings_light_mode), theme.lightMode, SegmentPosition.First) {
-                onTheme(theme.copy(lightMode = it))
+            DesignSwitchRow(stringResource(R.string.design_shared_transition), theme.sharedPageMotion, SegmentPosition.First) {
+                onTheme(theme.copy(sharedPageMotion = it))
             }
             DesignSwitchRow(stringResource(R.string.settings_reduce_motion), theme.reduceMotion, SegmentPosition.Last) {
                 onTheme(theme.copy(reduceMotion = it))
             }
         }
     }
-    // 本轮（0127）第 9 条：语言切换——四语单选。选择走系统 per-app
-    // locales（AppLocale / LocaleManager）由系统持久化并重建
-    // Activity 全局生效；选项名用各语言自身的名字，不随当前语言
-    // 变化。
-    // 本轮（0128）第 9 条：控件形态改下拉行——与「减少动效」行同款
-    // 的 64dp 设置行（左标签 + 右控件），右侧显示当前语言 + 下拉
-    // 箭头，点整行展开菜单选四语；原单选卡列表删除。
+    item { DesignHint(stringResource(R.string.design_shared_transition_hint)) }
+}
+
+private fun LazyListScope.languageSettingsItem(dropdownRegion: () -> IntRect?, hazeState: HazeState) {
     item {
         val context = LocalContext.current
         var language by remember { mutableStateOf(AppLocale.currentTag(context)) }
@@ -1483,6 +1476,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             }
         }
     }
+    item { DesignHeading(stringResource(R.string.settings_system_lyrics_group)) }
     // Media playback itself needs no permission prompt; ask only when enabling lyric notifications.
     item {
         val context = LocalContext.current
