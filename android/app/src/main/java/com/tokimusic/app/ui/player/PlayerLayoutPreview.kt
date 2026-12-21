@@ -210,7 +210,7 @@ private fun PlayerLayoutDiagram(
             }
         } else {
             if (cover == 1) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(.5f).layoutPreviewFade()
+                Box(Modifier.fillMaxWidth().fillMaxHeight(.5f).insCoverArtworkFade()
                     .background(Brush.linearGradient(listOf(colors.primary, colors.tertiaryContainer)))) {
                     AsyncImage(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
@@ -276,8 +276,17 @@ private fun PlayerLayoutDiagram(
     }
 }
 
-private fun Modifier.layoutPreviewFade(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+/** A broad alpha mask lets Ins artwork disappear before its own edge, revealing the local background. */
+internal fun Modifier.insCoverArtworkFade(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
-        val fade = Brush.verticalGradient(0f to Color.White, .56f to Color.White, 1f to Color.Transparent)
+        val fade = Brush.verticalGradient(
+            0f to Color.White,
+            .36f to Color.White,
+            .51f to Color.White.copy(alpha = .90f),
+            .66f to Color.White.copy(alpha = .56f),
+            .80f to Color.White.copy(alpha = .19f),
+            .93f to Color.Transparent,
+            1f to Color.Transparent,
+        )
         onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
     }

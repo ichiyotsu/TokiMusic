@@ -1373,14 +1373,7 @@ fun PlayerScreen(
             AsyncImage(
                 model = song.picUrl, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.5f)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithCache {
-                        val fade = Brush.verticalGradient(
-                            0f to Color.White, 0.54f to Color.White,
-                            0.82f to Color.White.copy(alpha = 0.38f), 1f to Color.Transparent,
-                        )
-                        onDrawWithContent { drawContent(); drawRect(fade, blendMode = BlendMode.DstIn) }
-                    },
+                    .insCoverArtworkFade(),
             )
         }
         BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
