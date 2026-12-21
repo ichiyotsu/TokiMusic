@@ -19,6 +19,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -2102,9 +2103,7 @@ private fun PlayerControlCluster(
                 )
                 Spacer(Modifier.width(12.dp))
             }
-            SongTitleBlock(
-                song,
-                Modifier.weight(1f)
+            val titleModifier = Modifier.weight(1f)
                     .then(if (titleHidden) Modifier.alpha(0f) else Modifier)
                     .then(
                         if (onTitleBounds != null) {
@@ -2112,12 +2111,18 @@ private fun PlayerControlCluster(
                         } else {
                             Modifier
                         },
-                    ),
-                textColor = titleColor, dimColor = titleDimColor,
-                onOpenArtist = openPlayerArtist,
-                onOpenQueue = onShowQueue,
-                queueOpen = queueOpen,
-            )
+                    )
+            if (insTransport) {
+                InsSongTitleBlock(
+                    vm, song, playbackPosition, titleModifier, titleColor, titleDimColor,
+                    onShowQueue, queueOpen,
+                )
+            } else {
+                SongTitleBlock(
+                    song, titleModifier, textColor = titleColor, dimColor = titleDimColor,
+                    onOpenArtist = openPlayerArtist, onOpenQueue = onShowQueue, queueOpen = queueOpen,
+                )
+            }
             TitleActions(
                 liked, { vm.toggleLike(song.id) },
                 buttonTint = keyTheme?.onContainer ?: onCover,
@@ -2460,6 +2465,62 @@ internal fun marqueeWrappedOffset(offsetPx: Float, cyclePx: Float): Float {
 // 回到首字处停 1s 再滚，不再有旧时序的「停 3s 后硬跳回」。
 // 歌手行不带淡边，保持 basicMarquee 原样。
 @OptIn(ExperimentalFoundationApi::class)
+internal fun insPlayerQueueTitle(songTitle: String, artistText: String): String =
+    artistText.trim().takeIf(String::isNotEmpty)?.let { "$songTitle · $it" } ?: songTitle
+
+@Composable
+private fun InsSongTitleBlock(
+    vm: AppViewModel,
+    song: Song,
+    playbackPosition: MutableLongState,
+    modifier: Modifier,
+    textColor: Color,
+    dimColor: Color,
+    onOpenQueue: () -> Unit,
+    queueOpen: Boolean,
+) {
+    val lyricDocument by vm.playerTitleLyricDocument.collectAsState()
+    val lyrics = lyricDocument.takeIf { it?.first == lyricDocumentKey(song) }?.second.orEmpty()
+    val offsetMs = vm.store.lyricTimingOffsetMs
+    val currentLine by remember(lyrics, song.name, playbackPosition, offsetMs) {
+        derivedStateOf { miniPlayerLyricText(lyrics, playbackPosition.longValue + offsetMs, song.name) }
+    }
+    val title = insPlayerQueueTitle(song.name, song.artistText)
+    val queueLabel = stringResource(if (queueOpen) R.string.settings_collapse else R.string.player_queue_label)
+    val queueArrow by animateFloatAsState(
+        targetValue = if (queueOpen) 90f else 0f,
+        animationSpec = if (LocalReduceMotion.current) snap() else TokiMotion.standard(),
+        label = "insInlineQueueArrow",
+    )
+    Column(modifier) {
+        ConditionalFadeMarqueeText(
+            currentLine,
+            style = MaterialTheme.typography.headlineSmall,
+            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(currentLine),
+            color = textColor,
+        )
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
+                role = Role.Button, onClickLabel = queueLabel, onClick = onOpenQueue,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ConditionalFadeMarqueeText(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(title),
+                color = dimColor,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Rounded.ChevronRight, contentDescription = null, tint = dimColor,
+                modifier = Modifier.size(20.dp).rotate(queueArrow),
+            )
+        }
+    }
+}
+
 @Composable
 private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f), onOpenArtist: ((Long) -> Unit)? = null, onOpenQueue: (() -> Unit)? = null, queueOpen: Boolean = false) {
     var titleTextWidthPx by remember { mutableIntStateOf(0) }

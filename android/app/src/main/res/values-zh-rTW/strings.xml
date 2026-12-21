@@ -540,4 +540,5 @@
     <string name="action_disable_status_lyrics">關閉狀態列歌詞</string>
     <string name="player_layout_apply">套用</string>
     <string name="player_layout_page_title">播放器版面配置</string>
+    <string name="player_layout_demo_lyric">跟著節奏，唱著同一首歌</string>
 </resources>

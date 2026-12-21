@@ -9,6 +9,11 @@ import org.junit.Test
  * 本轮（0127）第 11 条：MiniPlayer 第一行实时歌词的回退规则。
  */
 class MiniPlayerLyricTextTest {
+    @Test fun insQueueIdentityContainsTitleAndArtistWithoutAnEmptySeparator() {
+        assertEquals("Song · Artist", insPlayerQueueTitle("Song", " Artist "))
+        assertEquals("Song", insPlayerQueueTitle("Song", " "))
+    }
+
     private fun line(startMs: Long, text: String) =
         LyricLine(startMs, 1_000, listOf(LyricWord(startMs, 1_000, text)))
 

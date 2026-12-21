@@ -1233,6 +1233,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList()); val lyrics: StateFlow<List<LyricLine>> = _lyrics
+    // Key the Ins player heading to its own song, never a previous lyric fetch.
+    private val _playerTitleLyricDocument = MutableStateFlow<Pair<String, List<LyricLine>>?>(null)
+    val playerTitleLyricDocument: StateFlow<Pair<String, List<LyricLine>>?> = _playerTitleLyricDocument
     private val playbackFavorites = container.playbackFavorites
     val likedIds: StateFlow<Set<Long>> = playbackFavorites.ids
     /** 0.1.12 歌单页收藏星星：本地收藏态（SettingsStore 持久化），初值从 store 读。 */
@@ -2571,10 +2574,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun loadLyrics(song: Song) = viewModelScope.launch {
+        val documentKey = com.tokimusic.app.player.lyricDocumentKey(song)
+        fun currentSongMatches(): Boolean = player.state.value.current?.let {
+            com.tokimusic.app.player.lyricDocumentKey(it) == documentKey
+        } == true
         // 0.1.21：源已关闭的歌不拉在线歌词（本地模式零联网）；本地
         // 文件歌的歌词走既有本地路径（LOCAL 源在下面分支本就为空）。
         if (song.source != MusicSource.LOCAL && isSourceDisabled(song.source)) {
             _lyrics.value = emptyList()
+            if (currentSongMatches()) _playerTitleLyricDocument.value = documentKey to emptyList()
             com.tokimusic.app.player.LiveLyricsDocument.update(null, emptyList())
             return@launch
         }
@@ -2591,6 +2599,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }.getOrDefault(emptyList())
         _lyrics.value = parsedLyrics
+        if (currentSongMatches()) _playerTitleLyricDocument.value = documentKey to parsedLyrics
         // Share the parsed lyrics with the playback service and floating lyrics.
         com.tokimusic.app.player.LiveLyricsDocument.update(
             com.tokimusic.app.player.lyricDocumentKey(song), parsedLyrics,

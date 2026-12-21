@@ -602,4 +602,5 @@
     <string name="player_layout_sub">播放器预览</string>
     <string name="player_layout_page_title">播放器布局</string>
     <string name="player_layout_apply">应用</string>
+    <string name="player_layout_demo_lyric">跟着节奏，唱着同一首歌</string>
 </resources>

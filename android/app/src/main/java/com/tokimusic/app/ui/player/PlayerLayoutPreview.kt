@@ -9,6 +9,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -170,7 +171,7 @@ internal fun PlayerLayoutEditorDialog(
                         Box(Modifier.fillMaxSize()) {
                             PlayerLayoutDiagram(
                                 preview.cover, preview.controls, preview.lyrics, section,
-                                nowPlaying.current?.picUrl, nowPlaying.current?.name,
+                                nowPlaying.current?.picUrl, nowPlaying.current?.name, nowPlaying.current?.artistText,
                                 Modifier.align(Alignment.Center).widthIn(max = 420.dp).fillMaxWidth(.8f).fillMaxHeight(.8f),
                             )
                             Text(
@@ -189,7 +190,7 @@ internal fun PlayerLayoutEditorDialog(
 @Composable
 private fun PlayerLayoutDiagram(
     cover: Int, controls: Int, lyrics: Int, section: PlayerLayoutSection,
-    image: String?, title: String?, modifier: Modifier = Modifier,
+    image: String?, title: String?, artist: String?, modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Box(modifier.clip(RoundedCornerShape(28.dp)).background(colors.surfaceContainerHigh)) {
@@ -223,8 +224,27 @@ private fun PlayerLayoutDiagram(
                         }
                     }
                 }
-                Text(title ?: stringResource(R.string.player_layout_demo), Modifier.align(Alignment.Start),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                val songTitle = title ?: stringResource(R.string.player_layout_demo)
+                Text(
+                    if (controls == 1) stringResource(R.string.player_layout_demo_lyric) else songTitle,
+                    Modifier.align(Alignment.Start), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                if (controls == 1) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            insPlayerQueueTitle(songTitle, artist ?: "TokiMusic"),
+                            Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(colors.primary.copy(alpha = .48f)))
                 Spacer(Modifier.height(12.dp))

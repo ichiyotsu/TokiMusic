@@ -591,4 +591,5 @@
     <string name="action_disable_status_lyrics">ステータスバーの歌詞を非表示</string>
     <string name="player_layout_apply">適用</string>
     <string name="player_layout_page_title">プレーヤーレイアウト</string>
+    <string name="player_layout_demo_lyric">リズムに合わせて歌おう</string>
 </resources>
