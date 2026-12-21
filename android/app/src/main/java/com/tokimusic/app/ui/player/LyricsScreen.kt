@@ -428,6 +428,9 @@ internal fun lyricItemOffsetAtAnchor(anchorPx: Int, viewportStartOffsetPx: Int):
 internal fun lyricFadeEdgePx(viewportHeightPx: Int, maxEdgePx: Float): Float =
     if (viewportHeightPx > 0) minOf(maxEdgePx, viewportHeightPx * 0.09f) else maxEdgePx
 
+/** With blur off, past and upcoming rows share the same resting opacity. */
+internal fun lyricUnfocusedOpacity(distanceBlurEnabled: Boolean): Float = if (distanceBlurEnabled) .85f else .50f
+
 /** 单行歌词：只有当前行订阅位置状态（50ms tick 只重组这一行）。 */
 @Composable
 private fun LyricLineRow(
@@ -500,7 +503,7 @@ private fun LyricLineRow(
         },
         label = "lyricFocus",
     )
-    val unfocusedOpacity = if (distanceBlurEnabled) 0.85f else if (isPlayed) 0.50f else 0.75f
+    val unfocusedOpacity = lyricUnfocusedOpacity(distanceBlurEnabled)
     val focusAlpha = unfocusedOpacity + (1f - unfocusedOpacity) * focusProgress
     // Lyric entrance is opacity only; line positions stay still until scrolling.
     val enterAlpha = remember { Animatable(if (entranceWindow) 0f else 1f) }

@@ -6,6 +6,11 @@ import org.junit.Test
 
 /** 0.1.21：歌词距离模糊（纯函数）。 */
 class LyricDistanceBlurTest {
+    @Test
+    fun blurOffUsesOneUnfocusedOpacityForEveryLine() {
+        assertEquals(.50f, lyricUnfocusedOpacity(false), .001f)
+        assertEquals(.85f, lyricUnfocusedOpacity(true), .001f)
+    }
 
     @Test
     fun currentLineIsClear() {
