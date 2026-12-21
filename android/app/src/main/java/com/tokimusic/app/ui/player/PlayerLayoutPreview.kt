@@ -2,10 +2,11 @@ package com.tokimusic.app.ui.player
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,8 +35,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -64,34 +68,6 @@ internal enum class PlayerLayoutSection(@StringRes val title: Int, @StringRes va
     }
 }
 
-@Composable
-internal fun PlayerLayoutEntryGroup(vm: AppViewModel) {
-    var open by rememberSaveable { mutableStateOf<PlayerLayoutSection?>(null) }
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column {
-            PlayerLayoutSection.entries.forEach { section ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { open = section }
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(stringResource(section.title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Text(if (section.current(vm.store) == 0) "TokiUI" else stringResource(section.alternative),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-    open?.let { section ->
-        key(section) { PlayerLayoutEditorDialog(vm, { open = null }, initialSection = section, showSections = false) }
-    }
-}
-
 /** The active layout is never written until Apply; swipes and section changes edit only a draft. */
 internal data class PlayerLayoutDraft(val cover: Int, val controls: Int, val lyrics: Int) {
     fun preset(section: PlayerLayoutSection): Int = when (section) {
@@ -107,78 +83,241 @@ internal data class PlayerLayoutDraft(val cover: Int, val controls: Int, val lyr
     }
 }
 
+internal enum class PlayerLayoutEditorPage(@StringRes val title: Int, val sections: List<PlayerLayoutSection>) {
+    Overview(R.string.player_layout_page_title, emptyList()),
+    PlayerHome(R.string.player_layout_player_home, listOf(PlayerLayoutSection.Cover, PlayerLayoutSection.Controls)),
+    Lyrics(R.string.player_layout_lyrics_page, listOf(PlayerLayoutSection.Lyrics));
+
+    fun withAppliedDraft(installed: PlayerLayoutDraft, edited: PlayerLayoutDraft): PlayerLayoutDraft =
+        sections.fold(installed) { result, section -> result.withPreset(section, edited.preset(section)) }
+}
+
 @Composable
-internal fun PlayerLayoutEditorDialog(
-    vm: AppViewModel,
-    onDismiss: () -> Unit,
-    initialSection: PlayerLayoutSection = PlayerLayoutSection.Cover,
-    showSections: Boolean = true,
-) {
-    var section by rememberSaveable { mutableStateOf(initialSection) }
+internal fun PlayerLayoutEditorDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf(PlayerLayoutEditorPage.Overview) }
+    var section by rememberSaveable { mutableStateOf(PlayerLayoutSection.Cover) }
     var cover by rememberSaveable { mutableIntStateOf(vm.store.playerCoverLayout) }
     var controls by rememberSaveable { mutableIntStateOf(vm.store.playerControlsLayout) }
     var lyrics by rememberSaveable { mutableIntStateOf(vm.store.playerLyricsLayout) }
     val draft = PlayerLayoutDraft(cover, controls, lyrics)
+    val installed = PlayerLayoutDraft(vm.store.playerCoverLayout, vm.store.playerControlsLayout, vm.store.playerLyricsLayout)
     val nowPlaying by vm.player.state.collectAsState()
+
+    fun setDraft(chosen: PlayerLayoutDraft) {
+        cover = chosen.cover
+        controls = chosen.controls
+        lyrics = chosen.lyrics
+    }
+    fun returnToOverview() {
+        // Read preferences after Apply (or leave them untouched on Cancel/Back).
+        setDraft(PlayerLayoutDraft(vm.store.playerCoverLayout, vm.store.playerControlsLayout, vm.store.playerLyricsLayout))
+        page = PlayerLayoutEditorPage.Overview
+    }
+    fun closePage() {
+        if (page == PlayerLayoutEditorPage.Overview) onDismiss() else returnToOverview()
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { closePage() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            key(section) {
-                val pager = rememberPagerState(initialPage = draft.preset(section)) { 2 }
+            if (page == PlayerLayoutEditorPage.Overview) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(if (showSections) R.string.player_layout_page_title else section.title),
-                            Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                        )
-                        IconButton(onClick = {
-                            val chosen = draft.withPreset(section, pager.settledPage)
-                            PlayerLayoutSection.entries.forEach { field -> field.apply(vm.store, chosen.preset(field)) }
-                            onDismiss()
-                        }, enabled = !pager.isScrollInProgress) {
-                            Icon(Icons.Rounded.Check, stringResource(R.string.player_layout_apply))
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.common_cancel))
-                        }
+                    PlayerLayoutEditorBar(page.title, onClose = onDismiss)
+                    PlayerLayoutOverview(installed, nowPlaying.current?.picUrl, Modifier.weight(1f)) { next ->
+                        setDraft(installed)
+                        section = next.sections.first()
+                        page = next
                     }
-                    if (showSections) {
-                        TabRow(selectedTabIndex = section.ordinal) {
-                            PlayerLayoutSection.entries.forEach { field ->
-                                Tab(
-                                    selected = field == section,
-                                    onClick = {
-                                        if (field != section) {
-                                            val chosen = draft.withPreset(section, pager.settledPage)
-                                            cover = chosen.cover
-                                            controls = chosen.controls
-                                            lyrics = chosen.lyrics
-                                            section = field
-                                        }
-                                    },
-                                    text = { Text(stringResource(field.title)) },
+                }
+            } else {
+                key(page, section) {
+                    val pager = rememberPagerState(initialPage = draft.preset(section)) { 2 }
+                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        PlayerLayoutEditorBar(
+                            page.title,
+                            onClose = { returnToOverview() },
+                            onApply = {
+                                val chosen = draft.withPreset(section, pager.settledPage)
+                                val updated = page.withAppliedDraft(installed, chosen)
+                                page.sections.forEach { field -> field.apply(vm.store, updated.preset(field)) }
+                                returnToOverview()
+                            },
+                            applyEnabled = !pager.isScrollInProgress,
+                        )
+                        if (page.sections.size > 1) {
+                            TabRow(selectedTabIndex = page.sections.indexOf(section)) {
+                                page.sections.forEach { field ->
+                                    Tab(
+                                        selected = field == section,
+                                        onClick = {
+                                            if (field != section) {
+                                                setDraft(draft.withPreset(section, pager.settledPage))
+                                                section = field
+                                            }
+                                        },
+                                        text = { Text(stringResource(field.title)) },
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { preset ->
+                            val preview = draft.withPreset(section, preset)
+                            Box(Modifier.fillMaxSize()) {
+                                PlayerLayoutDiagram(
+                                    preview.cover, preview.controls, preview.lyrics, section,
+                                    nowPlaying.current?.picUrl, nowPlaying.current?.name, nowPlaying.current?.artistText,
+                                    Modifier.align(Alignment.Center).widthIn(max = 420.dp).fillMaxWidth(.8f).fillMaxHeight(.8f),
+                                )
+                                Text(
+                                    if (preset == 0) "TokiUI" else stringResource(section.alternative),
+                                    Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 12.dp),
+                                    style = MaterialTheme.typography.headlineSmall,
                                 )
                             }
                         }
                     }
-                    HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
-                        val preview = draft.withPreset(section, page)
-                        Box(Modifier.fillMaxSize()) {
-                            PlayerLayoutDiagram(
-                                preview.cover, preview.controls, preview.lyrics, section,
-                                nowPlaying.current?.picUrl, nowPlaying.current?.name, nowPlaying.current?.artistText,
-                                Modifier.align(Alignment.Center).widthIn(max = 420.dp).fillMaxWidth(.8f).fillMaxHeight(.8f),
-                            )
-                            Text(
-                                if (page == 0) "TokiUI" else stringResource(section.alternative),
-                                Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 12.dp),
-                                style = MaterialTheme.typography.headlineSmall,
-                            )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerLayoutEditorBar(
+    @StringRes title: Int,
+    onClose: () -> Unit,
+    onApply: (() -> Unit)? = null,
+    applyEnabled: Boolean = true,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        if (onApply != null) {
+            IconButton(onClick = onApply, enabled = applyEnabled) {
+                Icon(Icons.Rounded.Check, stringResource(R.string.player_layout_apply))
+            }
+        }
+        IconButton(onClick = onClose) {
+            Icon(Icons.Rounded.Close, stringResource(if (onApply == null) R.string.settings_close else R.string.common_cancel))
+        }
+    }
+}
+
+@Composable
+private fun PlayerLayoutOverview(
+    installed: PlayerLayoutDraft,
+    artwork: String?,
+    modifier: Modifier = Modifier,
+    onOpen: (PlayerLayoutEditorPage) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val stacked = maxWidth < 350.dp || LocalDensity.current.fontScale > 1.33f
+        val previewHeight = (maxHeight * (if (stacked) .36f else .53f)).coerceIn(144.dp, 360.dp)
+        val previews = listOf(PlayerLayoutEditorPage.PlayerHome, PlayerLayoutEditorPage.Lyrics)
+        Column(
+            Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (stacked) {
+                previews.forEach { page ->
+                    PlayerLayoutOverviewCard(page, installed, artwork, previewHeight, Modifier.widthIn(max = 360.dp).fillMaxWidth()) { onOpen(page) }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    previews.forEach { page ->
+                        PlayerLayoutOverviewCard(page, installed, artwork, previewHeight, Modifier.weight(1f)) { onOpen(page) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerLayoutOverviewCard(
+    page: PlayerLayoutEditorPage,
+    installed: PlayerLayoutDraft,
+    artwork: String?,
+    previewHeight: Dp,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+) {
+    Card(onClick = onOpen, modifier = modifier, shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlayerLayoutOverviewThumbnail(page, installed, artwork, Modifier.fillMaxWidth().height(previewHeight))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(page.title), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/** Lightweight overview thumbnails follow the installed presets, not a second editor. */
+@Composable
+private fun PlayerLayoutOverviewThumbnail(
+    page: PlayerLayoutEditorPage,
+    installed: PlayerLayoutDraft,
+    artwork: String?,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val cover = Brush.linearGradient(listOf(colors.primary, colors.tertiaryContainer))
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainerHigh)) {
+        if (page == PlayerLayoutEditorPage.Lyrics) {
+            if (installed.lyrics == 1) {
+                Box(Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(colors.primaryContainer, colors.surfaceContainerHigh, colors.tertiaryContainer)),
+                ))
+            }
+            Column(
+                Modifier.fillMaxSize().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            ) {
+                listOf(.62f, .80f, .98f, .74f, .85f).forEachIndexed { index, width ->
+                    Box(Modifier.fillMaxWidth(width).height(if (index == 2) 7.dp else 4.dp)
+                        .clip(RoundedCornerShape(50)).background(colors.primary.copy(alpha = if (index == 2) 1f else .38f)))
+                }
+            }
+        } else {
+            if (installed.cover == 1) {
+                Box(Modifier.fillMaxWidth().fillMaxHeight(.55f).insCoverArtworkFade().background(cover)) {
+                    AsyncImage(artwork, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+            }
+            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (installed.cover == 0) {
+                        Box(Modifier.fillMaxWidth(.72f).aspectRatio(1f).clip(RoundedCornerShape(9.dp)).background(cover)) {
+                            AsyncImage(artwork, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth(.66f).height(6.dp).clip(RoundedCornerShape(50)).background(colors.onSurface))
+                Box(Modifier.fillMaxWidth(.45f).height(4.dp).clip(RoundedCornerShape(50)).background(colors.onSurfaceVariant))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (0..2).forEach { step ->
+                        val glyph = when (step) {
+                            0 -> Icons.Rounded.SkipPrevious
+                            1 -> Icons.Rounded.PlayArrow
+                            else -> Icons.Rounded.SkipNext
+                        }
+                        val ins = installed.controls == 1
+                        Box(
+                            Modifier.weight(if (step == 1) 1.34f else 1f).height(22.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (ins) Color.Transparent else colors.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(glyph, contentDescription = null, modifier = Modifier.size(if (ins) 18.dp else 12.dp))
                         }
                     }
                 }

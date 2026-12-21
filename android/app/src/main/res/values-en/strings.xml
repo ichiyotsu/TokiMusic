@@ -602,4 +602,6 @@
     <string name="settings_system_media_lyrics">System media lyrics</string>
     <string name="settings_system_media_lyrics_desc">Show the current lyric in the title field of the system media card.</string>
     <string name="settings_system_lyrics_group">System display</string>
+    <string name="player_layout_player_home">Player home</string>
+    <string name="player_layout_lyrics_page">Lyrics page</string>
 </resources>

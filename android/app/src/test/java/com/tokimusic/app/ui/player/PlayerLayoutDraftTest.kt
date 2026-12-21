@@ -5,6 +5,15 @@ import org.junit.Test
 
 class PlayerLayoutDraftTest {
     @Test
+    fun applyingEachEditorPagePreservesTheOtherPagesPresets() {
+        val installed = PlayerLayoutDraft(0, 1, 0)
+        val draft = PlayerLayoutDraft(1, 0, 1)
+        assertEquals(PlayerLayoutDraft(1, 0, 0), PlayerLayoutEditorPage.PlayerHome.withAppliedDraft(installed, draft))
+        assertEquals(PlayerLayoutDraft(0, 1, 1), PlayerLayoutEditorPage.Lyrics.withAppliedDraft(installed, draft))
+        assertEquals(installed, PlayerLayoutEditorPage.Overview.withAppliedDraft(installed, draft))
+    }
+
+    @Test
     fun insTransportDoublesTheNormalIconsButFitsCompactPanes() {
         val standard = insTransportDimensions(340f, compact = false)
         assertEquals(64f, standard.skipIcon, 0.01f)

@@ -544,4 +544,6 @@
     <string name="settings_system_media_lyrics">系統媒體歌詞</string>
     <string name="settings_system_media_lyrics_desc">開啟後，系統媒體卡片的歌名欄會顯示目前的歌詞。</string>
     <string name="settings_system_lyrics_group">在系統中顯示</string>
+    <string name="player_layout_player_home">播放器主頁</string>
+    <string name="player_layout_lyrics_page">歌詞頁</string>
 </resources>

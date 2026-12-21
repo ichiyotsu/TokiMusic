@@ -595,4 +595,6 @@
     <string name="settings_system_media_lyrics">システムメディアの歌詞</string>
     <string name="settings_system_media_lyrics_desc">オンにすると、システムメディアカードの曲名欄に現在の歌詞を表示します。</string>
     <string name="settings_system_lyrics_group">システムに表示</string>
+    <string name="player_layout_player_home">プレーヤーホーム</string>
+    <string name="player_layout_lyrics_page">歌詞画面</string>
 </resources>

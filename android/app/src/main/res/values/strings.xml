@@ -606,4 +606,6 @@
     <string name="settings_system_media_lyrics">系统媒体歌词</string>
     <string name="settings_system_media_lyrics_desc">开启后，系统媒体卡片的歌名栏会显示当前歌词。</string>
     <string name="settings_system_lyrics_group">在系统中显示</string>
+    <string name="player_layout_player_home">播放器主页</string>
+    <string name="player_layout_lyrics_page">歌词页</string>
 </resources>
