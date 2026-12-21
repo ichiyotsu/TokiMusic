@@ -53,7 +53,7 @@ android {
         targetSdk = 36
         // Preserve the Test 261019 installation identity and advance its version code.
         versionCode = 261222
-        versionName = "Test.1"
+        versionName = "Test.20"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
