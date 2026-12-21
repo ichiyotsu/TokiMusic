@@ -127,7 +127,8 @@ fun pickLatestTestRelease(json: String): LatestRelease? {
         val version = sequence?.let { "Test.$it" } ?: testCodeFromTag(tag)?.toString() ?: continue
         val rank = testVersionRank(version) ?: continue
         if (rank <= bestRank) continue
-        val expectedApk = "TokiMusicTest-$version.apk"
+        val legacyApk = "TokiMusicTest-$version.apk"
+        val expectedApk = sequence?.let { "TokiMusicTest.$it.apk" } ?: legacyApk
 
         val assets = obj.optJSONArray("assets") ?: continue
         var apk: JSONObject? = null
@@ -138,7 +139,7 @@ fun pickLatestTestRelease(json: String): LatestRelease? {
                 asset.optString("browser_download_url").isBlank() ||
                 asset.optString("state", "uploaded") != "uploaded"
             ) continue
-            if (sequence == null && apk == null) apk = asset
+            if ((sequence == null && apk == null) || name == legacyApk) apk = asset
             if (name == expectedApk) {
                 apk = asset
                 break
