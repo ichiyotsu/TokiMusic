@@ -597,4 +597,5 @@
     <string name="player_layout_demo">Now Playing</string>
     <string name="player_layout_sub">Player preview</string>
     <string name="player_layout_page_title">Player layout</string>
+    <string name="player_layout_apply">Apply</string>
 </resources>

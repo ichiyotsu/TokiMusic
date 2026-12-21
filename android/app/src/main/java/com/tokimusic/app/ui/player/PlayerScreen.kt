@@ -91,6 +91,7 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -2899,7 +2900,6 @@ internal fun MoreSheet(
                         .reportFloatingSheetContentHeight(),
                 ) {
                     MoreSheetPanelContent(vm, onPlayNext, onListenTogether)
-                    if (!pad) Box(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) { PlayerLayoutEntryGroup(vm) }
                 }
             }
         }
@@ -2917,6 +2917,7 @@ private fun MoreSheetPanelContent(
 ) {
     // One rhythm for the space after the grip, between sections, and below the last card.
     val panelInset = 24.dp
+    var showLayoutEditor by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.padding(panelInset)) {
         MoreSheetCard(SegmentPosition.Single) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2939,7 +2940,22 @@ private fun MoreSheetPanelContent(
         // 开关同一批 store 值，改完立即生效。
         Spacer(Modifier.height(panelInset))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
+            MoreSheetCard(SegmentPosition.First, onClick = { showLayoutEditor = true }) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Rounded.DashboardCustomize, contentDescription = null, modifier = Modifier.size(24.dp))
+                    TokiText(
+                        stringResource(R.string.player_layout_page_title),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
+            MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
                 MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
             }
             MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.showRomaji = !vm.store.showRomaji }) {
@@ -2991,6 +3007,7 @@ private fun MoreSheetPanelContent(
         // 本轮（0126）第 4 项：喜欢按钮与底栏已整体移除（0124
         // 时底栏只剩喜欢一颗）；面板到歌词设定组结束。
     }
+    if (showLayoutEditor) PlayerLayoutEditorDialog(vm, onDismiss = { showLayoutEditor = false })
 }
 
 /** 歌词时序偏移的显示值（纯函数，JVM 单测覆盖）：0 显示“0ms”，其余带正负号。 */

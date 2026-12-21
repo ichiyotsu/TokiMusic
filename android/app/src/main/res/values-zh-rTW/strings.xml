@@ -538,4 +538,6 @@
     <string name="home_legacy_migration_open">開啟舊版</string>
     <string name="action_enable_status_lyrics">開啟狀態列歌詞</string>
     <string name="action_disable_status_lyrics">關閉狀態列歌詞</string>
+    <string name="player_layout_apply">套用</string>
+    <string name="player_layout_page_title">播放器版面配置</string>
 </resources>
