@@ -183,13 +183,13 @@ class UpdateCheckerTest {
     }
 
     @Test fun testSequenceSortsNumericallyAndKeepsPlatformAndChannelSeparate() = runBlocking {
-        fun asset(version: String, filename: String = "TokiMusicTest-$version.apk", state: String = "uploaded") =
+        fun asset(version: String, filename: String = "TokiMusic$version.apk", state: String = "uploaded") =
             """{"name":"$filename","state":"$state","browser_download_url":"https://example.com/$filename","size":400}"""
         fun release(tag: String, item: String, prerelease: Boolean = true, draft: Boolean = false) =
             """{"tag_name":"$tag","prerelease":$prerelease,"draft":$draft,"assets":[$item]}"""
         val list = listOf(
             release("test-261203", asset("261203")),
-            release("Test.2", asset("Test.2")),
+            release("Test.2", asset("Test.2", "TokiMusicTest-Test.2.apk")),
             release("Test.10", asset("Test.10")),
             release("Test.11", asset("Test.11", "TokiMusicTest-Test.11.exe")),
             release("Test.12", asset("Test.12", state = "new")),
