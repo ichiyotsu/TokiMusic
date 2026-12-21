@@ -775,11 +775,13 @@ fun PlayerScreen(
     onCoverAnchor: ((PlayerCoverAnchor) -> Unit)? = null,
     onControlClusterHeightPx: ((Int) -> Unit)? = null,
     onBigCoverSizePx: ((Int) -> Unit)? = null,
+    openLyricsFromMore: Boolean = false,
+    onLyricsFromMoreHandled: () -> Unit = {},
 ) {
     val queueOpen = queueStage.isOpen
     val fullScreenLyrics = !pad && vm.store.playerLyricsLayout == 1
     val fullBleedCover = !pad && vm.store.playerCoverLayout == 1
-    val showFullBleedCover = fullBleedCover && !queueOpen
+    val insTransport = vm.store.playerControlsLayout == 1
     val state by vm.player.state.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
@@ -799,6 +801,13 @@ fun PlayerScreen(
     }
     LaunchedEffect(playerView) {
         if (playerView == PlayerView.Queue) playerView = PlayerView.Cover
+    }
+    LaunchedEffect(openLyricsFromMore, song != null) {
+        if (openLyricsFromMore && song != null) {
+            onQueueStageChange(PlayerQueueStage.Closed)
+            playerView = PlayerView.Lyrics
+            onLyricsFromMoreHandled()
+        }
     }
     if (song == null) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
@@ -1301,6 +1310,7 @@ fun PlayerScreen(
                     buttonTint = if (!forQueue && panelLightMode) lightLyricButtonInk else playerTheme.onContainer,
                     buttonBg = if (!forQueue && panelLightMode) lightLyricButtonBg else buttonBg,
                     keepButtonBackground = !forQueue && panelLightMode,
+                    showFavoriteAction = !insTransport,
                 ) { onShowMore() }
                 Spacer(Modifier.width(12.dp))
                 TokiLongPressLabel(playLabel) {
@@ -1356,7 +1366,9 @@ fun PlayerScreen(
             Modifier.fillMaxSize().background(coverColors.toBrush())
                 .onSizeChanged { panelHeightPx = it.height },
         )
-        if (showFullBleedCover && playerView == PlayerView.Cover) {
+        // The Ins full-bleed artwork keeps its single background layer as the queue moves independently.
+        val keepInsCover = fullBleedCover && playerView == PlayerView.Cover
+        if (keepInsCover) {
             AsyncImage(
                 model = song.picUrl, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.5f)
@@ -1438,6 +1450,8 @@ fun PlayerScreen(
                                     },
                                     queueOpen = queueOpen, showLyricsAction = false,
                                     compactControls = compactPadControls,
+                                    insTransport = insTransport,
+                                    insTightHeight = availableHeight < 570.dp,
                                     coverColors = coverColors, playbackPosition = playbackPosition,
                                 )
                             },
@@ -1495,7 +1509,7 @@ fun PlayerScreen(
             val backdropStrength = queueFraction * (1f - fullFraction)
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                    if (backdropStrength > 0f) {
+                    if (backdropStrength > 0f && !keepInsCover) {
                         QueueCoverBackground(song, backdropStrength, coverColors.bottom, shadeControlColumn = splitArtwork)
                     }
                     // The controls stay inset; only the artwork behind them is edge to edge.
@@ -1541,13 +1555,15 @@ fun PlayerScreen(
                                         // T2 飞行接线（边界回报 / 飞行期间隐形）；Phase C
                                         // 第 2 步 sheet overlay 接管期间同样隐形，边长回报
                                         // 给 sheet 做轨迹终点量测缓存。
-                                        if (showFullBleedCover) {
+                                        if (fullBleedCover) {
+                                            if (!queueOpen) {
                                             Box(Modifier.matchParentSize().clickable(
                                                 role = Role.Button, onClickLabel = stringResource(R.string.player_lyrics_label),
                                             ) {
                                                 onQueueStageChange(PlayerQueueStage.Closed)
                                                 playerView = PlayerView.Lyrics
                                             })
+                                            }
                                         } else PlayerCoverArt(
                                             song, coverCorner,
                                             onClick = { onQueueStageChange(PlayerQueueStage.Closed); playerView = PlayerView.Lyrics },
@@ -1586,7 +1602,8 @@ fun PlayerScreen(
                                             queueFraction = queueFraction,
                                             queueOpen = queueOpen,
                                             compactControls = shortArea,
-                                            insTransport = vm.store.playerControlsLayout == 1,
+                                            insTransport = insTransport,
+                                            insTightHeight = availableHeight < 570.dp,
                                             coverColors = coverColors,
                                             playbackPosition = playbackPosition,
                                             titleHidden = coverFlightActive,
@@ -1995,6 +2012,7 @@ private fun PlayerControlCluster(
     queueOpen: Boolean = false,
     compactControls: Boolean = false,
     insTransport: Boolean = false,
+    insTightHeight: Boolean = false,
     // 大改版 Phase B：三键悬浮色块的封面主题色来源。
     coverColors: CoverColors? = null,
     playbackPosition: MutableLongState,
@@ -2104,7 +2122,8 @@ private fun PlayerControlCluster(
                 liked, { vm.toggleLike(song.id) },
                 buttonTint = keyTheme?.onContainer ?: onCover,
                 buttonBg = buttonBg,
-                onLyrics = if (showLyricsAction) {
+                showFavoriteAction = !insTransport,
+                onLyrics = if (showLyricsAction && !insTransport) {
                     { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
                 } else null,
                 lyricsSelected = playerView == PlayerView.Lyrics,
@@ -2149,9 +2168,11 @@ private fun PlayerControlCluster(
         val nextWeight by animateFloatAsState(
             if (motionEnabled && nextPressed) 1.18f else 1f, TokiMotion.playKey(), label = "nextKeyWeight",
         )
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val ins = insTransportDimensions(maxWidth.value, compactControls || insTightHeight)
         Row(
-            Modifier.then(if (insTransport) Modifier.widthIn(max = 300.dp).align(Alignment.CenterHorizontally) else Modifier)
-                .fillMaxWidth().height(if (compactControls || insTransport) 56.dp else 80.dp),
+            Modifier.then(if (insTransport) Modifier.widthIn(max = 340.dp) else Modifier)
+                .fillMaxWidth().height(if (insTransport) ins.height.dp else if (compactControls) 56.dp else 80.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2164,7 +2185,7 @@ private fun PlayerControlCluster(
                         .clickable(interactionSource = prevInteraction, indication = ripple()) { vm.player.previous() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.player_prev), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.player_prev), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(if (insTransport) ins.skipIcon.dp else 32.dp))
                 }
             }
             }
@@ -2181,7 +2202,7 @@ private fun PlayerControlCluster(
                         playing = state.isPlaying,
                         actionLabel = playLabel,
                         tint = if (insTransport) titleColor else playTint,
-                        size = if (insTransport) 42.dp else 36.dp,
+                        size = if (insTransport) ins.playIcon.dp else 36.dp,
                     )
                 }
             }
@@ -2195,14 +2216,27 @@ private fun PlayerControlCluster(
                         .clickable(interactionSource = nextInteraction, indication = ripple()) { vm.player.next() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.player_next), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.player_next), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(if (insTransport) ins.skipIcon.dp else 32.dp))
                 }
             }
             }
         }
-        // Keep the old segment row's height empty to preserve cover/control spacing.
-        Spacer(Modifier.height(56.dp * (1f - queueFraction)))
+        }
+        // Give the larger Ins transport back some vertical space without changing TokiUI.
+        Spacer(Modifier.height((if (insTransport) 18.dp else 56.dp) * (1f - queueFraction)))
     }
+}
+
+internal data class InsTransportDimensions(val height: Float, val skipIcon: Float, val playIcon: Float)
+
+internal fun insTransportDimensions(width: Float, compact: Boolean): InsTransportDimensions {
+    val usableWidth = (width.coerceIn(0f, 340f) - 12f).coerceAtLeast(0f)
+    val height = if (compact) 64f else 100f
+    return InsTransportDimensions(
+        height = height,
+        skipIcon = minOf(64f, usableWidth * .25f, height - 8f),
+        playIcon = minOf(84f, usableWidth * .32f, height - 8f),
+    )
 }
 
 @Composable
@@ -2575,6 +2609,7 @@ private fun RowScope.TitleActions(
     lyricsTint: Color = buttonTint,
     lyricsBg: Color = buttonBg,
     keepButtonBackground: Boolean = false,
+    showFavoriteAction: Boolean = true,
     onMore: () -> Unit,
 ) {
     // Keep the hue, but separate the button surfaces from low-chroma covers.
@@ -2583,8 +2618,10 @@ private fun RowScope.TitleActions(
     val visibleButtonBg = if (keepButtonBackground) buttonBg else if (buttonBg.alpha > 0.30f) {
         lerp(buttonBg.copy(alpha = 0.96f), buttonTint.copy(alpha = 0.96f), 0.18f)
     } else buttonBg
-    TokiLongPressLabel(if (liked) stringResource(R.string.player_unlike) else stringResource(R.string.player_like)) {
-        CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = visibleButtonBg, onClick = onToggleLike)
+    if (showFavoriteAction) {
+        TokiLongPressLabel(if (liked) stringResource(R.string.player_unlike) else stringResource(R.string.player_like)) {
+            CircleArtButton(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, buttonTint, bgColor = visibleButtonBg, onClick = onToggleLike)
+        }
     }
     if (onLyrics != null) {
         val label = stringResource(if (lyricsSelected) R.string.player_back_to_cover else R.string.player_lyrics_label)
@@ -2868,6 +2905,7 @@ internal fun MoreSheet(
     onDismiss: () -> Unit,
     // Tablets use the same floating shell with a bounded reading column.
     pad: Boolean = false,
+    onOpenLyrics: (() -> Unit)? = null,
 ) {
     val palette = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
     val scheme = MaterialTheme.colorScheme.copy(
@@ -2899,7 +2937,7 @@ internal fun MoreSheet(
                         .verticalScroll(rememberScrollState())
                         .reportFloatingSheetContentHeight(),
                 ) {
-                    MoreSheetPanelContent(vm, onPlayNext, onListenTogether)
+                    MoreSheetPanelContent(vm, onPlayNext, onListenTogether, onOpenLyrics)
                 }
             }
         }
@@ -2914,6 +2952,7 @@ private fun MoreSheetPanelContent(
     vm: AppViewModel,
     onPlayNext: () -> Unit,
     onListenTogether: () -> Unit,
+    onOpenLyrics: (() -> Unit)?,
 ) {
     // One rhythm for the space after the grip, between sections, and below the last card.
     val panelInset = 24.dp
@@ -2933,6 +2972,30 @@ private fun MoreSheetPanelContent(
                     Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
                     Modifier.weight(1f).padding(start = 16.dp),
                 )
+            }
+        }
+        if (vm.store.playerControlsLayout == 1) {
+            val player by vm.player.state.collectAsState()
+            val likedIds by vm.likedIds.collectAsState()
+            val song = player.current
+            if (song != null && onOpenLyrics != null) {
+                val liked = song.id in likedIds
+                Spacer(Modifier.height(12.dp))
+                MoreSheetCard(SegmentPosition.Single) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        MoreSheetActionCell(
+                            if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            stringResource(if (liked) R.string.player_unlike else R.string.player_like),
+                            { vm.toggleLike(song.id) },
+                            Modifier.weight(1f),
+                        )
+                        Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f)))
+                        MoreSheetActionCell(
+                            Icons.Rounded.FormatQuote, stringResource(R.string.player_lyrics_label),
+                            onOpenLyrics, Modifier.weight(1f).padding(start = 16.dp),
+                        )
+                    }
+                }
             }
         }
         // 歌词设定组：翻译 / 罗马音 / 逐字高亮 / 歌词模糊四个开关

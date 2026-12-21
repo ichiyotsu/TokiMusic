@@ -253,6 +253,7 @@ fun TokiMusicApp(
         // （Pad 居右面板的遮罩要盖满含状态栏的全屏——播放器页自身被
         // 顶部 28dp 内边距 + 圆角裁切的面板 Box 包着，子层画不出去）。
         var playerShowMore by rememberSaveable { mutableStateOf(false) }
+        var playerOpenLyricsFromMore by rememberSaveable { mutableStateOf(false) }
         var playerQueueStage by rememberSaveable { mutableStateOf(PlayerQueueStage.Closed) }
         val defaultPlaylistTitle = stringResource(R.string.app_playlist)
         var playlistTitle by remember { mutableStateOf(defaultPlaylistTitle) }
@@ -291,7 +292,12 @@ fun TokiMusicApp(
         var showPlayer by rememberSaveable { mutableStateOf(openPlayerInitially) }
         var homePlayerCoverOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         var padMiniArtworkBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-        LaunchedEffect(showPlayer) { if (!showPlayer) playerQueueStage = PlayerQueueStage.Closed }
+        LaunchedEffect(showPlayer) {
+            if (!showPlayer) {
+                playerQueueStage = PlayerQueueStage.Closed
+                playerOpenLyricsFromMore = false
+            }
+        }
         LaunchedEffect(openPlayerRequests) {
             openPlayerRequests?.collect { if (it) showPlayer = true }
         }
@@ -1140,6 +1146,8 @@ fun TokiMusicApp(
                                                     // 本轮（0132）第 12 条：「更多」页提升到
                                                     // 根层渲染（状态在根层），这里只发请求。
                                                     onShowMore = { playerShowMore = true },
+                                                    openLyricsFromMore = playerOpenLyricsFromMore,
+                                                    onLyricsFromMoreHandled = { playerOpenLyricsFromMore = false },
                                                     queueStage = playerQueueStage,
                                                     onQueueStageChange = { playerQueueStage = it },
                                                 )
@@ -1470,6 +1478,8 @@ fun TokiMusicApp(
                     onOpenArtist = { artistId = it; showPlayer = false; artistFromPlayer = true },
                     onOpenQqArtist = { qqArtistMid = it; showPlayer = false; artistFromPlayer = true },
                     onShowMore = { playerShowMore = true },
+                    openLyricsFromMore = playerOpenLyricsFromMore,
+                    onLyricsFromMoreHandled = { playerOpenLyricsFromMore = false },
                     queueStage = playerQueueStage,
                     onQueueStageChange = { playerQueueStage = it },
                     onProTrigger = { showMiniPro = true },
@@ -1507,6 +1517,10 @@ fun TokiMusicApp(
                         ).show()
                     },
                     onDismiss = { playerShowMore = false },
+                    onOpenLyrics = {
+                        playerShowMore = false
+                        playerOpenLyricsFromMore = true
+                    },
                     pad = pad,
                 )
             }

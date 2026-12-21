@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -225,15 +228,27 @@ private fun PlayerLayoutDiagram(
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(colors.primary.copy(alpha = .48f)))
                 Spacer(Modifier.height(12.dp))
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val ins = insTransportDimensions(maxWidth.value / .8f, compact = false)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                     (0..2).forEach { i ->
                         val width = Modifier.weight(if (i == 1) 1.34f else 1f)
-                        Box(width.height(if (controls == 1) 48.dp else 64.dp).clip(RoundedCornerShape(if (i == 1) 22.dp else 100.dp))
+                        Box(width.height(if (controls == 1) (ins.height * .8f).dp else 64.dp).clip(RoundedCornerShape(if (i == 1) 22.dp else 100.dp))
                             .background(if (controls == 1) Color.Transparent else if (i == 1) colors.primary else colors.secondaryContainer),
                             contentAlignment = Alignment.Center) {
-                            Text(listOf("‹", "▶", "›")[i], color = if (controls == 1) colors.onSurface else if (i == 1) colors.onPrimary else colors.onSecondaryContainer)
+                            if (controls == 1) {
+                            Icon(
+                                when (i) { 0 -> Icons.Rounded.SkipPrevious; 1 -> Icons.Rounded.PlayArrow; else -> Icons.Rounded.SkipNext },
+                                contentDescription = null,
+                                tint = colors.onSurface,
+                                modifier = Modifier.size((if (i == 1) ins.playIcon else ins.skipIcon).dp * .8f),
+                            )
+                        } else {
+                            Text(listOf("‹", "▶", "›")[i], color = if (i == 1) colors.onPrimary else colors.onSecondaryContainer)
+                        }
                         }
                     }
+                }
                 }
                 Spacer(Modifier.height(12.dp))
             }

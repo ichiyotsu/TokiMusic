@@ -5,6 +5,17 @@ import org.junit.Test
 
 class PlayerLayoutDraftTest {
     @Test
+    fun insTransportDoublesTheNormalIconsButFitsCompactPanes() {
+        val standard = insTransportDimensions(340f, compact = false)
+        assertEquals(64f, standard.skipIcon, 0.01f)
+        assertEquals(84f, standard.playIcon, 0.01f)
+        val compact = insTransportDimensions(240f, compact = true)
+        assertEquals(64f, compact.height, 0.01f)
+        assertEquals(56f, compact.playIcon, 0.01f)
+        assertEquals(56f, compact.skipIcon, 0.01f)
+    }
+
+    @Test
     fun draftKeepsEachSectionIndependentAndLeavesOriginalUnchanged() {
         val installed = PlayerLayoutDraft(0, 1, 0)
         val pending = installed.withPreset(PlayerLayoutSection.Cover, 1)
