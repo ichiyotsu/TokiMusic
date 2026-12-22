@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +29,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -177,6 +180,7 @@ internal fun PlayerLayoutEditorPanel(
                         returnToOverview()
                     },
                     applyEnabled = !pager.isScrollInProgress,
+                    backButton = popup,
                 )
                 if (page.sections.size > 1) {
                     TabRow(selectedTabIndex = page.sections.indexOf(section)) {
@@ -194,18 +198,29 @@ internal fun PlayerLayoutEditorPanel(
                         }
                     }
                 }
-                HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { preset ->
+                PlayerPreviewCarousel(pager, Modifier.weight(1f).fillMaxWidth(), stylePicker = true) { preset, cardModifier, previewHeight ->
                     val previewDraft = draft.withPreset(section, preset)
-                    Box(Modifier.fillMaxSize()) {
-                        PlayerLayoutDiagram(
-                            previewDraft, preview, section == PlayerLayoutSection.Lyrics,
-                            Modifier.align(Alignment.Center).widthIn(max = 420.dp).fillMaxWidth(.8f).fillMaxHeight(.8f),
-                        )
-                        Text(
-                            if (preset == 0) "TokiUI" else stringResource(section.alternative),
-                            Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 12.dp),
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
+                    val colors = MaterialTheme.colorScheme
+                    Card(
+                        modifier = cardModifier,
+                        shape = RoundedCornerShape(30.dp),
+                        colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PlayerLayoutDiagram(
+                                previewDraft, preview, section == PlayerLayoutSection.Lyrics,
+                                Modifier.fillMaxWidth().height(previewHeight),
+                            )
+                            Text(
+                                if (preset == 0) "TokiUI" else stringResource(section.alternative),
+                                style = MaterialTheme.typography.headlineSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -226,9 +241,10 @@ private fun PlayerLayoutEditorBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (backButton) {
-            IconButton(onClick = onClose) {
+            FilledTonalIconButton(onClick = onClose) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back))
             }
+            Spacer(Modifier.width(8.dp))
         }
         Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         if (onApply != null) {
@@ -259,29 +275,9 @@ private fun PlayerLayoutOverview(
     val latestOnPageSettled by rememberUpdatedState(onPageSettled)
     LaunchedEffect(pager.settledPage) { latestOnPageSettled(pager.settledPage) }
     Column(modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().widthIn(max = 600.dp)) {
-            // One main card, with a sliver of the next card visible to invite a swipe.
-            val pageWidth = (maxWidth * .80f).coerceAtMost(440.dp)
-            val edge = ((maxWidth - pageWidth) / 2).coerceAtLeast(0.dp)
-            HorizontalPager(
-                state = pager,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = edge, vertical = 8.dp),
-                pageSize = PageSize.Fixed(pageWidth),
-                pageSpacing = 12.dp,
-            ) { index ->
-                val page = previews[index]
-                val previewHeight = (maxHeight - 116.dp).coerceIn(1.dp, 420.dp)
-                PlayerLayoutOverviewCard(
-                    page, installed, content, previewHeight,
-                    Modifier.fillMaxWidth().graphicsLayer {
-                        val distance = abs(index - pager.currentPage - pager.currentPageOffsetFraction)
-                            .coerceIn(0f, 1f)
-                        alpha = 1f - .28f * distance
-                        scaleY = 1f - .08f * distance
-                    },
-                ) { onOpen(page) }
-            }
+        PlayerPreviewCarousel(pager, Modifier.weight(1f).fillMaxWidth()) { index, cardModifier, previewHeight ->
+            val page = previews[index]
+            PlayerLayoutOverviewCard(page, installed, content, previewHeight, cardModifier) { onOpen(page) }
         }
         TabRow(selectedTabIndex = pager.currentPage, containerColor = Color.Transparent) {
             previews.forEachIndexed { index, page ->
@@ -290,6 +286,42 @@ private fun PlayerLayoutOverview(
                     onClick = { scope.launch { pager.animateScrollToPage(index) } },
                     text = { Text(stringResource(page.title)) },
                 )
+            }
+        }
+    }
+}
+
+/** Both the overview and each style picker use the same peeking carousel. */
+@Composable
+private fun PlayerPreviewCarousel(
+    pager: PagerState,
+    modifier: Modifier = Modifier,
+    stylePicker: Boolean = false,
+    card: @Composable (Int, Modifier, Dp) -> Unit,
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.widthIn(max = 600.dp).fillMaxWidth().fillMaxHeight()) {
+            val pageWidth = (maxWidth * .80f).coerceAtMost(440.dp)
+            val edge = ((maxWidth - pageWidth) / 2).coerceAtLeast(0.dp)
+            val stacked = maxWidth < 350.dp || LocalDensity.current.fontScale > 1.33f
+            val originalHeight = if (stylePicker) maxHeight * .8f
+                else (maxHeight * (if (stacked) .36f else .53f)).coerceIn(144.dp, 360.dp)
+            // Preserve the original height on normal viewports; on short windows
+            // make room for the existing one-line caption instead of clipping it.
+            val previewHeight = originalHeight.coerceAtMost((maxHeight - 100.dp).coerceAtLeast(1.dp))
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = edge, vertical = 8.dp),
+                pageSize = PageSize.Fixed(pageWidth),
+                pageSpacing = 12.dp,
+            ) { index ->
+                card(index, Modifier.fillMaxWidth().graphicsLayer {
+                    val distance = abs(index - pager.currentPage - pager.currentPageOffsetFraction)
+                        .coerceIn(0f, 1f)
+                    alpha = 1f - .28f * distance
+                    scaleY = 1f - .08f * distance
+                }, previewHeight)
             }
         }
     }
@@ -319,7 +351,11 @@ private fun PlayerLayoutOverviewCard(
         ) {
             PlayerLayoutDiagram(pageIsLyrics = page == PlayerLayoutEditorPage.Lyrics,
                 layout = installed, content = content, modifier = Modifier.fillMaxWidth().height(previewHeight))
-            TokiText(stringResource(page.title), style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(page.title), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
