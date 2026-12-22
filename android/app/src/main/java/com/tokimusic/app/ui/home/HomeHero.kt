@@ -70,15 +70,15 @@ private val HeroActionRadius = 24.dp
 private val HeroActionShape = RoundedCornerShape(HeroActionRadius)
 private val HeroActionGutter = 6.dp
 
-internal enum class HomeHeroMode { Resume, GrantAudio, ScanLocal, OpenLibrary, Search }
+internal enum class HomeHeroMode { None, GrantAudio, ScanLocal, OpenLibrary, Search }
 
 internal fun homeHeroMode(
-    hasResumeSong: Boolean,
     localMode: Boolean,
     hasLocalPermission: Boolean,
     hasLocalSongs: Boolean,
+    hasHomeContent: Boolean,
 ): HomeHeroMode = when {
-    hasResumeSong -> HomeHeroMode.Resume
+    !localMode && hasHomeContent -> HomeHeroMode.None
     !localMode -> HomeHeroMode.Search
     hasLocalSongs -> HomeHeroMode.OpenLibrary
     !hasLocalPermission -> HomeHeroMode.GrantAudio

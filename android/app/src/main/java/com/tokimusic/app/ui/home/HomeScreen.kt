@@ -41,9 +41,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.TextButton
@@ -79,8 +77,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -107,7 +103,6 @@ import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.fontFamilyForText
 import com.tokimusic.app.ui.components.PlaylistCard
-import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.SourceBadge
 import com.tokimusic.app.ui.components.resolveArtistTapAt
@@ -255,24 +250,24 @@ fun HomeScreen(
                 }
             }
         }
-        item(key = "home-primary-hero") {
-            HomePrimaryArea(
-                vm = vm,
-                pad = pad,
-                localMode = home.localMode || (!neteaseEnabled && !qqEnabled),
-                sourceRefreshKey = neteaseEnabled to qqEnabled,
-                localRefreshKey = localTracks,
-                hasLocalSongs = home.localSongs.isNotEmpty(),
-                hasLocalPermission = hasLocalPermission,
-                onRequestPermission = { localPermissionLauncher.launch(audioPermission) },
-                onRescan = { vm.scanLocalSongs() },
-                onOpenPlayer = onOpenPlayer,
-                onOpenSearch = onOpenSearch,
-                onOpenExplore = onOpenExplore,
-                onOpenLocalLibrary = onOpenLocalLibrary,
-                onOpenLogin = onOpenLogin,
-                showNeteaseLogin = neteaseEnabled && !home.loggedIn && (!home.error || hasContent),
-            )
+        val localHeroMode = home.localMode || (!neteaseEnabled && !qqEnabled)
+        val primaryMode = homeHeroMode(localHeroMode, hasLocalPermission, home.localSongs.isNotEmpty(), hasContent)
+        val showSourceLogin = neteaseEnabled && !localHeroMode && !home.loggedIn && (!home.error || hasContent)
+        if (primaryMode != HomeHeroMode.None || showSourceLogin) {
+            item(key = "home-primary-hero") {
+                HomePrimaryArea(
+                    pad = pad,
+                    localMode = localHeroMode,
+                    mode = primaryMode,
+                    onRequestPermission = { localPermissionLauncher.launch(audioPermission) },
+                    onRescan = { vm.scanLocalSongs() },
+                    onOpenSearch = onOpenSearch,
+                    onOpenExplore = onOpenExplore,
+                    onOpenLocalLibrary = onOpenLocalLibrary,
+                    onOpenLogin = onOpenLogin,
+                    showNeteaseLogin = showSourceLogin,
+                )
+            }
         }
         if (home.loading && !hasContent) {
             item {
@@ -474,80 +469,26 @@ fun HomeScreen(
 
 @Composable
 private fun HomePrimaryArea(
-    vm: AppViewModel,
     pad: Boolean,
     localMode: Boolean,
-    sourceRefreshKey: Pair<Boolean, Boolean>,
-    localRefreshKey: List<*>,
-    hasLocalSongs: Boolean,
-    hasLocalPermission: Boolean,
+    mode: HomeHeroMode,
     onRequestPermission: () -> Unit,
     onRescan: () -> Unit,
-    onOpenPlayer: (Rect?) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenExplore: () -> Unit,
     onOpenLocalLibrary: () -> Unit,
     onOpenLogin: () -> Unit,
     showNeteaseLogin: Boolean,
 ) {
-    // The underlying state updates position while playing. Only redraw this
-    // card on actual track/play changes, not on each progress tick.
-    val playerKey by remember(vm) {
-        vm.player.state.map { it.current to it.isPlaying }.distinctUntilChanged()
-    }.collectAsState(vm.player.state.value.let { it.current to it.isPlaying })
-    val current = playerKey.first
-    var previousSong by remember(vm) { mutableStateOf<Song?>(null) }
-    LaunchedEffect(vm, current, sourceRefreshKey, localRefreshKey) {
-        if (current == null) previousSong = vm.cachedHomeResumeSong()
-    }
-    val resume = current ?: previousSong?.takeIf { vm.songBlockedLabel(it) == null }
-    val mode = homeHeroMode(resume != null, localMode, hasLocalPermission, hasLocalSongs)
-    val scope = rememberCoroutineScope()
-    var resumePending by remember { mutableStateOf(false) }
-    var bounds by remember(resume?.source, resume?.id, resume?.picUrl) { mutableStateOf<Rect?>(null) }
-    val isPlaying = current != null && playerKey.second
-    val continueLabel = stringResource(R.string.home_hero_continue)
-
-    fun activateSong(openPlayer: Boolean) {
-        val song = resume ?: return
-        val targetBounds = bounds
-        if (song.isCurrentOf(vm.player.state.value.current)) {
-            if (openPlayer) onOpenPlayer(targetBounds) else vm.player.toggle()
-        } else if (!resumePending && vm.songBlockedLabel(song) == null) {
-            resumePending = true
-            scope.launch {
-                try {
-                    vm.play(listOf(song), 0, continueLabel).join()
-                    if (openPlayer && song.isCurrentOf(vm.player.state.value.current)) onOpenPlayer(targetBounds)
-                } finally {
-                    resumePending = false
-                }
-            }
-        }
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (mode == HomeHeroMode.Resume && resume != null) {
-            HomeHero(
-                eyebrow = if (isPlaying) stringResource(R.string.app_now_playing) else continueLabel,
-                title = resume.name,
-                detail = resume.artistText,
-                cover = resume.picUrl,
-                pad = pad,
-                coverLabel = stringResource(R.string.home_hero_open_player),
-                onArtworkBounds = { bounds = it },
-                onCoverClick = { activateSong(openPlayer = true) },
-                playIcon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                playLabel = stringResource(if (isPlaying) R.string.common_pause else R.string.common_play),
-                onPlayClick = { activateSong(openPlayer = false) },
-            )
-        } else {
-            val action = when (mode) {
-                HomeHeroMode.GrantAudio -> Triple(R.string.home_local_grant, R.string.home_hero_grant_hint, onRequestPermission)
-                HomeHeroMode.ScanLocal -> Triple(R.string.home_local_rescan, R.string.home_local_empty, onRescan)
-                HomeHeroMode.OpenLibrary -> Triple(R.string.home_local_music, R.string.home_hero_library_hint, onOpenLocalLibrary)
-                else -> Triple(R.string.home_hero_search, R.string.home_hero_search_hint, onOpenSearch)
-            }
+        val action = when (mode) {
+            HomeHeroMode.GrantAudio -> Triple(R.string.home_local_grant, R.string.home_hero_grant_hint, onRequestPermission)
+            HomeHeroMode.ScanLocal -> Triple(R.string.home_local_rescan, R.string.home_local_empty, onRescan)
+            HomeHeroMode.OpenLibrary -> Triple(R.string.home_local_music, R.string.home_hero_library_hint, onOpenLocalLibrary)
+            HomeHeroMode.Search -> Triple(R.string.home_hero_search, R.string.home_hero_search_hint, onOpenSearch)
+            HomeHeroMode.None -> null
+        }
+        if (action != null) {
             val title = stringResource(action.first)
             HomeHero(
                 eyebrow = stringResource(if (localMode) R.string.home_hero_device else R.string.home_hero_start),
@@ -573,14 +514,8 @@ private fun HomePrimaryArea(
             }
         }
         if (showNeteaseLogin && !localMode) {
-            // One explicit action replaces the two identical, logged-out
-            // recommendation placeholders without removing source access.
             TextButton(onClick = onOpenLogin, modifier = Modifier.padding(horizontal = 24.dp)) {
                 TokiText(stringResource(R.string.home_hero_connect_source))
-            }
-        } else if (mode == HomeHeroMode.Resume && localMode) {
-            TextButton(onClick = onOpenLocalLibrary, modifier = Modifier.padding(horizontal = 24.dp)) {
-                TokiText(stringResource(R.string.home_local_music))
             }
         }
     }
