@@ -37,6 +37,9 @@ jobs:
         with:
           packages: "platforms;android-37.0 build-tools;37.0.0"
 
+      - name: Regression test the Android signer report parser
+        run: bash .github/scripts/test-android-signer-report.sh
+
       - name: Unit tests
         working-directory: android
         run: chmod +x ./gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
@@ -44,6 +47,13 @@ jobs:
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify merged APK declares Android media audio permission
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions android/app/build/outputs/apk/debug/app-debug.apk | tee debug-permissions.txt
+          grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" debug-permissions.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -55,6 +65,14 @@ jobs:
         if: github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test))
         working-directory: android
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verify unsigned Test APK declares media audio permission
+        if: github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test))
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions android/app/build/outputs/apk/release/app-release-unsigned.apk | tee unsigned-permissions.txt
+          grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" unsigned-permissions.txt
 
       - name: Upload unsigned Test APK
         if: github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test))
@@ -79,6 +97,13 @@ jobs:
       EXPECTED_VERSION_NAME: Test.22
       EXPECTED_VERSION_CODE: "261224"
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -103,12 +128,15 @@ jobs:
           gh release download preview-Test.21 --pattern TokiMusicTest.21.apk --dir prior
           printf '%s\n' '49c09512e439d50c1536d6522f78cd8e2afc663b34d55635a6ed0d68e2b81d5e  prior/TokiMusicTest.21.apk' | sha256sum -c -
           tools_dir="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools_dir/apksigner" verify --print-certs prior/TokiMusicTest.21.apk > prior/cert.txt
-          digest="$(awk '/^Signer #1 certificate SHA-256 digest: /{print $NF}' prior/cert.txt)"
-          test "$digest" = "$EXPECTED_CERT_SHA256"
-          test "$(grep -c '^Signer #[0-9]\+ certificate SHA-256 digest:' prior/cert.txt)" = "1"
+          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.21.apk | tee prior/cert.txt
+          awk -v expected="$EXPECTED_CERT_SHA256" -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
           "$tools_dir/aapt" dump badging prior/TokiMusicTest.21.apk > prior/badging.txt
-          grep -F "package: name='$PACKAGE_ID' versionCode='261223' versionName='Test.21'" prior/badging.txt
+          package_line="$(grep '^package:' prior/badging.txt)"
+          printf '%s\n' "$package_line"
+          test "$(grep -c '^package:' prior/badging.txt)" = "1"
+          grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
+          grep -F " versionCode='261223'" <<< "$package_line"
+          grep -F " versionName='Test.21'" <<< "$package_line"
           gh release view test-261020 --json tagName,isPrerelease --jq 'select(.tagName=="test-261020" and .isPrerelease).tagName' | grep -Fx test-261020
           gh release view 0.2.1 --json tagName,isPrerelease --jq 'select(.tagName=="0.2.1" and (.isPrerelease|not)).tagName' | grep -Fx 0.2.1
 
@@ -137,15 +165,19 @@ jobs:
             --key-pass env:TEST_P12_PASSWORD \
             --out "release/$ASSET" "$key_dir/aligned.apk"
           unset TEST_P12_PASSWORD
-          "$tools_dir/apksigner" verify --verbose --print-certs "release/$ASSET" > release/cert.txt
-          digest="$(awk '/^Signer #1 certificate SHA-256 digest: /{print $NF}' release/cert.txt)"
-          test "$digest" = "$EXPECTED_CERT_SHA256"
-          test "$(grep -c '^Signer #[0-9]\+ certificate SHA-256 digest:' release/cert.txt)" = "1"
+          "$tools_dir/apksigner" verify --verbose --print-certs "release/$ASSET" | tee release/cert.txt
+          awk -v expected="$EXPECTED_CERT_SHA256" -f .github/scripts/verify-android-signer-report.awk release/cert.txt
           "$tools_dir/zipalign" -c -P 16 4 "release/$ASSET"
           "$tools_dir/aapt" dump badging "release/$ASSET" > release/badging.txt
-          grep -F "package: name='$PACKAGE_ID' versionCode='$EXPECTED_VERSION_CODE' versionName='$EXPECTED_VERSION_NAME'" release/badging.txt
+          package_line="$(grep '^package:' release/badging.txt)"
+          printf '%s\n' "$package_line"
+          test "$(grep -c '^package:' release/badging.txt)" = "1"
+          grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
+          grep -F " versionCode='$EXPECTED_VERSION_CODE'" <<< "$package_line"
+          grep -F " versionName='$EXPECTED_VERSION_NAME'" <<< "$package_line"
+          "$tools_dir/aapt" dump permissions "release/$ASSET" | tee release/permissions.txt
+          grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" release/permissions.txt
           sha256sum "release/$ASSET"
-          cat release/cert.txt
 
       - name: Upload signed Test.22 APK (verified artifact)
         uses: actions/upload-artifact@v4
