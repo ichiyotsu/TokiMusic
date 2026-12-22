@@ -5,6 +5,7 @@ import com.tokimusic.shared.player.PadPlayerMainLayout
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
@@ -72,6 +73,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MyLocation
@@ -113,6 +115,7 @@ import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -2948,6 +2951,16 @@ private fun QueueListRow(
     }
 }
 
+internal enum class MoreSheetPage {
+    Menu, Player, Lyrics;
+
+    fun parent(editor: PlayerLayoutEditorPage): MoreSheetPage? = when (this) {
+        Menu -> null
+        Lyrics -> Menu
+        Player -> if (editor == PlayerLayoutEditorPage.Overview) Menu else Player
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MoreSheet(
@@ -2973,25 +2986,52 @@ internal fun MoreSheet(
         surfaceContainerHighest = palette.containerStrong,
         outline = palette.onContainer.copy(alpha = 0.55f),
     )
+    var page by rememberSaveable { mutableStateOf(MoreSheetPage.Menu) }
+    var editorPage by rememberSaveable { mutableStateOf(PlayerLayoutEditorPage.Overview) }
+    fun showMenu() {
+        page = MoreSheetPage.Menu
+        editorPage = PlayerLayoutEditorPage.Overview
+    }
+    val backToParent = page.parent(editorPage)?.let { parent ->
+        { if (parent == MoreSheetPage.Menu) showMenu() else editorPage = PlayerLayoutEditorPage.Overview }
+    }
     MaterialTheme(colorScheme = scheme) {
-        TokiFloatingGlassSheet(
-            onDismiss = onDismiss,
-            hazeState = hazeState,
-            pageTint = palette.container,
-            initiallyExpanded = true,
-            quickEntrance = true,
-        ) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter,
+        // Each route measures its own sheet height; a short menu must not
+        // cap the preview pager or cut off the lyrics controls.
+        key(page) {
+            TokiFloatingGlassSheet(
+                onDismiss = onDismiss,
+                onBackToParent = backToParent,
+                hazeState = hazeState,
+                pageTint = palette.container,
+                initiallyExpanded = true,
+                quickEntrance = true,
             ) {
-                Column(
-                    Modifier.then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .reportFloatingSheetContentHeight(),
+                Box(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    MoreSheetPanelContent(vm, onPlayNext, onListenTogether, onOpenLyrics)
+                    val column = Modifier.then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
+                        .fillMaxWidth()
+                    when (page) {
+                        MoreSheetPage.Menu -> Column(
+                            column.verticalScroll(rememberScrollState()).reportFloatingSheetContentHeight(),
+                        ) {
+                            MoreSheetPanelContent(
+                                vm, onPlayNext, onListenTogether, onOpenLyrics,
+                                onOpenPlayerSettings = { page = MoreSheetPage.Player },
+                                onOpenLyricsSettings = { page = MoreSheetPage.Lyrics },
+                            )
+                        }
+                        MoreSheetPage.Player -> Box(column.fillMaxHeight()) {
+                            PlayerLayoutEditorPanel(vm, editorPage, { editorPage = it }, { showMenu() }, popup = true)
+                        }
+                        MoreSheetPage.Lyrics -> Column(
+                            column.verticalScroll(rememberScrollState()).reportFloatingSheetContentHeight(),
+                        ) {
+                            MoreSheetLyricsContent(vm, onBack = { showMenu() })
+                        }
+                    }
                 }
             }
         }
@@ -3000,17 +3040,18 @@ internal fun MoreSheet(
 
 /** MiniPlayer Pro 停靠宽（本轮 0132 第 12 条）：形态同「更多」页停靠面板，歌词需要更宽，自定 560dp。 */
 
-/** Actions and lyric settings under the floating sheet's shared grip. */
+/** Main actions and settings entries under the floating sheet's shared grip. */
 @Composable
 private fun MoreSheetPanelContent(
     vm: AppViewModel,
     onPlayNext: () -> Unit,
     onListenTogether: () -> Unit,
     onOpenLyrics: (() -> Unit)?,
+    onOpenPlayerSettings: () -> Unit,
+    onOpenLyricsSettings: () -> Unit,
 ) {
     // One rhythm for the space after the grip, between sections, and below the last card.
     val panelInset = 24.dp
-    var showLayoutEditor by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.padding(panelInset)) {
         MoreSheetCard(SegmentPosition.Single) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -3052,27 +3093,47 @@ private fun MoreSheetPanelContent(
                 }
             }
         }
-        // 歌词设定组：翻译 / 罗马音 / 逐字高亮 / 歌词模糊四个开关
-        // + 逐字时序（行 + 滑杆 + 说明同属末项）。与设置里的歌词
-        // 开关同一批 store 值，改完立即生效。
         Spacer(Modifier.height(panelInset))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MoreSheetCard(SegmentPosition.First, onClick = { showLayoutEditor = true }) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.Rounded.DashboardCustomize, contentDescription = null, modifier = Modifier.size(24.dp))
-                    TokiText(
-                        stringResource(R.string.player_layout_page_title),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
-                }
+            MoreSheetSubpageRow(SegmentPosition.First, Icons.Rounded.DashboardCustomize,
+                R.string.player_layout_page_title, onOpenPlayerSettings)
+            MoreSheetSubpageRow(SegmentPosition.Last, Icons.Rounded.FormatQuote,
+                R.string.player_lyrics_label, onOpenLyricsSettings)
+        }
+    }
+}
+
+@Composable
+private fun MoreSheetSubpageRow(
+    position: SegmentPosition,
+    icon: ImageVector,
+    @StringRes label: Int,
+    onClick: () -> Unit,
+) {
+    MoreSheetCard(position, onClick = onClick) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            TokiText(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun MoreSheetLyricsContent(vm: AppViewModel, onBack: () -> Unit) {
+    Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_back))
             }
-            MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
+            TokiText(stringResource(R.string.player_lyrics_label), style = MaterialTheme.typography.titleLarge)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
                 MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
             }
             MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.showRomaji = !vm.store.showRomaji }) {
@@ -3121,10 +3182,7 @@ private fun MoreSheetPanelContent(
                 )
             }
         }
-        // 本轮（0126）第 4 项：喜欢按钮与底栏已整体移除（0124
-        // 时底栏只剩喜欢一颗）；面板到歌词设定组结束。
     }
-    if (showLayoutEditor) PlayerLayoutEditorDialog(vm, onDismiss = { showLayoutEditor = false })
 }
 
 /** 歌词时序偏移的显示值（纯函数，JVM 单测覆盖）：0 显示“0ms”，其余带正负号。 */

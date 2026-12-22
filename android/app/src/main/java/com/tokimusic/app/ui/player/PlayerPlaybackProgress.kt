@@ -45,10 +45,12 @@ internal fun PlayerPlaybackProgress(
     primaryText: Color,
     secondaryText: Color,
     modifier: Modifier = Modifier,
+    preview: Boolean = false,
     onSeek: (Long) -> Unit,
 ) {
     val duration = durationMs.coerceAtLeast(1L)
     val enabled = durationMs > 0L
+    val canSeek = enabled && !preview
     val sliderState = remember(song.source, song.id, duration) {
         SliderState(positionMs.coerceIn(0L, duration).toFloat(), 0, 0f..duration.toFloat())
     }
@@ -64,7 +66,7 @@ internal fun PlayerPlaybackProgress(
         }
     }
     val commitSeek: () -> Unit = {
-        if (enabled) {
+        if (canSeek) {
             seekGuardUntil = SystemClock.elapsedRealtime() + 700L
             onSeek(sliderState.value.toLong().coerceIn(0L, duration))
         }
@@ -72,14 +74,17 @@ internal fun PlayerPlaybackProgress(
     Column(modifier.fillMaxWidth()) {
         Slider(
             state = sliderState,
-            enabled = enabled,
-            onValueChange = { sliderState.value = it },
+            enabled = canSeek,
+            onValueChange = { if (canSeek) sliderState.value = it },
             onValueChangeFinished = commitSeek,
             modifier = Modifier.fillMaxWidth(),
             colors = SliderDefaults.colors(
                 thumbColor = seekColors.thumb,
                 activeTrackColor = seekColors.active,
                 inactiveTrackColor = seekColors.inactive,
+                disabledThumbColor = if (preview) seekColors.thumb else Color.Unspecified,
+                disabledActiveTrackColor = if (preview) seekColors.active else Color.Unspecified,
+                disabledInactiveTrackColor = if (preview) seekColors.inactive else Color.Unspecified,
             ),
             interactionSource = interaction,
             thumb = {

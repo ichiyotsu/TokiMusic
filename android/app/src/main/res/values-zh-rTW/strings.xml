@@ -539,7 +539,7 @@
     <string name="action_enable_status_lyrics">開啟狀態列歌詞</string>
     <string name="action_disable_status_lyrics">關閉狀態列歌詞</string>
     <string name="player_layout_apply">套用</string>
-    <string name="player_layout_page_title">播放器版面配置</string>
+    <string name="player_layout_page_title">播放器</string>
     <string name="player_layout_demo_lyric">跟著節奏，唱著同一首歌</string>
     <string name="settings_system_media_lyrics">系統媒體歌詞</string>
     <string name="settings_system_media_lyrics_desc">開啟後，系統媒體卡片的歌名欄會顯示目前的歌詞。</string>

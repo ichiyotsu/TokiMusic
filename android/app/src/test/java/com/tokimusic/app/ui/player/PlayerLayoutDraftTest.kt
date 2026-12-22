@@ -5,6 +5,21 @@ import org.junit.Test
 
 class PlayerLayoutDraftTest {
     @Test
+    fun moreSheetBackReturnsToItsParentWithoutClosingTheWholeSheet() {
+        val overview = PlayerLayoutEditorPage.Overview
+        assertEquals(null, MoreSheetPage.Menu.parent(overview))
+        assertEquals(MoreSheetPage.Menu, MoreSheetPage.Lyrics.parent(overview))
+        assertEquals(MoreSheetPage.Menu, MoreSheetPage.Player.parent(overview))
+        assertEquals(MoreSheetPage.Player, MoreSheetPage.Player.parent(PlayerLayoutEditorPage.PlayerHome))
+        assertEquals(MoreSheetPage.Player, MoreSheetPage.Player.parent(PlayerLayoutEditorPage.Lyrics))
+    }
+
+    @Test
+    fun playerShowsHomeFirstAndLyricsSecond() {
+        assertEquals(listOf(PlayerLayoutEditorPage.PlayerHome, PlayerLayoutEditorPage.Lyrics), PlayerLayoutOverviewPages)
+    }
+
+    @Test
     fun applyingEachEditorPagePreservesTheOtherPagesPresets() {
         val installed = PlayerLayoutDraft(0, 1, 0)
         val draft = PlayerLayoutDraft(1, 0, 1)
