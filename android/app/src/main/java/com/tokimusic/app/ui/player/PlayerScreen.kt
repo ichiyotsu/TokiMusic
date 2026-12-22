@@ -2024,13 +2024,6 @@ private fun PlayerControlCluster(
     onTitleBounds: ((Rect) -> Unit)? = null,
 ) {
     val shield = remember { MutableInteractionSource() }
-    // 大改版 Phase B（PixelMusic 状态即形状）：播放键圆角随播放态
-    // 变形——播放中近胶囊 60dp、暂停 26dp，spring 过渡。
-    val playCorner by animateDpAsState(
-        targetValue = if (state.isPlaying) 60.dp else 26.dp,
-        animationSpec = TokiMotion.playKey(),
-        label = "playKeyCorner",
-    )
     // 三键配色：封面主题色（详情页同款莫奈色板）+ 半透明 veil
     // 玻璃感；无取色时回退原 buttonBg/TokiPlayKey。
     // 批次 A 第 3 项：明度档严格按应用模式（深色深色系/浅色浅色
@@ -2151,6 +2144,26 @@ private fun PlayerControlCluster(
         // 按下时被按块权重 1→1.1、其余压到 0.65，松手 spring
         // 回弹（PixelMusic 控制块权重挤压）。跳过键圆角随块宽呈
         // 胶囊（percent 50），播放键圆角随播放态变形（见 playCorner）。
+        PlayerTransportKeys(
+            state.isPlaying, playLabel, compactControls, insTransport, insTightHeight,
+            titleColor, skipBg, skipTint, playBg, playTint,
+            onPrevious = { vm.player.previous() }, onPlay = { vm.player.toggle() },
+            onNext = { vm.player.next() },
+        )
+        Spacer(Modifier.height(56.dp * (1f - queueFraction)))
+    }
+}
+
+@Composable
+internal fun PlayerTransportKeys(
+    playing: Boolean, playLabel: String, compactControls: Boolean, insTransport: Boolean,
+    insTightHeight: Boolean, titleColor: Color, skipBg: Color, skipTint: Color,
+    playBg: Color, playTint: Color, onPrevious: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null, onNext: (() -> Unit)? = null,
+) {
+    val playCorner by animateDpAsState(
+        if (playing) 60.dp else 26.dp, TokiMotion.playKey(), label = "playKeyCorner",
+    )
         val prevInteraction = remember { MutableInteractionSource() }
         val playInteraction = remember { MutableInteractionSource() }
         val nextInteraction = remember { MutableInteractionSource() }
@@ -2173,7 +2186,7 @@ private fun PlayerControlCluster(
         val ins = insTransportDimensions(maxWidth.value, compactControls || insTightHeight)
         Row(
             Modifier.then(if (insTransport) Modifier.widthIn(max = 340.dp) else Modifier)
-                .fillMaxWidth().height(if (insTransport) ins.height.dp else if (compactControls) 56.dp else 80.dp),
+                .fillMaxWidth().height(if (compactControls) 56.dp else 80.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2183,10 +2196,10 @@ private fun PlayerControlCluster(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(percent = 50))
                         .background(if (insTransport) Color.Transparent else skipBg)
-                        .clickable(interactionSource = prevInteraction, indication = ripple()) { vm.player.previous() },
+                        .then(if (onPrevious != null) Modifier.clickable(interactionSource = prevInteraction, indication = ripple(), onClick = onPrevious) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.player_prev), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(if (insTransport) ins.skipIcon.dp else 32.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = stringResource(R.string.player_prev), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(if (insTransport) minOf(ins.skipIcon, if (compactControls) 48f else 72f).dp else 32.dp))
                 }
             }
             }
@@ -2196,14 +2209,14 @@ private fun PlayerControlCluster(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(playCorner))
                         .background(if (insTransport) Color.Transparent else playBg)
-                        .clickable(interactionSource = playInteraction, indication = ripple()) { vm.player.toggle() },
+                        .then(if (onPlay != null) Modifier.clickable(interactionSource = playInteraction, indication = ripple(), onClick = onPlay) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedPlayPauseGlyph(
-                        playing = state.isPlaying,
+                        playing = playing,
                         actionLabel = playLabel,
                         tint = if (insTransport) titleColor else playTint,
-                        size = if (insTransport) ins.playIcon.dp else 36.dp,
+                        size = if (insTransport) minOf(ins.playIcon, if (compactControls) 48f else 72f).dp else 36.dp,
                     )
                 }
             }
@@ -2214,18 +2227,15 @@ private fun PlayerControlCluster(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(percent = 50))
                         .background(if (insTransport) Color.Transparent else skipBg)
-                        .clickable(interactionSource = nextInteraction, indication = ripple()) { vm.player.next() },
+                        .then(if (onNext != null) Modifier.clickable(interactionSource = nextInteraction, indication = ripple(), onClick = onNext) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.player_next), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(if (insTransport) ins.skipIcon.dp else 32.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.player_next), tint = if (insTransport) titleColor else skipTint, modifier = Modifier.size(if (insTransport) minOf(ins.skipIcon, if (compactControls) 48f else 72f).dp else 32.dp))
                 }
             }
             }
         }
         }
-        // Give the larger Ins transport back some vertical space without changing TokiUI.
-        Spacer(Modifier.height((if (insTransport) 18.dp else 56.dp) * (1f - queueFraction)))
-    }
 }
 
 internal data class InsTransportDimensions(val height: Float, val skipIcon: Float, val playIcon: Float)
@@ -2481,51 +2491,21 @@ private fun InsSongTitleBlock(
     val currentLine by remember(lyrics, song.name, playbackPosition, offsetMs) {
         derivedStateOf { miniPlayerLyricText(lyrics, playbackPosition.longValue + offsetMs, song.name) }
     }
-    val title = insPlayerQueueTitle(song.name, song.artistText)
-    val queueLabel = stringResource(if (queueOpen) R.string.settings_collapse else R.string.player_queue_label)
-    val queueArrow by animateFloatAsState(
-        targetValue = if (queueOpen) 90f else 0f,
-        animationSpec = if (LocalReduceMotion.current) snap() else TokiMotion.standard(),
-        label = "insInlineQueueArrow",
+    SongTitleBlock(
+        song, modifier, textColor, dimColor,
+        onOpenQueue = onOpenQueue, queueOpen = queueOpen,
+        titleText = currentLine, secondaryText = insPlayerQueueTitle(song.name, song.artistText),
     )
-    Column(modifier) {
-        ConditionalFadeMarqueeText(
-            currentLine,
-            style = MaterialTheme.typography.headlineSmall,
-            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(currentLine),
-            color = textColor,
-        )
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
-                role = Role.Button, onClickLabel = queueLabel, onClick = onOpenQueue,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ConditionalFadeMarqueeText(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(title),
-                color = dimColor,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                Icons.Rounded.ChevronRight, contentDescription = null, tint = dimColor,
-                modifier = Modifier.size(20.dp).rotate(queueArrow),
-            )
-        }
-    }
 }
 
 @Composable
-private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f), onOpenArtist: ((Long) -> Unit)? = null, onOpenQueue: (() -> Unit)? = null, queueOpen: Boolean = false) {
+private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f), onOpenArtist: ((Long) -> Unit)? = null, onOpenQueue: (() -> Unit)? = null, queueOpen: Boolean = false, titleText: String = song.name, secondaryText: String = song.artistText) {
     var titleTextWidthPx by remember { mutableIntStateOf(0) }
     var titleBoxWidthPx by remember { mutableIntStateOf(0) }
     val titleOverflow = titleTextWidthPx > 0 && titleBoxWidthPx > 0 && titleTextWidthPx > titleBoxWidthPx
     // 0.1.20 第 1 项：标题恒显示歌名——0.1.18 第 16 项的「实时歌词替换
     // 歌名」已按用户要求撤掉（歌词进系统通知是另一个已搁置的想法，
     // 本轮不做；通知侧的实时歌词开关 0.1.17 第 12 项保持原样）。
-    val titleText = song.name
     val titleScroll = remember { Animatable(0f) }
     val density = LocalDensity.current
     // 本轮（0128）第 6 条：无缝循环——标题渲染两份（间隔 48dp），
@@ -2646,9 +2626,9 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
             Modifier
         }
         ConditionalFadeMarqueeText(
-            song.artistText,
+            secondaryText,
             style = MaterialTheme.typography.titleMedium,
-            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText),
+            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(secondaryText),
             color = dimColor,
             modifier = artistModifier,
         )
@@ -3089,34 +3069,26 @@ private fun MoreSheetPanelContent(
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(panelInset))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MoreSheetSubpageRow(SegmentPosition.First, Icons.Rounded.DashboardCustomize,
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
+            MoreSheetSubpageRow(Icons.Rounded.DashboardCustomize,
                 R.string.player_layout_page_title, onOpenPlayerSettings)
-            MoreSheetSubpageRow(SegmentPosition.Last, Icons.Rounded.FormatQuote,
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
+            MoreSheetSubpageRow(Icons.Rounded.FormatQuote,
                 R.string.player_lyrics_label, onOpenLyricsSettings)
         }
     }
 }
 
 @Composable
-private fun MoreSheetSubpageRow(
-    position: SegmentPosition,
-    icon: ImageVector,
-    @StringRes label: Int,
-    onClick: () -> Unit,
-) {
-    MoreSheetCard(position, onClick = onClick) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-            TokiText(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
-        }
+private fun MoreSheetSubpageRow(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+        TokiText(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
 

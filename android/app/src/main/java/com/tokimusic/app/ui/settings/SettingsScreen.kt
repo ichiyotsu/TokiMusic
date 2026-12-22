@@ -59,6 +59,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
@@ -519,6 +526,8 @@ private fun LazyListScope.mainSections(
     mainEntrySections(shownGroups, onOpenSub)
 }
 
+private val MineRowIconInset = 24.dp
+
 /** Profile editing stays on Mine; login and source actions are in Sources. */
 private fun LazyListScope.mainAccountSections(
     vm: AppViewModel,
@@ -597,7 +606,7 @@ private fun LazyListScope.mainAccountSections(
                 contentColor = avatarSheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
             ),
         ) {
-            Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(MineRowIconInset), verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     // 0.1.21：头像加一圈约 25% 透明度的柔和阴影环——
                     // 账户卡渐变去掉后头像容易融进纯色背景，靠这圈
@@ -801,9 +810,9 @@ private fun LazyListScope.mainEntrySections(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-listening", 3, shownGroups)),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.First)
-            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle)
-            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Last)
+            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.First, icon = Icons.Rounded.PlayCircleOutline)
+            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Palette)
+            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Last, icon = Icons.Rounded.GraphicEq)
         }
     }
     item(key = "settings-management-entries") {
@@ -811,10 +820,10 @@ private fun LazyListScope.mainEntrySections(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-management", 4, shownGroups)),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First)
-            SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle)
-            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta")
-            SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last)
+            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, icon = Icons.Rounded.Settings)
+            SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Storage)
+            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta", icon = Icons.Rounded.PersonOutline)
+            SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last, icon = Icons.Rounded.Info)
         }
     }
 }
@@ -838,6 +847,7 @@ private fun SubRow(
     // 歌手页 SectionPill 选中 = 主色系的既有做法同族）。手机不传。
     selected: Boolean = false,
     showChevron: Boolean = true,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
     // 批次 B 第 8 项：入口卡底走面板主题玻璃（模糊 + 封面主题
     // 色）；选中态（Pad 主从）改 accent 填充 + 成对字色。
@@ -868,9 +878,13 @@ private fun SubRow(
         ),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (icon != null) MineRowIconInset else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(MineRowIconInset))
+            }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(
                     title,
