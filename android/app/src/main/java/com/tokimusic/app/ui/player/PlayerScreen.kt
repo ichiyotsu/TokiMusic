@@ -3059,24 +3059,21 @@ private fun MoreSheetPanelContent(
                     Icons.Rounded.Groups, stringResource(R.string.player_listen_together), onListenTogether,
                     Modifier.weight(1f),
                 )
-                Box(
-                    Modifier.width(1.dp).height(32.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
-                )
+                MoreSheetActionDivider()
                 MoreSheetActionCell(
                     Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
                     Modifier.weight(1f).padding(start = 16.dp),
                 )
             }
-        }
-        if (vm.store.playerControlsLayout == 1) {
-            val player by vm.player.state.collectAsState()
-            val likedIds by vm.likedIds.collectAsState()
-            val song = player.current
-            if (song != null && onOpenLyrics != null) {
-                val liked = song.id in likedIds
-                Spacer(Modifier.height(12.dp))
-                MoreSheetCard(SegmentPosition.Single) {
+            if (vm.store.playerControlsLayout == 1) {
+                val player by vm.player.state.collectAsState()
+                val likedIds by vm.likedIds.collectAsState()
+                val song = player.current
+                if (song != null && onOpenLyrics != null) {
+                    val liked = song.id in likedIds
+                    Box(Modifier.fillMaxWidth().height(12.dp), contentAlignment = Alignment.Center) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         MoreSheetActionCell(
                             if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -3084,7 +3081,7 @@ private fun MoreSheetPanelContent(
                             { vm.toggleLike(song.id) },
                             Modifier.weight(1f),
                         )
-                        Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f)))
+                        MoreSheetActionDivider()
                         MoreSheetActionCell(
                             Icons.Rounded.FormatQuote, stringResource(R.string.player_lyrics_label),
                             onOpenLyrics, Modifier.weight(1f).padding(start = 16.dp),
@@ -3225,6 +3222,12 @@ private fun MoreSheetCard(
         animatePressScale = false,
         content = content,
     )
+}
+
+@Composable
+private fun MoreSheetActionDivider() {
+    Box(Modifier.width(1.dp).height(32.dp)
+        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f)))
 }
 
 /**
