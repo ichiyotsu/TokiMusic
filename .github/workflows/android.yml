@@ -40,6 +40,9 @@ jobs:
       - name: Regression test the Android signer report parser
         run: bash .github/scripts/test-android-signer-report.sh
 
+      - name: Regression test the Test-next key Base64 decoder
+        run: python3 -B .github/scripts/test_decode_test_key.py
+
       - name: Unit tests
         working-directory: android
         run: chmod +x ./gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
@@ -152,7 +155,7 @@ jobs:
           umask 077
           key_dir="$(mktemp -d)"
           trap 'rm -rf -- "$key_dir"' EXIT
-          printf '%s' "$TEST_P12_B64" | base64 --decode > "$key_dir/test.p12"
+          python3 -B .github/scripts/decode_test_key.py "$key_dir/test.p12"
           unset TEST_P12_B64
           tools_dir="$ANDROID_HOME/build-tools/37.0.0"
           test -f incoming/app-release-unsigned.apk
