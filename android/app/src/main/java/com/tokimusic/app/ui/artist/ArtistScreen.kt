@@ -3,6 +3,7 @@ package com.tokimusic.app.ui.artist
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -79,7 +80,7 @@ private enum class ArtistSection { Songs, Albums }
  * - 简介默认 3 行，超出时点区域展开全文、再点收起（带“展开/收起”提示）。
  * - 标题块下方是歌单同款播放键（胶囊 + “x 首 · x 分 y 秒”，封面取色）。
  * - “歌曲 x/y”与“专辑”分段切换：x = 本页歌曲与网易云累计听歌榜的
- *   交集（未登录 x=0），y = 歌手全部歌曲数（musicSize）；专辑仍是横排卡片。
+ *   交集（未登录 x=0），y = 歌手全部歌曲数（musicSize）；手机专辑为三列网格，Pad 保留横排。
  * - 歌曲列表是全量歌单（/v1/artist/songs 分页拉取，去 live + 原唱/
  *   单曲优先排序；拉不到时回退热门 50 首），点播放键从第一首顺序播。
  * 页面背景是照片取色渐变（与歌单详情、播放器同款 CoverColors）。
@@ -433,20 +434,41 @@ fun ArtistScreen(
                     }
                 }
             } else if (albums.isNotEmpty()) {
-                item {
-                    LazyRow(
-                        Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(albums) { album ->
-                            // QQ 模式：专辑按 mid 进 QQ 专辑页；mid 为
-                            // 空时不响应（QQ 专辑 id 与网易云不是同一
-                            // 空间，不能进网易云专辑页）。
-                            AlbumCard(album, detailTheme.title, detailTheme.titleDim) {
-                                if (isQq) {
-                                    if (album.mid.isNotBlank()) onOpenQqAlbum(album.mid)
-                                } else onOpenAlbum(album.id)
+                // QQ's album IDs and NetEase's are separate namespaces.
+                val openAlbum: (Album) -> Unit = { album ->
+                    if (isQq) {
+                        if (album.mid.isNotBlank()) onOpenQqAlbum(album.mid)
+                    } else onOpenAlbum(album.id)
+                }
+                if (pad) {
+                    item {
+                        LazyRow(
+                            Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            items(albums) { album ->
+                                AlbumCard(album, detailTheme.title, detailTheme.titleDim, Modifier.width(140.dp)) {
+                                    openAlbum(album)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(artistAlbumRows(albums)) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            row.forEach { album ->
+                                if (album == null) {
+                                    Spacer(Modifier.weight(1f))
+                                } else {
+                                    AlbumCard(album, detailTheme.title, detailTheme.titleDim, Modifier.weight(1f)) {
+                                        openAlbum(album)
+                                    }
+                                }
                             }
                         }
                     }
@@ -499,11 +521,11 @@ private fun SectionPill(text: String, selected: Boolean, coverColors: com.tokimu
 }
 
 @Composable
-private fun AlbumCard(album: Album, textColor: Color, dimColor: Color, onClick: () -> Unit) {
-    Column(Modifier.width(140.dp).clickable(onClick = onClick)) {
+private fun AlbumCard(album: Album, textColor: Color, dimColor: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick)) {
         AsyncImage(
             album.coverUrl, album.name,
-            Modifier.size(140.dp).clip(RoundedCornerShape(20.dp)),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
             contentScale = ContentScale.Crop,
         )
         Spacer(Modifier.height(8.dp))
