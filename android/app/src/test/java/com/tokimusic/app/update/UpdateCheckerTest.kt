@@ -230,6 +230,14 @@ class UpdateCheckerTest {
         server.enqueue(MockResponse().setBody(list))
         val next = UpdateChecker.checkForUpdate("Test.21", "com.tokimusic.test.next", server.url("/releases").toString())
         assertEquals("Test.22", (next as UpdateCheckResult.UpdateAvailable).release.version)
+        // The same already-installed version must not trigger a second update.
+        server.enqueue(MockResponse().setBody(list))
+        assertEquals(UpdateCheckResult.UpToDate,
+            UpdateChecker.checkForUpdate("Test.22", "com.tokimusic.test.next", server.url("/releases").toString()))
+        // A new-lineage prerelease is invisible to a legacy test installation.
+        server.enqueue(MockResponse().setBody("[" + release("preview-Test.22", 22) + "]"))
+        assertEquals(UpdateCheckResult.UpToDate,
+            UpdateChecker.checkForUpdate("261020", "com.tokimusic.test", server.url("/releases").toString()))
         server.enqueue(MockResponse().setBody(release("preview-Test.22", 22)))
         assertEquals(UpdateCheckResult.UpToDate,
             UpdateChecker.checkForUpdate("0.2.1", "com.tokimusic.mobile", server.url("/latest").toString()))
