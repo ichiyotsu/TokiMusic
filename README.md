@@ -1,4 +1,11 @@
-# TokiMusic
+<div align="center">
+
+<h1>TokiMusic</h1>
+<h3>轻量级第三方音乐客户端</h3>
+
+<h3><a href="https://github.com/ichiyotsu/TokiMusic/releases/latest">Apk ↗</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://ichiyotsu.github.io/tokipage/software/tokimusic/">Website ↗</a></h3>
+
+</div>
 
 TokiMusic 是一款基于网易云音乐接口的第三方音乐应用，Toki 系列成员。Android 这一版是 **0.1.4**，Windows、iOS 与 iPadOS 仍是 **0.1.0**——各端版本号独立更新、分别发布（见 TokiUI 规范）。其中 Android 已正式发布（见仓库的 GitHub Release），iOS / Windows 尚未正式发布。
 
