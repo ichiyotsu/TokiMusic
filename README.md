@@ -1,11 +1,12 @@
-<div align="center">
+<p align="center">
+  <img src="docs/readme-assets/hero.gif" width="100%" alt="TokiMusic">
+</p>
 
-<h1>TokiMusic</h1>
-<h3>轻量级第三方音乐客户端</h3>
-
-<h3><a href="https://github.com/ichiyotsu/TokiMusic/releases/latest">Apk ↗</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://ichiyotsu.github.io/tokipage/software/tokimusic/">Website ↗</a></h3>
-
-</div>
+<p align="center">
+  <a href="https://github.com/ichiyotsu/TokiMusic/releases/latest"><img src="https://img.shields.io/github/v/release/ichiyotsu/TokiMusic?label=APK&amp;labelColor=555555&amp;color=6366f1&amp;display_name=tag&amp;sort=date&amp;style=flat" alt="APK"></a>
+  <a href="https://github.com/ichiyotsu/TokiMusic/releases/tag/0.2.1"><img src="https://img.shields.io/badge/Last%20update-2026--12--16-4cba49?labelColor=555555&amp;style=flat" alt="Last update: 2026-12-16"></a>
+  &nbsp;&nbsp;<a href="https://ichiyotsu.github.io/tokipage/software/tokimusic/">Website ↗</a>
+</p>
 
 ## 特性
 
