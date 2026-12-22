@@ -1299,6 +1299,41 @@ class QqClient(
         return songs to data.optBoolean("HasMore", true)
     }
 
+    /** Cross-source discovery: anonymous public metadata only, no guessed IDs or retry on rejection. */
+    internal suspend fun publicMatchingSingerWordmark(name: String, tracks: List<Song>): String? {
+        if (name.isBlank() || tracks.count { it.durationMs > 0 } < 2) return null
+        val search = cgi(
+            module = "music.search.SearchCgiService",
+            method = "DoSearchForQQMusicMobile",
+            param = JSONObject().put("searchid", newSearchId()).put("query", name)
+                .put("search_type", QqSearchType.SINGER.code).put("num_per_page", 10)
+                .put("page_num", 1).put("highlight", 0).put("grp", 1),
+            attachStoredCredential = false,
+        )
+        if (search.optInt("code", -1) != 0) return null
+        val array = search.optJSONObject("data")?.optJSONObject("body")?.optJSONArray("singer") ?: return null
+        val candidates = (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val candidate = item.optString("name").ifBlank { item.optString("singerName") }
+            val mid = item.optString("mid").ifBlank { item.optString("singerMid") }
+            mid.takeIf { it.matches(Regex("[A-Za-z0-9]{14}")) && normalizedWordmarkName(candidate) == normalizedWordmarkName(name) }
+        }.distinct()
+        val mid = candidates.singleOrNull() ?: return null
+        val catalog = cgi(
+            module = "musichall.song_list_server",
+            method = "GetSingerSongList",
+            param = JSONObject().put("singerMid", mid).put("order", 1).put("number", 30).put("begin", 0),
+            attachStoredCredential = false,
+        )
+        if (catalog.optInt("code", -1) != 0) return null
+        val songs = catalog.optJSONObject("data")?.optJSONArray("songList") ?: return null
+        val remote = (0 until songs.length()).mapNotNull { index ->
+            val item = songs.optJSONObject(index) ?: return@mapNotNull null
+            parseQqSong(item.optJSONObject("songInfo") ?: item)
+        }
+        return if (wordmarkCatalogMatches(tracks, remote, mid)) publicSingerWordmark(mid) else null
+    }
+
     /** Read only the public header, without using stored QQ login or loading the catalog. */
     internal suspend fun publicSingerWordmark(mid: String): String? {
         val header = cgi(
@@ -1320,7 +1355,12 @@ class QqClient(
      * 104403，登录态待真机验证）。歌手头失败返回 null；歌曲/
      * 专辑失败只影响对应列表。
      */
-    suspend fun qqSingerDetail(mid: String, songNum: Int = 50, albumNum: Int = 10): QqSingerDetail? {
+    suspend fun qqSingerDetail(
+        mid: String,
+        songNum: Int = 50,
+        albumNum: Int = 10,
+        onHeader: (name: String, picUrl: String, wordmarkUrl: String?) -> Unit = { _, _, _ -> },
+    ): QqSingerDetail? {
         val header = runCatching {
             cgi(
                 module = "music.UnifiedHomepage.UnifiedHomepageSrv",
@@ -1335,6 +1375,10 @@ class QqClient(
         val name = firstString(singer, "Name") ?: firstString(base, "Name") ?: return null
         val picUrl = firstString(base, "Avatar")?.takeIf { it.isNotBlank() } ?: qqSingerCoverUrl(mid)
         val fans = info.optJSONObject("FansNum")?.optLong("Num", 0) ?: 0
+        // Art belongs to the header, not the catalog. Start its image load even
+        // when the song/album requests are slow or unavailable.
+        val wordmarkUrl = qqSingerWordmarkUrl(singer, mid)
+        onHeader(name, picUrl, wordmarkUrl)
         val songsResp = runCatching {
             cgi(
                 module = "musichall.song_list_server",
@@ -1361,7 +1405,7 @@ class QqClient(
             ?.optJSONArray("albumList")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i -> parseQqAlbum(arr.optJSONObject(i) ?: return@mapNotNull null) }
             }.orEmpty()
-        return QqSingerDetail(name, picUrl, fans, songs, totalSongs, albums, qqSingerWordmarkUrl(singer, mid))
+        return QqSingerDetail(name, picUrl, fans, songs, totalSongs, albums, wordmarkUrl)
     }
 
     /**

@@ -113,10 +113,10 @@ fun ArtistScreen(
     // 批次 A 第 4 项：列表离顶状态上报（顶栏悬浮件淡阴影）。
     onScrolledChange: (Boolean) -> Unit = {},
 ) {
-    var artist by remember { mutableStateOf<Artist?>(null) }
+    var artist by remember(artistId, qqMid) { mutableStateOf<Artist?>(null) }
     var qqWordmarkUrl by remember(qqMid) { mutableStateOf<String?>(null) }
-    var allSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var allSongs by remember(artistId, qqMid) { mutableStateOf<List<Song>>(emptyList()) }
+    var albums by remember(artistId, qqMid) { mutableStateOf<List<Album>>(emptyList()) }
     var loadError by remember { mutableStateOf(false) }
     // 大排查 B4：歌曲是否已拉完（成功或失败都算）——空态只在拉完
     // 仍无歌时显示，加载中不闪“暂无歌曲”。
@@ -132,8 +132,16 @@ fun ArtistScreen(
             return@LaunchedEffect
         }
         if (isQq) {
-            val detail = runCatching { vm.qqClient.qqSingerDetail(qqMid!!) }
-                .onFailure { loadError = true }.getOrNull()
+            val mid = requireNotNull(qqMid)
+            val detail = runCatching {
+                vm.qqClient.qqSingerDetail(mid) { name, picUrl, wordmarkUrl ->
+                    artist = Artist(id = qqArtistId(mid), name = name, picUrl = picUrl, mid = mid)
+                    qqWordmarkUrl = wordmarkUrl
+                }
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                loadError = true
+            }.getOrNull()
             if (detail != null) {
                 artist = Artist(
                     id = qqArtistId(qqMid!!),
@@ -166,11 +174,16 @@ fun ArtistScreen(
     val linkedWordmarkMid = if (isQq) null else a?.takeIf { it.id == artistId }?.let {
         com.tokimusic.app.data.api.linkedQqWordmarkMid(it.id, it.name)
     }
-    var linkedWordmarkUrl by remember(artistId, linkedWordmarkMid) { mutableStateOf<String?>(null) }
-    LaunchedEffect(linkedWordmarkMid, reloadKey) {
-        if (linkedWordmarkMid != null) {
+    val canReadQqWordmarks = !vm.isSourceDisabled(MusicSource.QQ)
+    var linkedWordmarkUrl by remember(artistId, linkedWordmarkMid, canReadQqWordmarks) { mutableStateOf<String?>(null) }
+    LaunchedEffect(artistId, linkedWordmarkMid, a?.name, songsLoaded && linkedWordmarkMid == null, canReadQqWordmarks, reloadKey) {
+        if (!isQq && canReadQqWordmarks && a != null && a.id == artistId) {
+            if (linkedWordmarkMid == null && !songsLoaded) return@LaunchedEffect
             linkedWordmarkUrl = try {
-                vm.qqClient.publicSingerWordmark(linkedWordmarkMid)
+                if (linkedWordmarkMid != null) vm.qqClient.publicSingerWordmark(linkedWordmarkMid)
+                else vm.qqClient.publicMatchingSingerWordmark(a.name, allSongs.filter { track ->
+                    track.artists.any { it.id == artistId }
+                })
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {

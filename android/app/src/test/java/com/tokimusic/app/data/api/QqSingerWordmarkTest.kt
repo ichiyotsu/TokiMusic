@@ -1,6 +1,10 @@
 package com.tokimusic.app.data.api
 
 import org.json.JSONObject
+import com.tokimusic.app.data.model.Artist
+import com.tokimusic.app.data.model.Song
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -24,6 +28,17 @@ class QqSingerWordmarkTest {
     @Test fun acceptsAnyMatchingArtistWithStandaloneCdnArtwork() {
         assertEquals(png, qqSingerWordmarkUrl(header(joker, 2, png), joker))
         assertEquals(png, qqSingerWordmarkUrl(header(taylor, 2, png), taylor))
+    }
+
+    @Test fun crossSourceNeedsTwoDistinctCreditsAndMatchingDurations() {
+        val credit = Artist(10, "五月天", mid = joker)
+        val first = Song(11, "Song One", listOf(credit), durationMs = 211000)
+        val second = Song(12, "Song Two", listOf(credit), durationMs = 235000)
+        val local = listOf(first, second)
+        assertTrue(wordmarkCatalogMatches(local, listOf(first.copy(durationMs = 211800), second), joker))
+        assertFalse(wordmarkCatalogMatches(local, listOf(first, first), joker))
+        assertFalse(wordmarkCatalogMatches(local, listOf(first, second.copy(durationMs = 99999)), joker))
+        assertFalse(wordmarkCatalogMatches(local, listOf(first, second), taylor))
     }
 
     @Test fun missingArtworkAndMismatchedArtistUseTheFallback() {

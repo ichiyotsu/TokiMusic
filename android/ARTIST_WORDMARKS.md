@@ -38,7 +38,7 @@ accessibility services and stays in the floating header.
 Matching is by normalized **exact** artist name and, where recorded, by that
 provider's artist ID. Do not add logos recreated from screenshots, titles from
 album/tour covers, or artwork with unverified permissions; the default title
-remains in place when there is no match.
+is rendered in the themed display typeface when there is no matching artwork.
 
 
 ## QQ Music provider artwork
@@ -48,5 +48,9 @@ Artist pages for QQ Music first try the verified standalone name artwork
 request for that exact artist MID. It is loaded on demand from QQ Music's
 HTTPS configuration CDN, not rehosted or bundled; it is not the portrait,
 header background, or a screenshot crop. The bundled artwork and then the
-regular accessible name are fallbacks. No global index or artist whitelist
-is needed for QQ names, and opening a non-QQ artist never triggers this fetch.
+accessible name in the themed display typeface are fallbacks. There is no
+global index or QQ artist whitelist. The title is loaded directly from the header
+without waiting for the song and album lists. For a NetEase artist, only an explicit verified cross-provider mapping, or an
+exact single QQ search match corroborated by two distinct track titles with
+matching durations and singer IDs, can yield the QQ artwork. QQ must be enabled.
+Missing, ambiguous, or rejected metadata falls back to the themed title.
