@@ -17,7 +17,7 @@
 
 ## 截图
 
-Android 正式版 0.2.1 的实际运行界面（Android 16 / API 36 模拟器，按 Pixel 10 屏幕规格 1080×2424、420 dpi 配置）。
+Android 正式版 0.2.1 的实际运行界面（Android 17 / API 37 模拟器，按 Pixel 10 屏幕规格 1080×2424、420 dpi 配置）。
 
 <p align="center"><img src="screenshots/0.2.1/explore.jpg" width="23%" alt="音乐探索"> <img src="screenshots/0.2.1/playlist.jpg" width="23%" alt="歌单详情"> <img src="screenshots/0.2.1/artist.jpg" width="23%" alt="歌手详情"> <img src="screenshots/0.2.1/player.jpg" width="23%" alt="全屏播放器"></p>
 
