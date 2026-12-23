@@ -70,16 +70,16 @@ private val HeroActionRadius = 24.dp
 private val HeroActionShape = RoundedCornerShape(HeroActionRadius)
 private val HeroActionGutter = 6.dp
 
-internal enum class HomeHeroMode { None, GrantAudio, ScanLocal, OpenLibrary, Search }
+internal enum class HomeHeroMode { None, GrantAudio, ScanLocal, OpenLibrary }
 
+@Suppress("UNUSED_PARAMETER") // Keep the existing caller contract; online homes have no start/resume hero.
 internal fun homeHeroMode(
     localMode: Boolean,
     hasLocalPermission: Boolean,
     hasLocalSongs: Boolean,
     hasHomeContent: Boolean,
 ): HomeHeroMode = when {
-    !localMode && hasHomeContent -> HomeHeroMode.None
-    !localMode -> HomeHeroMode.Search
+    !localMode -> HomeHeroMode.None
     hasLocalSongs -> HomeHeroMode.OpenLibrary
     !hasLocalPermission -> HomeHeroMode.GrantAudio
     else -> HomeHeroMode.ScanLocal

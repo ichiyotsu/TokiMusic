@@ -8,4 +8,6 @@
     <string name="home_hero_device">オフライン再生</string>
     <string name="home_hero_grant_hint">TokiMusic に端末内の音声の読み取りを許可</string>
     <string name="home_hero_library_hint">ライブラリを開いて端末内の曲を再生</string>
+    <string name="home_public_recommend">おすすめ</string>
+    <string name="home_login_cta">ログインして\nTokiMusicを\nはじめよう</string>
 </resources>

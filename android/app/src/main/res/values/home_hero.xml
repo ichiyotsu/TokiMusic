@@ -8,4 +8,6 @@
     <string name="home_hero_device">离线播放</string>
     <string name="home_hero_grant_hint">允许 TokiMusic 读取本机音频</string>
     <string name="home_hero_library_hint">打开资料库，播放已添加的本地歌曲</string>
+    <string name="home_public_recommend">推荐</string>
+    <string name="home_login_cta">登录\nTokiMusic\n以开始</string>
 </resources>

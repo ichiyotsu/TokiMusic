@@ -9,8 +9,8 @@ class HomeHeroModeTest {
         assertEquals(HomeHeroMode.None, homeHeroMode(false, false, false, true))
     }
 
-    @Test fun emptyOnlineHomeOpensRealSearch() {
-        assertEquals(HomeHeroMode.Search, homeHeroMode(false, false, false, false))
+    @Test fun emptyOnlineHomeAlsoDoesNotRenderTheRemovedStartCard() {
+        assertEquals(HomeHeroMode.None, homeHeroMode(false, false, false, false))
     }
 
     @Test fun localWithoutMediaUsesAnActionThatCanPopulateTheLibrary() {

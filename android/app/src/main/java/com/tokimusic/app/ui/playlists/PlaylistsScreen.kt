@@ -29,6 +29,8 @@ import com.tokimusic.app.player.nextModeAfterSingleButtonTap
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID
 import com.tokimusic.app.ui.LOCAL_NETEASE_PLAYLIST_ID
+import com.tokimusic.app.ui.home.PUBLIC_RECOMMEND_PLAYLIST_ID
+import com.tokimusic.app.ui.home.publicRecommendationSongs
 import com.tokimusic.app.ui.LOCAL_QQ_PLAYLIST_ID
 import com.tokimusic.app.ui.components.DetailPlayControls
 import com.tokimusic.app.ui.components.DetailInfoHeader
@@ -97,6 +99,10 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     // 第 6 项：加歌 / 删歌成功后 AppViewModel  bump playlistVersion，这里重新拉取。
     val playlistVersion by vm.playlistVersion.collectAsState()
     val home by vm.home.collectAsState()
+    val authState by vm.authState.collectAsState()
+    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
+    val publicTracks = if (playlistId == PUBLIC_RECOMMEND_PLAYLIST_ID)
+        publicRecommendationSongs(neteaseEnabled, home.loggedIn, authState, home.newSongs) else null
     val memoryMonth = com.tokimusic.app.player.Retrospective.monthKeyOfPlaylist(playlistId)
     val memoryCounts = memoryMonth?.let { home.retrospectiveCounts[it] }.orEmpty()
     val artistScope = rememberCoroutineScope()
@@ -106,17 +112,19 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     // 0127 第 9 条：虚拟歌单名在组合作用域先解析（LaunchedEffect 里不能调 stringResource）。
     val dailyLabel = stringResource(R.string.playlist_daily)
     val radarLabel = stringResource(R.string.playlist_radar)
-    LaunchedEffect(playlistId, reloadKey, playlistVersion, memoryTracks) {
+    val publicLabel = stringResource(R.string.home_public_recommend)
+    LaunchedEffect(playlistId, reloadKey, playlistVersion, memoryTracks, publicTracks) {
         loadError = false
         // 第三轮第 4 项：虚拟歌单（每日推荐 -1 / 私人雷达 -2）不调用任何
         // 歌单详情接口，直接用主页已加载的歌曲拼出歌单。
         // 0.1.15 第 15 项：QQ 每日推荐 -3 / QQ 私人雷达 -4 同款
         // （主页已加载的 QQ 列表；creatorName 标 QQ 音乐，source 标 QQ）。
-        if (playlistId == -1L || playlistId == -2L || playlistId == -3L || playlistId == -4L) {
+        if (playlistId == -1L || playlistId == -2L || playlistId == -3L || playlistId == -4L || playlistId == PUBLIC_RECOMMEND_PLAYLIST_ID) {
             val songs = when (playlistId) {
                 -1L -> vm.home.value.daily
                 -2L -> vm.home.value.radar
                 -3L -> vm.home.value.qqDaily
+                PUBLIC_RECOMMEND_PLAYLIST_ID -> publicTracks.orEmpty()
                 else -> vm.home.value.qqRadar
             }
             val name = when (playlistId) {
@@ -125,6 +133,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                 -3L -> "Daily 30"
                 -4L -> "For You"
                 -1L -> dailyLabel
+                PUBLIC_RECOMMEND_PLAYLIST_ID -> publicLabel
                 else -> radarLabel
             }
             val isQq = playlistId == -3L || playlistId == -4L
@@ -144,7 +153,6 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     // 0.1.21 播放门控的展示侧：源开关 / 本地登记变化时重算每首的
     // 不可播标注；可播子集保持原序（播放全部 / 点播都只走子集，
     // 被挡的歌不进队列，也不会在队列里触发联网取址）。
-    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
     val localKeys by vm.localKeys.collectAsState()
     val blockedLabels = remember(tracks, neteaseEnabled, qqEnabled, localKeys) {

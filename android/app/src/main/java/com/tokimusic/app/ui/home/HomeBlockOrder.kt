@@ -1,5 +1,17 @@
 package com.tokimusic.app.ui.home
 
+import com.tokimusic.app.data.model.MusicSource
+import com.tokimusic.app.data.model.Song
+import com.tokimusic.app.ui.AuthState
+
+internal const val PUBLIC_RECOMMEND_PLAYLIST_ID = -10L
+
+/** Reuse the existing public new-song feed, never the account-only daily/radar lists. */
+internal fun publicRecommendationSongs(neteaseEnabled: Boolean, loggedIn: Boolean, authState: AuthState, songs: List<Song>): List<Song> =
+    if (neteaseEnabled && !loggedIn && (authState == AuthState.LoggedOut || authState == AuthState.Expired))
+        songs.filter { it.source == MusicSource.NETEASE }
+    else emptyList()
+
 /**
  * 主页四个推荐块的排序（本轮 0124 第 23 项）：每日推荐 / 私人雷达 /
  * Daily 30 / For You 长按拖动重排，顺序存 SettingsStore（逗号分隔的

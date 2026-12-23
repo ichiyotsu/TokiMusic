@@ -1613,6 +1613,31 @@ fun TokiMusicApp(
                     showSearch = false; vm.closeSearchResults()
                     qqArtistMid = it; artistId = null
                 },
+                miniPlayer = if (playerState.current != null) {
+                    {
+                        // Dialog owns only a visual MiniPlayer slot; music and
+                        // controls still use exactly the root's shared player state.
+                        MiniPlayer(
+                            state = playerState,
+                            vm = vm,
+                            onOpen = {
+                                showSearch = false
+                                vm.closeSearchResults()
+                                if (pad) homePlayerCoverOrigin = padMiniArtworkBounds
+                                showPlayer = true
+                                showMiniPro = false
+                            },
+                            glass = Modifier.background(detailTheme?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh),
+                            coverColors = playerCoverColors,
+                            theme = detailTheme,
+                            onProTrigger = {
+                                showSearch = false
+                                vm.closeSearchResults()
+                                showMiniPro = true
+                            },
+                        )
+                    }
+                } else null,
             )
         }
         if (pendingUpdate != null) UpdatePrompt(pendingUpdate!!, currentVersion = vm.versionName, hazeState = hazeState) { pendingUpdate = null }

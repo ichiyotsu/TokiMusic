@@ -1,39 +1,46 @@
 package com.tokimusic.app.ui.search
 
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -52,31 +59,32 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.PadPopupWidthFraction
-import com.tokimusic.app.ui.components.PopupCornerRadius
 import com.tokimusic.app.ui.components.PopupEdgeInset
 import com.tokimusic.app.ui.components.usePadPopupRegion
-import com.tokimusic.app.ui.components.TokiGlassDropdown
-import com.tokimusic.app.ui.components.dropdownRegionInWindow
 import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.components.OverlayTitleHeader
+import com.tokimusic.app.ui.components.TokiGlassIconButton
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -89,11 +97,14 @@ internal fun SearchOverlay(
     onOpenPlaylist: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit,
+    miniPlayer: (@Composable () -> Unit)? = null,
 ) {
     val home by vm.home.collectAsState()
 
     val reduceMotion = LocalReduceMotion.current
     val padRegion = usePadPopupRegion()
+    val pageSurface = MaterialTheme.colorScheme.surface
+    val pageTint = pageSurface.copy(alpha = .68f)
     // Keep the blur in the activity's own window, sharing its backdrop. Only
     // the separate Dialog window takes IME insets, not the playback/nav chrome.
     Box(Modifier.fillMaxSize()) {
@@ -105,9 +116,9 @@ internal fun SearchOverlay(
                 blurEnabled(true)
                 blurRadius(36.dp)
                 backgroundColor(Color.Transparent)
-                fallbackColorEffect(HazeColorEffect.tint(Color.Transparent))
+                fallbackColorEffect(HazeColorEffect.tint(pageSurface))
             },
-        ),
+        ).background(pageTint),
       )
     }
     Dialog(
@@ -126,21 +137,18 @@ internal fun SearchOverlay(
         var filter by rememberSaveable {
             mutableStateOf(history.firstOrNull()?.filter ?: SearchFilter.Songs)
         }
-        var optionsOpen by remember { mutableStateOf(false) }
-        var dropdownRegion by remember { mutableStateOf<IntRect?>(null) }
-        val menuHaze = rememberHazeState()
         var shown by remember { mutableStateOf(reduceMotion) }
         val entrance by animateFloatAsState(
             if (shown) 1f else 0f,
             animationSpec = tween(if (reduceMotion) 0 else 220),
             label = "search overlay entrance",
         )
-        val filterRotation by animateFloatAsState(
-            if (optionsOpen) 180f else 0f,
-            animationSpec = tween(if (reduceMotion) 0 else 180),
-            label = "search filter chevron",
-        )
         val keyboard = LocalSoftwareKeyboardController.current
+        val density = LocalDensity.current
+        val imeVisible = searchImeVisible(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))
+        // The platform normally consumes Back for IME first; this also handles
+        // a forwarded Back while the keyboard is visible without dismissing search.
+        BackHandler(enabled = imeVisible) { keyboard?.hide() }
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             shown = true
@@ -166,127 +174,145 @@ internal fun SearchOverlay(
             Box(
                 Modifier.align(AbsoluteAlignment.TopRight)
                     .fillMaxHeight().fillMaxWidth(if (padRegion) PadPopupWidthFraction else 1f)
-                    .safeDrawingPadding().imePadding().padding(PopupEdgeInset)
-                    .onGloballyPositioned { dropdownRegion = it.dropdownRegionInWindow() },
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
+                    .padding(PopupEdgeInset)
+                    .pointerInput(Unit) { detectTapGestures(onTap = {}) },
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val shape = RoundedCornerShape(PopupCornerRadius)
                 Column(
                     Modifier.widthIn(max = 680.dp).fillMaxSize()
                         .graphicsLayer {
                             alpha = entrance
                             translationY = (1f - entrance) * 12.dp.toPx()
-                        }
-                        .hazeSource(menuHaze),
+                        },
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        TokiText(
-                            stringResource(R.string.nav_search),
-                            Modifier.align(Alignment.Center)
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .padding(horizontal = 24.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        FilledTonalIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd)) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.search_close))
-                        }
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().weight(1f).clip(shape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f))
-                            .pointerInput(Unit) { detectTapGestures(onTap = {}) },
+                    // Weight the header/filter/results region as a whole so a
+                    // short landscape IME cannot measure the input down to zero.
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val request = submitted
-                        if (request != null) {
-                            SearchResultsPage(
-                                vm, request.query, request.filter, 0.dp, 0.dp,
-                                onEdit = { focus.requestFocus(); keyboard?.show() },
-                                onOpenPlaylist = onOpenPlaylist,
-                                onOpenArtist = onOpenArtist,
-                                onOpenQqArtist = onOpenQqArtist,
-                                showQueryHeader = false,
-                            )
-                        } else if (history.isNotEmpty()) {
-                            Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-                                TokiText(
-                                    stringResource(R.string.search_history),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        // Reuse the same title/header and 56dp circular close as the rest of Codesign.
+                        // There is only one sampled backdrop (above); these do not register another source.
+                        val headerHaze = remember { HazeState() }
+                        OverlayTitleHeader(
+                            title = stringResource(R.string.nav_search),
+                            onBack = null,
+                            onHeightMeasured = {},
+                            hazeState = headerHaze,
+                            includeStatusBarInset = false,
+                            trailing = {
+                                TokiGlassIconButton(
+                                    Icons.Rounded.Close, stringResource(R.string.search_close),
+                                    headerHaze, onClick = onDismiss,
                                 )
-                                history.forEach { entry ->
-                                    Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                                            .clickable(enabled = !home.localMode) { submit(entry) }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        TokiText(entry.query, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        TokiText(stringResource(entry.filter.labelRes), style = MaterialTheme.typography.labelMedium)
+                            },
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            searchScopeOptions.forEach { option ->
+                                val selected = option == filter
+                                Surface(
+                                    selected = selected,
+                                    onClick = { filter = option },
+                                    enabled = !home.localMode,
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
+                                ) {
+                                    TokiText(
+                                        stringResource(option.labelRes),
+                                        Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            val request = submitted
+                            if (request != null) {
+                                SearchResultsPage(
+                                    vm, request.query, request.filter, 0.dp, 0.dp,
+                                    onEdit = { focus.requestFocus(); keyboard?.show() },
+                                    onOpenPlaylist = onOpenPlaylist,
+                                    onOpenArtist = onOpenArtist,
+                                    onOpenQqArtist = onOpenQqArtist,
+                                    showQueryHeader = false,
+                                )
+                            } else if (history.isNotEmpty()) {
+                                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                                    TokiText(
+                                        stringResource(R.string.search_history),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                    history.forEach { entry ->
+                                        Row(
+                                            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                                                .clickable(enabled = !home.localMode) { submit(entry) }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            TokiText(entry.query, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            TokiText(stringResource(entry.filter.labelRes), style = MaterialTheme.typography.labelMedium)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    Row(
-                        Modifier.fillMaxWidth().clip(shape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.weight(1f).focusRequester(focus),
-                            leadingIcon = { Icon(filter.icon(), contentDescription = stringResource(filter.labelRes)) },
-                            trailingIcon = {
-                                if (query.isNotEmpty()) {
-                                    IconButton(onClick = { query = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.search_clear))
-                                    }
-                                }
+                    TextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 56.dp)
+                            .focusRequester(focus)
+                            .onPreviewKeyEvent { event ->
+                                if (event.key == Key.Enter) {
+                                    if (event.type == KeyEventType.KeyUp) submit(SearchHistoryEntry(query, filter))
+                                    true
+                                } else false
                             },
-                            placeholder = {
-                                TokiText(stringResource(if (home.localMode) R.string.search_hint_local_mode else filter.hintRes()))
-                            },
-                            shape = RoundedCornerShape(28.dp),
-                            singleLine = true,
-                            enabled = !home.localMode,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { submit(SearchHistoryEntry(query, filter)) }),
-                        )
-                        IconButton(onClick = { submit(SearchHistoryEntry(query, filter)) }, enabled = query.isNotBlank() && !home.localMode) {
-                            Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.nav_search))
-                        }
-                        Box {
-                            IconButton(onClick = { optionsOpen = true }, enabled = !home.localMode) {
-                                Icon(
-                                    Icons.Rounded.ExpandMore,
-                                    contentDescription = stringResource(R.string.search_options),
-                                    modifier = Modifier.graphicsLayer { rotationZ = filterRotation },
-                                )
-                            }
-                            TokiGlassDropdown(
-                                expanded = optionsOpen,
-                                onDismiss = { optionsOpen = false },
-                                options = listOf(SearchFilter.Artists, SearchFilter.Songs, SearchFilter.Lyrics, SearchFilter.Playlists),
-                                selected = filter,
-                                optionLabel = { stringResource(it.labelRes) },
-                                onSelect = { filter = it },
-                                region = dropdownRegion,
-                                hazeState = menuHaze,
-                            )
-                        }
-                    }
+                        placeholder = {
+                            TokiText(stringResource(if (home.localMode) R.string.search_hint_local_mode else filter.hintRes()))
+                        },
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        ),
+                        shape = CircleShape,
+                        singleLine = true,
+                        enabled = !home.localMode,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submit(SearchHistoryEntry(query, filter)) }),
+                    )
+                    // Actual playback state remains on the shared PlayerController.
+                    // Only the dialog's replica of the existing mini-player yields its
+                    // layout slot to the IME; the underlying activity is never resized.
+                    if (!imeVisible) miniPlayer?.invoke()
                 }
             }
         }
     }
 }
+
+internal val searchScopeOptions = listOf(SearchFilter.Artists, SearchFilter.Songs, SearchFilter.Lyrics, SearchFilter.Playlists)
+
+internal fun searchImeVisible(imeBottom: Int, navigationBottom: Int): Boolean =
+    imeBottom > navigationBottom.coerceAtLeast(0)
 
 private fun SearchFilter.hintRes() = when (this) {
     SearchFilter.Songs -> R.string.search_hint_songs

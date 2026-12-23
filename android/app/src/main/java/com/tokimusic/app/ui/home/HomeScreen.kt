@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,9 +43,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -94,6 +95,7 @@ import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.AuthState
 import com.tokimusic.app.ui.GridCellBounds
 import com.tokimusic.app.ui.gridCellWidthDp
 import com.tokimusic.app.ui.homeRecommendGridHeightDp
@@ -151,6 +153,7 @@ fun HomeScreen(
     pad: Boolean = false,
 ) {
     val home by vm.home.collectAsState()
+    val authState by vm.authState.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
     // 0.1.21：算法推荐分区与开关已撤除（画像改为常开基础设施，在
@@ -170,7 +173,8 @@ fun HomeScreen(
     // 只剩回顾有数据时加载/错误态会整页提前返回、回顾区被挡住。
     // 大改版 Phase A：推荐歌单/推荐新歌已迁探索页，主页内容判定
     // 只看主页自己的区块（四板块 / Mix / 音乐回忆 / 本地模式）。
-    val hasContent = home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
+    val publicSongs = publicRecommendationSongs(neteaseEnabled, home.loggedIn, authState, home.newSongs)
+    val hasContent = publicSongs.isNotEmpty() || home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
         home.qqDaily.isNotEmpty() || home.qqRadar.isNotEmpty() ||
         home.favoriteMix.songs.isNotEmpty() ||
         home.retrospectives.isNotEmpty() ||
@@ -238,10 +242,10 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = {
+                            FilledTonalButton(onClick = {
                                 oldApp?.let { runCatching { context.startActivity(it) } }
                             }) { TokiText(stringResource(R.string.home_legacy_migration_open)) }
-                            TextButton(onClick = {
+                            FilledTonalButton(onClick = {
                                 vm.store.legacyMigrationNoticeDismissed = true
                                 showMigrationNotice = false
                             }) { TokiText(stringResource(android.R.string.ok)) }
@@ -252,7 +256,8 @@ fun HomeScreen(
         }
         val localHeroMode = home.localMode || (!neteaseEnabled && !qqEnabled)
         val primaryMode = homeHeroMode(localHeroMode, hasLocalPermission, home.localSongs.isNotEmpty(), hasContent)
-        val showSourceLogin = neteaseEnabled && !localHeroMode && !home.loggedIn && (!home.error || hasContent)
+        val showSourceLogin = neteaseEnabled && !localHeroMode && !home.loggedIn &&
+            (authState == AuthState.LoggedOut || authState == AuthState.Expired)
         if (primaryMode != HomeHeroMode.None || showSourceLogin) {
             item(key = "home-primary-hero") {
                 HomePrimaryArea(
@@ -261,8 +266,6 @@ fun HomeScreen(
                     mode = primaryMode,
                     onRequestPermission = { localPermissionLauncher.launch(audioPermission) },
                     onRescan = { vm.scanLocalSongs() },
-                    onOpenSearch = onOpenSearch,
-                    onOpenExplore = onOpenExplore,
                     onOpenLocalLibrary = onOpenLocalLibrary,
                     onOpenLogin = onOpenLogin,
                     showNeteaseLogin = showSourceLogin,
@@ -293,7 +296,6 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     FilledTonalButton(onClick = { vm.refreshHome() }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
-                    FilledTonalButton(onClick = onOpenLogin, Modifier.height(56.dp)) { TokiText(stringResource(R.string.home_go_login)) }
                 }
             }
             musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
@@ -358,7 +360,7 @@ fun HomeScreen(
         // 回顾）不参与，位置不变。
         val visibleBlocks = blockOrder.filter { key ->
             when (key) {
-                HomeBlockOrder.DAILY -> showDaily
+                HomeBlockOrder.DAILY -> showDaily || publicSongs.isNotEmpty()
                 HomeBlockOrder.RADAR -> showRadar
                 HomeBlockOrder.QQ_DAILY -> showQqDaily
                 HomeBlockOrder.QQ_RADAR -> showQqRadar
@@ -395,11 +397,11 @@ fun HomeScreen(
                 ) { key ->
                     when (key) {
                         HomeBlockOrder.DAILY -> RecommendCard(
-                            title = stringResource(R.string.home_daily),
-                            songs = home.daily,
-                            loggedIn = home.loggedIn,
+                            title = stringResource(if (showDaily) R.string.home_daily else R.string.home_public_recommend),
+                            songs = if (showDaily) home.daily else publicSongs,
+                            canOpen = showDaily || publicSongs.isNotEmpty(),
                             onLogin = onOpenLogin,
-                            onOpen = { onOpenPlaylist(-1L) },
+                            onOpen = { onOpenPlaylist(if (showDaily) -1L else PUBLIC_RECOMMEND_PLAYLIST_ID) },
                             hazeState = hazeState,
                             showSourceBadge = bothEnabled,
                             compact = false,
@@ -408,7 +410,7 @@ fun HomeScreen(
                         HomeBlockOrder.RADAR -> RecommendCard(
                             title = stringResource(R.string.home_radar),
                             songs = home.radar,
-                            loggedIn = home.loggedIn,
+                            canOpen = home.loggedIn,
                             onLogin = onOpenLogin,
                             onOpen = { onOpenPlaylist(-2L) },
                             hazeState = hazeState,
@@ -419,7 +421,7 @@ fun HomeScreen(
                         HomeBlockOrder.QQ_DAILY -> RecommendCard(
                             title = "Daily 30",
                             songs = home.qqDaily,
-                            loggedIn = true,
+                            canOpen = true,
                             onLogin = onOpenLogin,
                             onOpen = { onOpenPlaylist(-3L) },
                             hazeState = hazeState,
@@ -431,7 +433,7 @@ fun HomeScreen(
                         else -> RecommendCard(
                             title = "For You",
                             songs = home.qqRadar,
-                            loggedIn = true,
+                            canOpen = true,
                             onLogin = onOpenLogin,
                             onOpen = { onOpenPlaylist(-4L) },
                             hazeState = hazeState,
@@ -474,8 +476,6 @@ private fun HomePrimaryArea(
     mode: HomeHeroMode,
     onRequestPermission: () -> Unit,
     onRescan: () -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenExplore: () -> Unit,
     onOpenLocalLibrary: () -> Unit,
     onOpenLogin: () -> Unit,
     showNeteaseLogin: Boolean,
@@ -485,13 +485,12 @@ private fun HomePrimaryArea(
             HomeHeroMode.GrantAudio -> Triple(R.string.home_local_grant, R.string.home_hero_grant_hint, onRequestPermission)
             HomeHeroMode.ScanLocal -> Triple(R.string.home_local_rescan, R.string.home_local_empty, onRescan)
             HomeHeroMode.OpenLibrary -> Triple(R.string.home_local_music, R.string.home_hero_library_hint, onOpenLocalLibrary)
-            HomeHeroMode.Search -> Triple(R.string.home_hero_search, R.string.home_hero_search_hint, onOpenSearch)
             HomeHeroMode.None -> null
         }
         if (action != null) {
             val title = stringResource(action.first)
             HomeHero(
-                eyebrow = stringResource(if (localMode) R.string.home_hero_device else R.string.home_hero_start),
+                eyebrow = stringResource(R.string.home_hero_device),
                 title = title,
                 detail = stringResource(action.second),
                 cover = null,
@@ -499,24 +498,36 @@ private fun HomePrimaryArea(
                 coverLabel = title,
                 onCoverClick = action.third,
             )
-            if (!localMode) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TextButton(onClick = onOpenExplore) { TokiText(stringResource(R.string.nav_explore)) }
-                    TextButton(onClick = onOpenLocalLibrary) { TokiText(stringResource(R.string.home_local_music)) }
-                }
-            } else if (mode != HomeHeroMode.OpenLibrary) {
-                TextButton(onClick = onOpenLocalLibrary, modifier = Modifier.padding(horizontal = 24.dp)) {
-                    TokiText(stringResource(R.string.home_local_music))
-                }
-            }
         }
         if (showNeteaseLogin && !localMode) {
-            TextButton(onClick = onOpenLogin, modifier = Modifier.padding(horizontal = 24.dp)) {
-                TokiText(stringResource(R.string.home_hero_connect_source))
-            }
+            HomeLoginCard(onOpenLogin)
+        }
+    }
+}
+
+/** A single genuine login action, preserving the existing NetEase authorization entry. */
+@Composable
+private fun HomeLoginCard(onLogin: () -> Unit) {
+    Card(
+        onClick = onLogin,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+    ) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 144.dp).padding(24.dp)) {
+            TokiText(
+                stringResource(R.string.home_login_cta),
+                modifier = Modifier.align(Alignment.CenterStart).padding(end = 40.dp),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Icon(
+                Icons.Rounded.NorthEast, contentDescription = null,
+                modifier = Modifier.align(Alignment.TopEnd).size(28.dp),
+            )
         }
     }
 }
@@ -612,7 +623,7 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
 private fun RecommendCard(
     title: String,
     songs: List<Song>,
-    loggedIn: Boolean,
+    canOpen: Boolean,
     onLogin: () -> Unit,
     onOpen: () -> Unit,
     hazeState: dev.chrisbanes.haze.HazeState,
@@ -625,7 +636,7 @@ private fun RecommendCard(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val hasCover = loggedIn && songs.isNotEmpty()
+    val hasCover = canOpen && songs.isNotEmpty()
     val coverColors = if (hasCover) com.tokimusic.app.ui.theme.rememberCoverColors(songs.first().id, songs.first().picUrl)
         else null
     val textColor = coverColors?.onCoverText() ?: Color.White
@@ -633,7 +644,7 @@ private fun RecommendCard(
     // 0.1.21 第 4 项：玻璃固定开启，模糊只看设备采样能力。
     val blurOn = com.tokimusic.app.ui.theme.TokiBlurCapability.canSampleInWindow
     Card(
-        onClick = if (loggedIn) onOpen else onLogin,
+        onClick = if (canOpen) onOpen else onLogin,
         modifier = modifier.fillMaxWidth().aspectRatio(200f / 260f),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

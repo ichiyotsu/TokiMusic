@@ -28,7 +28,7 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -267,7 +267,7 @@ fun SearchResultsPage(
                         SearchCard(cardColor) {
                             SearchHint(stringResource(R.string.search_qq_lyrics_unsupported))
                             if (neteaseEnabled) {
-                                TextButton(
+                                FilledTonalButton(
                                     onClick = { vm.setSearchSource(MusicSource.NETEASE) },
                                     modifier = Modifier.padding(horizontal = 12.dp),
                                 ) {
