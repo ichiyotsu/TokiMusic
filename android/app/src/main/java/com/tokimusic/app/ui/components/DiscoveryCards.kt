@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -183,12 +184,46 @@ internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, recor
                         DiscoveryArtwork(playlist.coverUrl, Modifier.fillMaxSize(), palette.onContainer)
                         if (showSourceBadge) SourceBadge(playlist.source, size = 20, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
                     }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     TokiText(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onContainer)
                     val metadata = totalDuration?.let { stringResource(R.string.playlist_count_duration, playlist.trackCount, formatPlaylistCardDuration(it)) }
                         ?: stringResource(R.string.common_song_count, playlist.trackCount)
                     TokiText(listOf(playlist.creatorName, metadata).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onContainer.copy(alpha = .8f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Actual source playlist artwork with a readable gradient caption; no fabricated Mix names. */
+@Composable
+internal fun DiscoveryRelaxMixRow(
+    playlists: List<Playlist>, details: Map<Long, List<Song>>, pad: Boolean,
+    showSourceBadge: Boolean, onOpen: (Long) -> Unit,
+) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(playlists) { _, playlist ->
+            val artists = details[playlist.id].orEmpty().map { it.artistText }
+                .filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
+            Card(onClick = { onOpen(playlist.id) }, shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.width(if (pad) 200.dp else 174.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                    DiscoveryArtwork(playlist.coverUrl, Modifier.fillMaxSize())
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.62f)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f)))))
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TokiText(playlist.name, style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White)
+                        TokiText(artists.ifBlank { playlist.creatorName.ifBlank {
+                            stringResource(R.string.common_song_count, playlist.trackCount)
+                        } }, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = Color.White.copy(alpha = .9f))
+                    }
+                    if (showSourceBadge) SourceBadge(playlist.source, size = 20, modifier = Modifier.padding(6.dp))
                 }
             }
         }

@@ -18,6 +18,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.player.Retrospective
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.DiscoveryPlaylistRow
+import com.tokimusic.app.ui.components.DiscoveryRelaxMixRow
 import com.tokimusic.app.ui.components.DiscoverySectionHeader
 import com.tokimusic.app.ui.components.DiscoverySpeedDial
 import com.tokimusic.app.ui.components.DiscoveryTrackRow
@@ -46,10 +49,9 @@ import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.ui.theme.tokiPageColor
 
 internal enum class ExploreMood(val key: String, val label: Int, val keywords: List<String>) {
-    Cheerful("cheerful", R.string.explore_mood_cheerful, listOf("轻松愉悦", "輕鬆愉悅", "愉快", "happy", "feel good")),
     Commute("commute", R.string.explore_mood_commute, listOf("通勤", "commute", "commuting")),
     Energy("energy", R.string.explore_mood_energy, listOf("焕活能量", "煥活能量", "运动", "運動", "workout", "energy")),
-    Relax("relax", R.string.explore_mood_relax, listOf("休闲放松", "休閒放鬆", "放松", "放鬆", "relax", "chill out")),
+    Relax("relax", R.string.explore_mood_relax, listOf("休闲放松", "休閒放鬆", "放松", "放鬆", "relax", "chill out", "chill mix", "chillout")),
 }
 
 /** Never guess mood from an artist, genre, country or cover. Only explicit playlist metadata. */
@@ -115,6 +117,23 @@ fun ExploreScreen(
     val speedContext = stringResource(R.string.explore_speed_dial)
     val selectedMood = ExploreMood.entries.firstOrNull { it.key == selection }
     val filteredPlaylists = selectedMood?.let { mood -> allPlaylists.filter { matchesPlaylistTheme(it, mood.keywords) } } ?: allPlaylists
+    // Only tracks returned by explicitly matched source playlists are eligible.
+    // Bound preview requests, and cancel immediately when the filter changes.
+    val relaxSeeds = if (selectedMood == ExploreMood.Relax) filteredPlaylists.take(3) else emptyList()
+    val relaxDetails by produceState<Map<Long, List<Song>>>(emptyMap(), relaxSeeds) {
+        value = emptyMap()
+        for (playlist in relaxSeeds) {
+            val tracks = try {
+                vm.playlistDetail(playlist.id).second.filter { it.source == playlist.source }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            value = value + (playlist.id to tracks)
+        }
+    }
+    val relaxTracks = relaxSeeds.flatMap { relaxDetails[it.id].orEmpty() }.distinctBy { it.source to it.id }.take(20)
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = home.isPullRefreshing, onRefresh = { vm.refreshHome() }, state = pullState,
@@ -154,6 +173,16 @@ fun ExploreScreen(
                         }
                     }
                 }
+                if (selectedMood == ExploreMood.Relax && relaxTracks.isNotEmpty()) {
+                    item(key = "relax-quick") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            DiscoverySectionHeader(stringResource(R.string.explore_quick_picks))
+                            DiscoveryTrackRow(relaxTracks, pad, showSourceBadge = bothEnabled) {
+                                vm.play(relaxTracks, it, playContext)
+                            }
+                        }
+                    }
+                }
                 if ((selection == "all" || selection == "tracks") && quickTracks.isNotEmpty()) {
                     item(key = "explore-quick") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -188,7 +217,9 @@ fun ExploreScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             DiscoverySectionHeader(stringResource(selectedMood?.label ?: R.string.home_recommend_playlists),
                                 onOpen = if (selection == "all") ({ selection = "playlists" }) else null)
-                            DiscoveryPlaylistRow(filteredPlaylists, pad, record = true, showSourceBadge = bothEnabled,
+                            if (selectedMood == ExploreMood.Relax) {
+                                DiscoveryRelaxMixRow(filteredPlaylists, relaxDetails, pad, bothEnabled, onOpenPlaylist)
+                            } else DiscoveryPlaylistRow(filteredPlaylists, pad, record = true, showSourceBadge = bothEnabled,
                                 durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
                         }
                     }

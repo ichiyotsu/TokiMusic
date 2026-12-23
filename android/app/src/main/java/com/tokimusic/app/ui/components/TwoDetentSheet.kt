@@ -47,6 +47,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.ui.theme.CoverColors
@@ -120,6 +121,7 @@ fun TokiFloatingGlassSheet(
     pageTint: Color? = null,
     initiallyExpanded: Boolean = false,
     quickEntrance: Boolean = false,
+    gripHeight: Dp = SheetGripHeight,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val popupHaze = hazeState ?: LocalPopupBackdrop.current
@@ -140,6 +142,7 @@ fun TokiFloatingGlassSheet(
             onBackToParent = onBackToParent,
             initiallyExpanded = initiallyExpanded,
             quickEntrance = quickEntrance,
+            gripHeight = gripHeight,
             background = if (popupHaze == null) Modifier.background(MaterialTheme.colorScheme.surface)
                 else tokiSheetGlassModifier(popupHaze, pageTint),
             content = content,
@@ -158,6 +161,7 @@ private fun TokiTwoDetentSheet(
     onBackToParent: (() -> Unit)?,
     initiallyExpanded: Boolean,
     quickEntrance: Boolean,
+    gripHeight: Dp,
     background: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -235,7 +239,7 @@ private fun TokiTwoDetentSheet(
         } + PopupEdgeInset
         val travel = (maxHeight - top - bottom).coerceAtLeast(0.dp)
         val travelPx = with(density) { travel.toPx() }.coerceAtLeast(1f)
-        val measuredHeight = contentHeightPx?.let { it + with(density) { SheetGripHeight.toPx() } }
+        val measuredHeight = contentHeightPx?.let { it + with(density) { gripHeight.toPx() } }
         val measuredBound = sheetMinOffset(measuredHeight, travelPx)
         // Snap the first measurement so a short sheet doesn't flash at full height;
         // animate subsequent content changes on the same bottom anchor.
@@ -333,7 +337,7 @@ private fun TokiTwoDetentSheet(
                         onDragStopped = { velocity -> settle(velocity) },
                     ),
             ) {
-                Box(Modifier.fillMaxWidth().height(SheetGripHeight), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().height(gripHeight), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(32.dp, 4.dp).background(
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -164,6 +165,7 @@ fun TokiSettingsCard(
     // Additional shaped tint over (not instead of) the glass. Opt-in by callers.
     glassVeilStrength: Float = 0f,
     animatePressScale: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardInteraction = remember { MutableInteractionSource() }
@@ -195,7 +197,7 @@ fun TokiSettingsCard(
         contentColor = sheetGlass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
     )
     val cardContent: @Composable ColumnScope.() -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), content = content)
+        Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
     }
     if (onClick != null) {
         Card(
@@ -570,7 +572,7 @@ internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
                 SourceBadge(playlist.source, size = 28, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         TokiText(playlist.name, style = MaterialTheme.typography.bodyMedium, fontFamily = fontFamilyForText(playlist.name, CjkBoldFamily), maxLines = 2, overflow = TextOverflow.Ellipsis)
         val metadata = if (totalDurationMs != null) {
             stringResource(R.string.playlist_count_duration, playlist.trackCount, formatPlaylistCardDuration(totalDurationMs))

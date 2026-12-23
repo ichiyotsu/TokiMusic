@@ -2,11 +2,16 @@ package com.tokimusic.app.ui.player
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import com.tokimusic.app.ui.components.OverlayTitleHeader
+import com.tokimusic.app.ui.theme.tokiSpace
+import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
-import com.tokimusic.app.ui.components.TokiScrollBackChip
 import com.tokimusic.app.ui.components.TokiGlassIconButton
 import dev.chrisbanes.haze.HazeState
 import androidx.compose.foundation.layout.*
@@ -141,8 +146,10 @@ internal fun PlayerLayoutEditorPanel(
     val installed = PlayerLayoutDraft(vm.store.playerCoverLayout, vm.store.playerControlsLayout, vm.store.playerLyricsLayout)
     val nowPlaying by vm.player.state.collectAsState()
     val lyricLines by vm.lyrics.collectAsState()
+    val home by vm.home.collectAsState()
+    val sample = nowPlaying.current ?: (home.newSongs + home.qqNewSongs).firstOrNull { it.picUrl.isNotBlank() }
     val preview = PlayerLayoutPreviewContent(
-        song = nowPlaying.current,
+        song = sample,
         lyrics = lyricLines.asSequence().map { it.text.trim() }.filter { it.isNotEmpty() }.take(4).toList(),
     )
 
@@ -247,26 +254,23 @@ private fun PlayerLayoutEditorBar(
     applyEnabled: Boolean = true,
     backButton: Boolean = false,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val haze = remember { HazeState() }
-        if (backButton || onApply != null) {
-            TokiScrollBackChip(haze, onClose, strong = true, shadowAlpha = .8f)
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        if (onApply != null && applyEnabled) {
-            TokiGlassIconButton(Icons.Rounded.Check, stringResource(R.string.player_layout_apply),
-                haze, shadowAlpha = .8f, onClick = onApply)
-        } else if (onApply != null) {
-            Spacer(Modifier.size(56.dp))
-        } else if (!backButton) {
-            TokiGlassIconButton(Icons.Rounded.Close, stringResource(R.string.settings_close),
+    val haze = remember { HazeState() }
+    OverlayTitleHeader(
+        title = stringResource(title),
+        onBack = if (backButton || onApply != null) onClose else null,
+        onHeightMeasured = {},
+        hazeState = haze,
+        strong = true,
+        includeStatusBarInset = false,
+        trailing = if (onApply != null || !backButton) ({
+            if (onApply != null) {
+                if (applyEnabled) TokiGlassIconButton(Icons.Rounded.Check, stringResource(R.string.player_layout_apply),
+                    haze, shadowAlpha = .8f, onClick = onApply)
+                else Spacer(Modifier.size(56.dp))
+            } else TokiGlassIconButton(Icons.Rounded.Close, stringResource(R.string.settings_close),
                 haze, shadowAlpha = .8f, onClick = onClose)
-        }
-    }
+        }) else null,
+    )
 }
 
 internal val PlayerLayoutOverviewPages = listOf(PlayerLayoutEditorPage.PlayerHome, PlayerLayoutEditorPage.Lyrics)
@@ -285,7 +289,7 @@ private fun PlayerLayoutOverview(
     val latestOnPageSettled by rememberUpdatedState(onPageSettled)
     LaunchedEffect(pager.settledPage) { latestOnPageSettled(pager.settledPage) }
     val current = previews[pager.settledPage]
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = tokiSpace("xl"), vertical = 8.dp)) {
         // The phone preview and its action are separate. The pager fills the
         // available space but the diagram measures at the real device aspect
         // ratio and scales uniformly, never stretching or clipping the UI.
@@ -302,26 +306,23 @@ private fun PlayerLayoutOverview(
                 roundedPreview = false,
             )
         }
-        Surface(
-            onClick = { onOpen(current) },
-            enabled = !pager.isScrollInProgress,
-            modifier = Modifier.fillMaxWidth(),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            val haze = remember { HazeState() }
+            Box(
+                Modifier.weight(1f, fill = false).heightIn(min = 56.dp)
+                    .clip(CircleShape).clickable(enabled = !pager.isScrollInProgress) { onOpen(current) },
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Text(
-                    stringResource(current.title), Modifier.weight(1f),
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
+                TokiScrollChipBackdrop(shape = CircleShape, hazeState = haze, strong = true,
+                    modifier = Modifier.matchParentSize())
+                TokiText(stringResource(current.title), Modifier.padding(horizontal = tokiSpace("lg")),
+                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Spacer(Modifier.width(12.dp))
+            TokiGlassIconButton(Icons.Rounded.ChevronRight, stringResource(current.title), haze,
+                shadowAlpha = .8f, onClick = { if (!pager.isScrollInProgress) onOpen(current) })
         }
     }
 }
@@ -374,12 +375,13 @@ private fun PlayerLayoutDiagram(
     modifier: Modifier = Modifier,
     roundedPreview: Boolean = true,
 ) {
-    val window = LocalWindowInfo.current.containerSize
+    val window = Pixel10PreviewSize
     val density = LocalDensity.current
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val scale = playerPreviewScale(window.width, window.height,
-            with(density) { maxWidth.roundToPx() }, with(density) { maxHeight.roundToPx() })
+            with(density) { (maxWidth * .88f).roundToPx() }, with(density) { (maxHeight * .94f).roundToPx() })
         if (scale > 0f) {
+            CompositionLocalProvider(LocalDensity provides Density(420f / 160f, 1f)) {
             PlayerLayoutDiagramContent(layout, content, pageIsLyrics, Modifier.layout { measurable, _ ->
                 val measured = measurable.measure(Constraints.fixed(window.width, window.height))
                 val width = (window.width * scale).toInt()
@@ -391,9 +393,12 @@ private fun PlayerLayoutDiagram(
                     }
                 }
             }, roundedPreview = roundedPreview)
+            }
         }
     }
 }
+
+internal val Pixel10PreviewSize = IntSize(1080, 2424)
 
 internal fun playerPreviewScale(width: Int, height: Int, availableWidth: Int, availableHeight: Int): Float =
     if (width <= 0 || height <= 0) 0f

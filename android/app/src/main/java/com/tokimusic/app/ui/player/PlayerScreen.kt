@@ -64,6 +64,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import com.tokimusic.app.ui.components.OverlayTitleHeader
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -2986,6 +2988,7 @@ internal fun MoreSheet(
                 pageTint = palette.container,
                 initiallyExpanded = true,
                 quickEntrance = true,
+                gripHeight = 24.dp,
             ) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth(),
@@ -3009,7 +3012,7 @@ internal fun MoreSheet(
                         MoreSheetPage.Lyrics -> Column(
                             column.verticalScroll(rememberScrollState()).reportFloatingSheetContentHeight(),
                         ) {
-                            MoreSheetLyricsContent(vm, onBack = { showMenu() })
+                            MoreSheetLyricsContent(vm, hazeState, onBack = { showMenu() })
                         }
                     }
                 }
@@ -3032,7 +3035,7 @@ private fun MoreSheetPanelContent(
 ) {
     // One rhythm for the space after the grip, between sections, and below the last card.
     val panelInset = 24.dp
-    Column(Modifier.padding(panelInset)) {
+    Column(Modifier.padding(start = panelInset, end = panelInset, bottom = panelInset)) {
         MoreSheetCard(SegmentPosition.Single) {
             MoreSheetActionRow(
                 Icons.Rounded.Groups, stringResource(R.string.player_listen_together), onListenTogether,
@@ -3084,15 +3087,15 @@ private fun MoreSheetSubpageRow(icon: ImageVector, @StringRes label: Int, onClic
 }
 
 @Composable
-private fun MoreSheetLyricsContent(vm: AppViewModel, onBack: () -> Unit) {
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_back))
-            }
-            TokiText(stringResource(R.string.player_lyrics_label), style = MaterialTheme.typography.titleLarge)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun MoreSheetLyricsContent(vm: AppViewModel, hazeState: HazeState, onBack: () -> Unit) {
+    Column(Modifier.padding(bottom = 24.dp)) {
+        OverlayTitleHeader(
+            title = stringResource(R.string.player_lyrics_label),
+            onBack = onBack, onHeightMeasured = {}, hazeState = hazeState,
+            strong = true, includeStatusBarInset = false,
+        )
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
                 MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
             }
@@ -3183,6 +3186,7 @@ private fun MoreSheetCard(
         glassVeilStrength = if (LocalDarkTheme.current) 0.21f else 0.29f,
         // Keep the glass outline fixed: Card already clips its own ripple to cardShape.
         animatePressScale = false,
+        contentPadding = PaddingValues(16.dp),
         content = content,
     )
 }

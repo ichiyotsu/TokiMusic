@@ -15,6 +15,14 @@ class PlayerLayoutDraftTest {
     }
 
     @Test
+    fun previewAlwaysUsesPixel10PortraitAspect() {
+        assertEquals(1080, Pixel10PreviewSize.width)
+        assertEquals(2424, Pixel10PreviewSize.height)
+        val scale = playerPreviewScale(Pixel10PreviewSize.width, Pixel10PreviewSize.height, 900, 700)
+        assertEquals(700f / 2424f, scale, .001f)
+    }
+
+    @Test
     fun playerShowsHomeFirstAndLyricsSecond() {
         assertEquals(listOf(PlayerLayoutEditorPage.PlayerHome, PlayerLayoutEditorPage.Lyrics), PlayerLayoutOverviewPages)
     }
