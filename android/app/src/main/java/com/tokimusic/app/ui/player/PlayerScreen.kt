@@ -3034,45 +3034,36 @@ private fun MoreSheetPanelContent(
     val panelInset = 24.dp
     Column(Modifier.padding(panelInset)) {
         MoreSheetCard(SegmentPosition.Single) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                MoreSheetActionCell(
-                    Icons.Rounded.Groups, stringResource(R.string.player_listen_together), onListenTogether,
-                    Modifier.weight(1f),
-                )
-                MoreSheetActionDivider()
-                MoreSheetActionCell(
-                    Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
-                    Modifier.weight(1f).padding(start = 16.dp),
-                )
-            }
+            MoreSheetActionRow(
+                Icons.Rounded.Groups, stringResource(R.string.player_listen_together), onListenTogether,
+            )
+            MoreSheetRowDivider()
+            MoreSheetActionRow(
+                Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
+            )
             if (vm.store.playerControlsLayout == 1) {
                 val player by vm.player.state.collectAsState()
                 val likedIds by vm.likedIds.collectAsState()
                 val song = player.current
                 if (song != null && onOpenLyrics != null) {
                     val liked = song.id in likedIds
-                    Box(Modifier.fillMaxWidth().height(12.dp), contentAlignment = Alignment.Center) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        MoreSheetActionCell(
-                            if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            stringResource(if (liked) R.string.player_unlike else R.string.player_like),
-                            { vm.toggleLike(song.id) },
-                            Modifier.weight(1f),
-                        )
-                        MoreSheetActionDivider()
-                        MoreSheetActionCell(
-                            Icons.Rounded.FormatQuote, stringResource(R.string.player_lyrics_label),
-                            onOpenLyrics, Modifier.weight(1f).padding(start = 16.dp),
-                        )
-                    }
+                    MoreSheetRowDivider()
+                    MoreSheetActionRow(
+                        if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        stringResource(if (liked) R.string.player_unlike else R.string.player_like),
+                        { vm.toggleLike(song.id) },
+                    )
+                    MoreSheetRowDivider()
+                    MoreSheetActionRow(
+                        Icons.Rounded.FormatQuote, stringResource(R.string.player_lyrics_label),
+                        onOpenLyrics,
+                    )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
+            MoreSheetRowDivider()
             MoreSheetSubpageRow(Icons.Rounded.DashboardCustomize,
                 R.string.player_layout_page_title, onOpenPlayerSettings)
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
+            MoreSheetRowDivider()
             MoreSheetSubpageRow(Icons.Rounded.FormatQuote,
                 R.string.player_lyrics_label, onOpenLyricsSettings)
         }
@@ -3197,28 +3188,22 @@ private fun MoreSheetCard(
 }
 
 @Composable
-private fun MoreSheetActionDivider() {
-    Box(Modifier.width(1.dp).height(32.dp)
-        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f)))
+private fun MoreSheetRowDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
 }
 
-/**
- * 「更多」面板两列动作格（本轮 0126 第 4 项）：与单列行同规格——
- * 64dp 高（第 7 项行高标准，与「我的」页设置行一致）、24dp 图标、
- * titleMedium；整格可点，宽度由调用方 weight 分配。
- */
+/** One full-width action per row, for both Toki and Ins. */
 @Composable
-private fun MoreSheetActionCell(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun MoreSheetActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
-        modifier.height(64.dp)
-            // Child clicks need their own clip; the parent clips only the shared capsule.
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
             .clip(RoundedCornerShape(20.dp))
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-        TokiText(label, style = MaterialTheme.typography.titleMedium)
+        TokiText(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
     }
 }
 

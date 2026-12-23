@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -283,16 +284,49 @@ private fun PlayerLayoutOverview(
     val pager = rememberPagerState(initialPage = initialIndex) { previews.size }
     val latestOnPageSettled by rememberUpdatedState(onPageSettled)
     LaunchedEffect(pager.settledPage) { latestOnPageSettled(pager.settledPage) }
-    Column(modifier.fillMaxWidth()) {
-        PlayerPreviewCarousel(pager, Modifier.weight(1f).fillMaxWidth()) { index, cardModifier, previewHeight ->
-            val page = previews[index]
-            PlayerLayoutOverviewCard(page, installed, content, previewHeight, cardModifier) { onOpen(page) }
+    val current = previews[pager.settledPage]
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // The phone preview and its action are separate. The pager fills the
+        // available space but the diagram measures at the real device aspect
+        // ratio and scales uniformly, never stretching or clipping the UI.
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            pageSize = PageSize.Fill,
+        ) { index ->
+            PlayerLayoutDiagram(
+                layout = installed,
+                content = content,
+                pageIsLyrics = previews[index] == PlayerLayoutEditorPage.Lyrics,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
+                roundedPreview = false,
+            )
         }
-
+        Surface(
+            onClick = { onOpen(current) },
+            enabled = !pager.isScrollInProgress,
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(current.title), Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 
-/** Both the overview and each style picker use the same peeking carousel. */
+/** Style options retain the existing peeking carousel and draft/Apply behavior. */
 @Composable
 private fun PlayerPreviewCarousel(
     pager: PagerState,
@@ -331,37 +365,6 @@ private fun PlayerPreviewCarousel(
 
 private data class PlayerLayoutPreviewContent(val song: Song?, val lyrics: List<String>)
 
-@Composable
-private fun PlayerLayoutOverviewCard(
-    page: PlayerLayoutEditorPage,
-    installed: PlayerLayoutDraft,
-    content: PlayerLayoutPreviewContent,
-    previewHeight: Dp,
-    modifier: Modifier,
-    onOpen: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Card(
-        onClick = onOpen,
-        modifier = modifier,
-        shape = RoundedCornerShape(30.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PlayerLayoutDiagram(pageIsLyrics = page == PlayerLayoutEditorPage.Lyrics,
-                layout = installed, content = content, modifier = Modifier.fillMaxWidth().height(previewHeight))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(page.title), Modifier.weight(1f),
-                    style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
 /** Render the same artwork, icons, and seek component without sending any commands to playback. */
 @Composable
 private fun PlayerLayoutDiagram(
@@ -369,6 +372,7 @@ private fun PlayerLayoutDiagram(
     content: PlayerLayoutPreviewContent,
     pageIsLyrics: Boolean,
     modifier: Modifier = Modifier,
+    roundedPreview: Boolean = true,
 ) {
     val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
@@ -386,7 +390,7 @@ private fun PlayerLayoutDiagram(
                         scaleY = scale
                     }
                 }
-            })
+            }, roundedPreview = roundedPreview)
         }
     }
 }
@@ -398,6 +402,7 @@ internal fun playerPreviewScale(width: Int, height: Int, availableWidth: Int, av
 @Composable
 private fun PlayerLayoutDiagramContent(
     layout: PlayerLayoutDraft, content: PlayerLayoutPreviewContent, pageIsLyrics: Boolean, modifier: Modifier,
+    roundedPreview: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val song = content.song ?: Song(
@@ -407,7 +412,7 @@ private fun PlayerLayoutDiagramContent(
     val art = Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer))
     val lyricLines = content.lyrics.ifEmpty { listOf(stringResource(R.string.player_layout_demo_lyric)) }
     val insControls = layout.controls == 1
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(22.dp)).background(colors.surfaceContainerHigh)) {
+    BoxWithConstraints(modifier.clip(if (roundedPreview) RoundedCornerShape(22.dp) else RectangleShape).background(colors.surfaceContainerHigh)) {
         val tight = maxHeight < 290.dp || maxWidth < 230.dp
         val inset = if (tight) 8.dp else 14.dp
         if (pageIsLyrics && layout.lyrics == 1) {
