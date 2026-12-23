@@ -10,4 +10,19 @@
     <string name="home_hero_library_hint">打开资料库，播放已添加的本地歌曲</string>
     <string name="home_public_recommend">推荐</string>
     <string name="home_login_cta">登录\nTokiMusic\n以开始</string>
+    <string name="home_featured_shortcuts">精选快捷</string>
+    <string name="home_your_mix">你的 Mix</string>
+    <string name="home_view_full">查看完整%1$s</string>
+    <string name="home_greeting_morning">早上好</string>
+    <string name="home_greeting_afternoon">下午好</string>
+    <string name="home_greeting_evening">晚上好</string>
+    <string name="home_greeting_named">%1$s，%2$s！</string>
+    <string name="explore_filter_all">全部</string>
+    <string name="explore_quick_picks">Quick Picks</string>
+    <string name="explore_speed_dial">Speed Dial</string>
+    <string name="explore_mood_cheerful">轻松愉悦</string>
+    <string name="explore_mood_commute">通勤</string>
+    <string name="explore_mood_energy">焕活能量</string>
+    <string name="explore_mood_relax">休闲放松</string>
+    <string name="explore_christmas">圣诞精选</string>
 </resources>

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,6 +112,12 @@ import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.components.DiscoverySectionHeader
+import com.tokimusic.app.ui.components.DiscoveryTrackRow
+import com.tokimusic.app.ui.components.DiscoveryArtwork
+import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
+import com.tokimusic.app.ui.theme.rememberCoverColors
 
 /**
  * Home, rebuilt from the reference: a large in-content title with the avatar at
@@ -154,6 +161,7 @@ fun HomeScreen(
 ) {
     val home by vm.home.collectAsState()
     val authState by vm.authState.collectAsState()
+    val accountProfile by vm.profile.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
     // 0.1.21：算法推荐分区与开关已撤除（画像改为常开基础设施，在
@@ -174,7 +182,9 @@ fun HomeScreen(
     // 大改版 Phase A：推荐歌单/推荐新歌已迁探索页，主页内容判定
     // 只看主页自己的区块（四板块 / Mix / 音乐回忆 / 本地模式）。
     val publicSongs = publicRecommendationSongs(neteaseEnabled, home.loggedIn, authState, home.newSongs)
-    val hasContent = publicSongs.isNotEmpty() || home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
+    val featuredSongs = ((if (neteaseEnabled) home.newSongs else emptyList()) + (if (qqEnabled) home.qqNewSongs else emptyList())).distinctBy { it.source to it.id }
+    val featuredContext = stringResource(R.string.home_featured_shortcuts)
+    val hasContent = featuredSongs.isNotEmpty() || publicSongs.isNotEmpty() || home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
         home.qqDaily.isNotEmpty() || home.qqRadar.isNotEmpty() ||
         home.favoriteMix.songs.isNotEmpty() ||
         home.retrospectives.isNotEmpty() ||
@@ -253,6 +263,19 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+        item(key = "home-greeting") {
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val greet = stringResource(when (hour) {
+                in 5..10 -> R.string.home_greeting_morning
+                in 11..16 -> R.string.home_greeting_afternoon
+                else -> R.string.home_greeting_evening
+            })
+            val name = accountProfile?.nickname?.takeIf { home.loggedIn && authState == AuthState.LoggedIn && it.isNotBlank() }
+            TokiText(if (name == null) greet else stringResource(R.string.home_greeting_named, greet, name),
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         val localHeroMode = home.localMode || (!neteaseEnabled && !qqEnabled)
         val primaryMode = homeHeroMode(localHeroMode, hasLocalPermission, home.localSongs.isNotEmpty(), hasContent)
@@ -345,7 +368,32 @@ fun HomeScreen(
                 }
             }
         }
+        if (!home.localMode && featuredSongs.isNotEmpty()) {
+            item(key = "home-featured-shortcuts") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DiscoverySectionHeader(stringResource(R.string.home_featured_shortcuts), onOpenExplore)
+                    DiscoveryTrackRow(featuredSongs, pad, showSourceBadge = bothEnabled) { vm.play(featuredSongs, it, featuredContext) }
+                }
+            }
+        }
+        if (!home.localMode && home.favoriteMix.songs.isNotEmpty()) {
+            item(key = "home-mix-hero") {
+                HomeMixHero(home.favoriteMix.songs, onOpenMix)
+            }
+        }
         val showDaily = neteaseEnabled && home.loggedIn && home.daily.isNotEmpty()
+
+        val dailySongs = if (showDaily) home.daily else publicSongs
+        if (dailySongs.isNotEmpty() && !home.localMode) {
+            item(key = "home-daily-panel") {
+                val title = stringResource(if (showDaily) R.string.home_daily else R.string.home_public_recommend)
+                HomeDailyPanel(
+                    title = title, songs = dailySongs, vm = vm,
+                    onViewAll = { onOpenPlaylist(if (showDaily) -1L else PUBLIC_RECOMMEND_PLAYLIST_ID) },
+                    onOpenArtist = onOpenArtist, onOpenQqArtist = onOpenQqArtist,
+                )
+            }
+        }
         val showRadar = neteaseEnabled && home.loggedIn && home.radar.isNotEmpty()
         // 0.1.15 第 15 项：QQ 每日推荐 / 私人雷达（只在对应列表非空时
         // 出现。每日需 QQ 登录，未登录时 qqDaily 为空所以不显示；雷达
@@ -360,7 +408,7 @@ fun HomeScreen(
         // 回顾）不参与，位置不变。
         val visibleBlocks = blockOrder.filter { key ->
             when (key) {
-                HomeBlockOrder.DAILY -> showDaily || publicSongs.isNotEmpty()
+                HomeBlockOrder.DAILY -> false // The daily/public list now has its full-width content section above.
                 HomeBlockOrder.RADAR -> showRadar
                 HomeBlockOrder.QQ_DAILY -> showQqDaily
                 HomeBlockOrder.QQ_RADAR -> showQqRadar
@@ -396,17 +444,7 @@ fun HomeScreen(
                     },
                 ) { key ->
                     when (key) {
-                        HomeBlockOrder.DAILY -> RecommendCard(
-                            title = stringResource(if (showDaily) R.string.home_daily else R.string.home_public_recommend),
-                            songs = if (showDaily) home.daily else publicSongs,
-                            canOpen = showDaily || publicSongs.isNotEmpty(),
-                            onLogin = onOpenLogin,
-                            onOpen = { onOpenPlaylist(if (showDaily) -1L else PUBLIC_RECOMMEND_PLAYLIST_ID) },
-                            hazeState = hazeState,
-                            showSourceBadge = bothEnabled,
-                            compact = false,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        HomeBlockOrder.DAILY -> Unit
                         HomeBlockOrder.RADAR -> RecommendCard(
                             title = stringResource(R.string.home_radar),
                             songs = home.radar,
@@ -451,7 +489,7 @@ fun HomeScreen(
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
         // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
-        musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
+        musicMemoryItems(home.retrospectives, false, {}, onOpenPlaylist)
 
     }
         Box(
@@ -528,6 +566,77 @@ private fun HomeLoginCard(onLogin: () -> Unit) {
                 Icons.Rounded.NorthEast, contentDescription = null,
                 modifier = Modifier.align(Alignment.TopEnd).size(28.dp),
             )
+        }
+    }
+}
+
+/** The existing locally generated Mix opens its existing frequent/liked content, not a new fake feed. */
+@Composable
+private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
+    val song = songs.first()
+    val palette = detailCoverThemeFor(rememberCoverColors(song.id, song.picUrl), lightMode = !LocalDarkTheme.current)
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        shape = RoundedCornerShape(30.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.containerStrong, contentColor = palette.onContainer)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    TokiText(stringResource(R.string.home_your_mix), style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold, color = palette.onContainer)
+                    TokiText(stringResource(R.string.common_song_count, songs.size), style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onContainer.copy(alpha = .78f))
+                }
+                Box(Modifier.size(68.dp).clip(RoundedCornerShape(percent = 50)).background(palette.accent),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(32.dp), tint = palette.accentOn)
+                }
+            }
+            // Real artwork from this Mix; no placeholder recommendations or synthetic songs.
+            Row(Modifier.fillMaxWidth().height(126.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                songs.take(3).forEach { track ->
+                    DiscoveryArtwork(track.picUrl, Modifier.weight(1f).fillMaxSize(), palette.onContainer)
+                }
+            }
+        }
+    }
+}
+
+/** Account-only daily recommendations and signed-out public picks share one real list with a view-all action. */
+@Composable
+private fun HomeDailyPanel(
+    title: String, songs: List<Song>, vm: AppViewModel, onViewAll: () -> Unit,
+    onOpenArtist: (Long) -> Unit, onOpenQqArtist: (String) -> Unit,
+) {
+    val first = songs.first()
+    val palette = detailCoverThemeFor(rememberCoverColors(first.id, first.picUrl), lightMode = !LocalDarkTheme.current)
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp), shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column {
+            Row(Modifier.fillMaxWidth().background(palette.accent).padding(20.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    TokiText(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = palette.accentOn)
+                    TokiText(stringResource(R.string.common_song_count, songs.size), style = MaterialTheme.typography.bodyMedium,
+                        color = palette.accentOn.copy(alpha = .8f))
+                }
+                DiscoveryArtwork(first.picUrl, Modifier.size(58.dp), palette.accentOn)
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                songs.take(3).forEachIndexed { index, song ->
+                    SongRow(
+                        song,
+                        onOpenArtistAt = { artistIndex -> resolveArtistTapAt(song, artistIndex, onOpenArtist, onOpenQqArtist) },
+                        onLongPress = { vm.openSongActions(it) },
+                        horizontalPadding = 0.dp,
+                    ) { vm.play(songs, index, title) }
+                }
+                FilledTonalButton(onClick = onViewAll, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    TokiText(stringResource(R.string.home_view_full, title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = null)
+                }
+            }
         }
     }
 }

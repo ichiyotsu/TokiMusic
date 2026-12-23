@@ -10,4 +10,19 @@
     <string name="home_hero_library_hint">ライブラリを開いて端末内の曲を再生</string>
     <string name="home_public_recommend">おすすめ</string>
     <string name="home_login_cta">ログインして\nTokiMusicを\nはじめよう</string>
+    <string name="home_featured_shortcuts">おすすめショートカット</string>
+    <string name="home_your_mix">あなたの Mix</string>
+    <string name="home_view_full">%1$sをすべて見る</string>
+    <string name="home_greeting_morning">おはようございます</string>
+    <string name="home_greeting_afternoon">こんにちは</string>
+    <string name="home_greeting_evening">こんばんは</string>
+    <string name="home_greeting_named">%1$s、%2$s！</string>
+    <string name="explore_filter_all">すべて</string>
+    <string name="explore_quick_picks">Quick Picks</string>
+    <string name="explore_speed_dial">Speed Dial</string>
+    <string name="explore_mood_cheerful">気分を上げる</string>
+    <string name="explore_mood_commute">通勤</string>
+    <string name="explore_mood_energy">エネルギー</string>
+    <string name="explore_mood_relax">リラックス</string>
+    <string name="explore_christmas">クリスマス特集</string>
 </resources>

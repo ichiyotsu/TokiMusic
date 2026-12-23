@@ -10,4 +10,19 @@
     <string name="home_hero_library_hint">Open your library to play local songs</string>
     <string name="home_public_recommend">Recommended</string>
     <string name="home_login_cta">Sign in to\nTokiMusic\nto get started</string>
+    <string name="home_featured_shortcuts">Featured shortcuts</string>
+    <string name="home_your_mix">Your Mix</string>
+    <string name="home_view_full">View full %1$s</string>
+    <string name="home_greeting_morning">Good morning</string>
+    <string name="home_greeting_afternoon">Good afternoon</string>
+    <string name="home_greeting_evening">Good evening</string>
+    <string name="home_greeting_named">%1$s, %2$s!</string>
+    <string name="explore_filter_all">All</string>
+    <string name="explore_quick_picks">Quick Picks</string>
+    <string name="explore_speed_dial">Speed Dial</string>
+    <string name="explore_mood_cheerful">Feel good</string>
+    <string name="explore_mood_commute">Commute</string>
+    <string name="explore_mood_energy">Energize</string>
+    <string name="explore_mood_relax">Relax</string>
+    <string name="explore_christmas">Christmas picks</string>
 </resources>
