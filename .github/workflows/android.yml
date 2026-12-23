@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_test:
-        description: 'Publish the verified Android Test.22 prerelease (Test branch only)'
+        description: 'Publish the verified Android Test.23 prerelease (Test branch only)'
         required: true
         type: boolean
         default: false
@@ -86,19 +86,19 @@ jobs:
           if-no-files-found: error
 
   release_test:
-    name: Verify and publish Android Test.22
+    name: Verify and publish Android Test.23
     if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && github.event_name == 'workflow_dispatch' && inputs.release_test
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      TAG: preview-Test.22
-      ASSET: TokiMusicTest.22.apk
+      TAG: preview-Test.23
+      ASSET: TokiMusicTest.23.apk
       PACKAGE_ID: com.tokimusic.test.next
       EXPECTED_CERT_SHA256: 35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d
-      EXPECTED_VERSION_NAME: Test.22
-      EXPECTED_VERSION_CODE: "261224"
+      EXPECTED_VERSION_NAME: Test.23
+      EXPECTED_VERSION_CODE: "261225"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,26 +121,25 @@ jobs:
           name: tokimusic-test-unsigned
           path: incoming
 
-      - name: Check prior Test.21 identity and published artifact
+      - name: Check prior Test.22 identity and published artifact
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release download preview-Test.21 --pattern TokiMusicTest.21.apk --dir prior
-          printf '%s\n' '49c09512e439d50c1536d6522f78cd8e2afc663b34d55635a6ed0d68e2b81d5e  prior/TokiMusicTest.21.apk' | sha256sum -c -
+          gh release download preview-Test.22 --pattern TokiMusicTest.22.apk --dir prior
+          printf '%s\n' '93ec29f067779f272d520711e2133e55e990c8791b07ff299797c4aa90837efe  prior/TokiMusicTest.22.apk' | sha256sum -c -
           tools_dir="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.21.apk | tee prior/cert.txt
+          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.22.apk | tee prior/cert.txt
           awk -v expected="$EXPECTED_CERT_SHA256" -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
-          "$tools_dir/aapt" dump badging prior/TokiMusicTest.21.apk > prior/badging.txt
+          "$tools_dir/aapt" dump badging prior/TokiMusicTest.22.apk > prior/badging.txt
           package_line="$(grep '^package:' prior/badging.txt)"
           printf '%s\n' "$package_line"
           test "$(grep -c '^package:' prior/badging.txt)" = "1"
           grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
-          grep -F " versionCode='261223'" <<< "$package_line"
-          grep -F " versionName='Test.21'" <<< "$package_line"
-          gh release view test-261020 --json tagName,isPrerelease --jq 'select(.tagName=="test-261020" and .isPrerelease).tagName' | grep -Fx test-261020
+          grep -F " versionCode='261224'" <<< "$package_line"
+          grep -F " versionName='Test.22'" <<< "$package_line"
           gh release view 0.2.1 --json tagName,isPrerelease --jq 'select(.tagName=="0.2.1" and (.isPrerelease|not)).tagName' | grep -Fx 0.2.1
 
       - name: Sign and verify the Android APK with the existing Test-next key
@@ -178,15 +177,16 @@ jobs:
           grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
           grep -F " versionCode='$EXPECTED_VERSION_CODE'" <<< "$package_line"
           grep -F " versionName='$EXPECTED_VERSION_NAME'" <<< "$package_line"
+          grep -Fx "application-label:'TokiMusicTest'" release/badging.txt
           "$tools_dir/aapt" dump permissions "release/$ASSET" | tee release/permissions.txt
           grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" release/permissions.txt
           sha256sum "release/$ASSET"
 
-      - name: Upload signed Test.22 APK (verified artifact)
+      - name: Upload signed Test.23 APK (verified artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: tokimusic-Test.22-signed
-          path: release/TokiMusicTest.22.apk
+          name: tokimusic-Test.23-signed
+          path: release/TokiMusicTest.23.apk
           if-no-files-found: error
 
       - name: Create draft release and verify downloaded bytes before publishing
@@ -221,6 +221,5 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
           printf '%s  %s\n' "$digest" public.apk | sha256sum -c -
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
-          gh release view preview-Test.21 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.21" and .isPrerelease).tagName' | grep -Fx preview-Test.21
-          gh release view test-261020 --json tagName,isPrerelease --jq 'select(.tagName=="test-261020" and .isPrerelease).tagName' | grep -Fx test-261020
+          gh release view preview-Test.22 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.22" and .isPrerelease).tagName' | grep -Fx preview-Test.22
           echo "Published and re-downloaded: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
