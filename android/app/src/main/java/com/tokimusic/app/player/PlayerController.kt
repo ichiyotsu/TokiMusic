@@ -309,6 +309,24 @@ class PlayerController(context: Context) {
         nextIndexForMode(_playMode.value, queueSize, index, _shuffleOrder.value)
 
 
+    private var scrobbleGeneration = 0L
+    private var scrobbleDiscontinuity = 0L
+
+    /** Actual Media3 state, not the optimistic UI state used before a URL is ready. */
+    internal fun scrobblePlaybackSample(): ScrobbleSample? {
+        val controller = mediaController ?: return null
+        val state = _state.value
+        val song = state.current ?: return null
+        val mediaItem = controller.currentMediaItem ?: return null
+        if (controller.currentMediaItemIndex != state.index || mediaItem.mediaId != song.id.toString()) return null
+        // Keep the identity through URL preparation without crediting it as actual playback.
+        val remote = mediaItem.localConfiguration?.uri?.scheme in listOf("http", "https")
+        return ScrobbleSample(song.id, song.source, state.index, scrobbleGeneration,
+            scrobbleDiscontinuity, controller.currentPosition.coerceAtLeast(0),
+            controller.duration.takeIf { it > 0 } ?: song.durationMs,
+            remote && controller.isPlaying, remote && controller.playbackState == Player.STATE_ENDED)
+    }
+
     private var mediaController: MediaController? = null
     private val controllerFuture = MediaController.Builder(
         appContext,
@@ -350,7 +368,13 @@ class PlayerController(context: Context) {
 
     private fun createListener(player: Player) = object : Player.Listener {
         override fun onIsPlayingChanged(p: Boolean) { _state.value = _state.value.copy(isPlaying = p); notePlayingChanged(p) }
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
+        ) {
+            scrobbleDiscontinuity++
+        }
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) scrobbleGeneration++
             // 本轮（0135）：自然播完的 AUTO 跳转先按模式纠正落点——
             // REPEAT_MODE_OFF 时播放器内部总是进顺序下一首，Shuffle /
             // Reverse 的「下一首」只能在这里拦下改道（STATE_ENDED 只在
@@ -634,6 +658,7 @@ class PlayerController(context: Context) {
         controller: Player, songs: List<Song>, startIndex: Int, urls: Map<Long, String?>,
         sourceName: String?, sourceKey: String?, startPositionMs: Long, autoPlay: Boolean,
     ) {
+        scrobbleGeneration++
         if (_shuffleOrder.value.size != songs.size) resetShuffleOrder(songs.size, startIndex)
         // Pause before replacing the items, so a paused room never briefly autoplays.
         if (!autoPlay) controller.pause()

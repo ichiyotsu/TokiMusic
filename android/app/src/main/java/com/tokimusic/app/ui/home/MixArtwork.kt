@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -21,7 +23,10 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.tokimusic.app.player.Retrospective
@@ -29,6 +34,7 @@ import com.tokimusic.app.ui.theme.InterFamily
 import com.tokimusic.app.ui.components.DetailInfoHeader
 import com.tokimusic.app.ui.components.detailTrackItems
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
@@ -77,10 +84,57 @@ internal fun monthCoverTitle(monthKey: Int): AnnotatedString = buildAnnotatedStr
     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
         append(if (split > 0) title.substring(0, split) else title)
     }
-    if (split > 0) withStyle(SpanStyle(fontWeight = FontWeight.Normal)) { append(title.substring(split)) }
+    if (split > 0) withStyle(SpanStyle(fontWeight = FontWeight.Normal, fontFeatureSettings = "'tnum' 1")) { append(title.substring(split)) }
 }
 
 private val mixCoverTitle = buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("MIX") } }
+
+/** Preserve the original title size when it fits; otherwise find the largest
+ * fitting scale using measured glyph widths (including real bold/regular runs). */
+internal fun fitMemoryCoverTitleScale(availableWidth: Int, measureWidth: (Float) -> Int): Float {
+    if (availableWidth <= 0) return 0f
+    if (measureWidth(1f) <= availableWidth) return 1f
+    var low = 0f
+    var high = 1f
+    repeat(10) {
+        val mid = (low + high) / 2f
+        if (measureWidth(mid) <= availableWidth) low = mid else high = mid
+    }
+    return low
+}
+
+@Composable
+private fun FittedMemoryDate(title: AnnotatedString, modifier: Modifier = Modifier) {
+    // Reuse the project's existing OFL Inter regular and bold binaries only here;
+    // the legacy global InterFamily currently maps to Android's system default.
+    val dateFamily = remember {
+        FontFamily(
+            Font(R.font.memory_inter_regular, weight = FontWeight.Normal),
+            Font(R.font.memory_inter_bold, weight = FontWeight.Bold),
+        )
+    }
+    val style = MaterialTheme.typography.headlineMedium.copy(
+        fontFamily = dateFamily,
+        shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 2f), 8f),
+    )
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxWidth().padding(16.dp)) {
+        val availablePx = with(density) { maxWidth.roundToPx() }
+        val scale = remember(title, style, availablePx, measurer) {
+            fitMemoryCoverTitleScale(availablePx) { factor ->
+                measurer.measure(title, style = style.copy(fontSize = style.fontSize * factor),
+                    softWrap = false, maxLines = 1).size.width
+            }
+        }
+        if (scale > 0f) {
+            // Direct Text is intentional: TokiText's mixed-language spans would
+            // replace the year/punctuation's explicitly chosen Inter font.
+            Text(title, style = style.copy(fontSize = style.fontSize * scale),
+                color = Color.White, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+        }
+    }
+}
 
 @Composable
 private fun MemoryFeatureArtwork(
@@ -102,15 +156,19 @@ private fun MemoryFeatureArtwork(
                 ),
             ),
         )
-        TokiText(
-            title,
-            Modifier.align(Alignment.TopStart).padding(16.dp),
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontFamily = InterFamily,
-                shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 2f), 8f),
-            ),
-            color = Color.White, maxLines = 1,
-        )
+        if ('\'' in title.text) {
+            FittedMemoryDate(title, Modifier.align(Alignment.TopStart))
+        } else {
+            TokiText(
+                title,
+                Modifier.align(Alignment.TopStart).padding(16.dp),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = InterFamily,
+                    shadow = Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 2f), 8f),
+                ),
+                color = Color.White, maxLines = 1,
+            )
+        }
         if (songCount != null) MemoryCoverCount(songCount, Modifier.align(Alignment.BottomEnd).padding(12.dp))
     }
 }

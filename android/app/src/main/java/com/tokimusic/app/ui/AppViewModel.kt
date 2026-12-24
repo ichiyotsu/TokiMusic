@@ -1,5 +1,7 @@
 package com.tokimusic.app.ui
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.LruCache
 import androidx.lifecycle.AndroidViewModel
@@ -33,6 +35,9 @@ import com.tokimusic.app.data.model.*
 import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.data.playlistFavoriteKey
 import com.tokimusic.app.player.PlayMode
+import com.tokimusic.app.player.ScrobbleTracker
+import com.tokimusic.app.player.ScrobbleSubmission
+import com.tokimusic.app.player.eligibleScrobbleAccount
 import com.tokimusic.app.player.queueStartIndexForMode
 import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SongActionsContext
@@ -60,6 +65,7 @@ import kotlinx.coroutines.yield
 
 /** Login state, kept distinct from network state: "offline" must never look like "logged out". */
 enum class AuthState { Unknown, LoggedIn, LoggedOut, Expired, Offline }
+enum class ScrobbleStatus { Disabled, Unavailable, Waiting, Sending, Accepted, Unconfirmed }
 
 /**
  * Home state, fed only by the NetEase API service. No Demo data anywhere: a
@@ -166,6 +172,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val versionName: String = BuildConfig.VERSION_NAME // real version, never hardcoded in UI
     private val _home = MutableStateFlow(HomeUiState(localMode = !store.neteaseEnabled && !store.qqEnabled)); val home: StateFlow<HomeUiState> = _home
     private val _profile = MutableStateFlow<UserProfile?>(null); val profile: StateFlow<UserProfile?> = _profile
+    private val scrobbleTracker = ScrobbleTracker()
+    private val scrobbleConnectivity = app.getSystemService(ConnectivityManager::class.java)
+    private val _scrobbleStatus = MutableStateFlow(ScrobbleStatus.Waiting)
+    val scrobbleStatus: StateFlow<ScrobbleStatus> = _scrobbleStatus
+    private val _scrobbleEnabled = MutableStateFlow(store.scrobbleEnabled)
+    val scrobbleEnabled: StateFlow<Boolean> = _scrobbleEnabled
+    private var scrobbleJob: Job? = null
+    private val scrobbleJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
+    fun setScrobbleEnabled(enabled: Boolean) {
+        store.scrobbleEnabled = enabled
+        _scrobbleEnabled.value = enabled
+        scrobbleTracker.reset()
+        if (!enabled) cancelScrobble(ScrobbleStatus.Disabled)
+        else _scrobbleStatus.value = ScrobbleStatus.Waiting
+    }
+
+    private fun cancelScrobble(status: ScrobbleStatus) {
+        scrobbleJobs.toList().forEach { it.cancel() }
+        scrobbleJobs.clear()
+        scrobbleJob = null
+        api.cancelScrobbleRequests()
+        scrobbleTracker.reset()
+        _scrobbleStatus.value = status
+    }
     private val _authState = MutableStateFlow(AuthState.Unknown); val authState: StateFlow<AuthState> = _authState
     // 第六轮第 1 项：QQ 登录态（与网易云 authState 平行，各自独立）。
     private val _qqProfile = MutableStateFlow<QqProfile?>(null); val qqProfile: StateFlow<QqProfile?> = _qqProfile
@@ -206,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         searchJob?.cancel()
         closeSearchResults()
         if (!netease) {
+            cancelScrobble(if (store.scrobbleEnabled) ScrobbleStatus.Unavailable else ScrobbleStatus.Disabled)
             api.cancelNetworkRequests()
             qrJob?.cancel()
             listenTogether.disconnectLocally()
@@ -869,6 +900,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * registry; landing on Home must not perform a history lookup online. */
     internal suspend fun cachedHomeResumeSong(): Song? = resolveLocalRecent(limit = 24, allowRemote = false)
         .firstOrNull { songBlockedLabel(it) == null }
+
+    // Explore history is strictly local: playback log + existing metadata, never
+    // another provider call. Refresh happens when the log changes.
+    internal suspend fun cachedExploreRecentSongs(): List<Song> =
+        resolveLocalRecent(limit = 60, allowRemote = false)
+
+    private val exploreRecentHistory = com.tokimusic.app.ui.explore.ExploreRecentHistory(app)
+    val recentExplorePlaylists: StateFlow<List<Playlist>> = exploreRecentHistory.playlists
+
+    internal fun recordRecentExplorePlaylist(playlist: Playlist) {
+        if (!isSourceDisabled(playlist.source)) exploreRecentHistory.record(playlist)
+    }
 
     private suspend fun resolveLocalRecent(limit: Int = 60, allowRemote: Boolean = true): List<Song> {
         val events = withContext(Dispatchers.IO) { player.playEventLog.recentEvents(2_000) }
@@ -1588,55 +1631,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 likedSongsLoaded = false
             }
         }
-        // 0.1.17 第 12 / 13 项：实时歌词推送 + 听歌上报累计（同一 500ms 循环）。
+        // 听歌上报由实际 Media3 位置及已验证会话驱动；本地记账独立。
         startPlaybackSideEffects()
     }
 
-    /**
-     * 0.1.17 第 12 / 13 项：播放副作用循环（500ms 一 tick，只在播放时累计）。
-     * 实时歌词现在由播放服务按实际播放条目更新，不依赖这个 ViewModel。
-     * - 听歌上报：只报网易云源、只在登录网易云且开关开时报；累计播放时长
-     *   首次达到 min(歌曲时长, 240 秒) 即报，切歌时上一首累计 ≥ 30 秒未报
-     *   也补报（与上游 playend 语义一致：手动切歌后累计 ≥ 30 秒同样算一次
-     *   有效收听）。失败静默，不影响播放。
-     */
+    /** Only verified, online, authorized NetEase sessions may send the existing report request. */
+    private fun currentScrobbleAccount(): Long? {
+        val online = runCatching {
+            val network = scrobbleConnectivity?.activeNetwork
+            val caps = network?.let { scrobbleConnectivity?.getNetworkCapabilities(it) }
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }.getOrDefault(false)
+        return eligibleScrobbleAccount(store.scrobbleEnabled, _neteaseEnabled.value,
+            _authState.value == AuthState.LoggedIn, _profile.value?.uid,
+            store.cookie.split(';').any { it.trim().startsWith("MUSIC_U=") && it.substringAfter('=').isNotBlank() }, online)
+    }
+
     private fun startPlaybackSideEffects() = viewModelScope.launch {
-        var scrSong: Song? = null
-        var scrPlayedMs: Long = 0L
-        var scrReported: Boolean = false
+        var activeAccount: Long? = null
         while (true) {
             delay(500)
-            val st = player.state.value
-            val song = st.queue.getOrNull(st.index)
-            // --- 听歌上报（第 13 项）---
-            val neteaseLoggedIn = _neteaseEnabled.value && _profile.value != null
-            if (song?.id != scrSong?.id) {
-                val prev = scrSong
-                if (prev != null && store.scrobbleEnabled && neteaseLoggedIn && prev.source == MusicSource.NETEASE) {
-                    scrobbleReportSeconds(scrPlayedMs, prev.durationMs, scrReported, ended = true)?.let { secs ->
-                        reportScrobble(prev, secs)
-                    }
-                }
-                scrSong = song
-                scrPlayedMs = 0L
-                scrReported = false
+            _scrobbleEnabled.value = store.scrobbleEnabled
+            val account = currentScrobbleAccount()
+            if (account == null) {
+                val status = if (store.scrobbleEnabled) ScrobbleStatus.Unavailable else ScrobbleStatus.Disabled
+                if (_scrobbleStatus.value != status || activeAccount != null) cancelScrobble(status)
+                activeAccount = null
+                continue
             }
-            if (song != null && st.isPlaying && store.scrobbleEnabled && neteaseLoggedIn &&
-                song.source == MusicSource.NETEASE && !scrReported
-            ) {
-                scrPlayedMs += 500
-                scrobbleReportSeconds(scrPlayedMs, song.durationMs, scrReported, ended = false)?.let { secs ->
-                    scrReported = true
-                    reportScrobble(song, secs)
-                }
+            if (account != activeAccount) {
+                cancelScrobble(ScrobbleStatus.Waiting)
+                activeAccount = account
             }
+            val reports = scrobbleTracker.update(account, player.scrobblePlaybackSample(), SystemClock.elapsedRealtime())
+            for (report in reports) reportScrobble(report)
         }
     }
 
-    /** 0.1.17 第 13 项：上报静默发送（runCatching，不 toast、不重试）。 */
-    private fun reportScrobble(song: Song, seconds: Int) = viewModelScope.launch {
-        if (!_neteaseEnabled.value) return@launch
-        runCatching { api.scrobble(song.id, 0L, seconds) }
+    /** Do not retry uncertain requests, which could count the same listening event twice. */
+    private fun reportScrobble(report: ScrobbleSubmission) {
+        // Serialize reports instead of dropping a second eligible track while a request is in flight.
+        val previousJob = scrobbleJob
+        val job = viewModelScope.launch {
+            previousJob?.join()
+            if (currentScrobbleAccount() != report.accountId) return@launch
+            _scrobbleStatus.value = ScrobbleStatus.Sending
+            val accepted = try {
+                api.scrobble(report.songId, 0L, report.seconds)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            coroutineContext.ensureActive()
+            if (currentScrobbleAccount() == report.accountId) {
+                _scrobbleStatus.value = if (accepted) ScrobbleStatus.Accepted else ScrobbleStatus.Unconfirmed
+            }
+        }
+        scrobbleJob = job
+        scrobbleJobs += job
+        job.invokeOnCompletion { scrobbleJobs.remove(job) }
     }
 
     /** Sixth round, batch 2, item 2: restores the last queue on cold start WITHOUT autoplay (MiniPlayer shows the last song). Local songs already carry their content URI; network songs load lazily on tap. */
@@ -3069,6 +3124,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         setSourceEnabled(MusicSource.QQ, false)
     }
     fun logout() {
+        cancelScrobble(if (store.scrobbleEnabled) ScrobbleStatus.Unavailable else ScrobbleStatus.Disabled)
         api.clearSession(); _profile.value = null; _authState.value = AuthState.LoggedOut
         _mine.value = MineUiState(); _myPlaylists.value = emptyList(); playbackFavorites.setAccount(null); _subscribedPlaylistIds.value = emptySet(); viewModelScope.launch { loadHome() }
         _likedSongs.value = emptyList(); likedSongsLoaded = false

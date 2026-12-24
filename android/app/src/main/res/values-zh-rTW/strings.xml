@@ -59,7 +59,13 @@
     <string name="achievement_joined_label">已加入天數</string>
     <string name="achievement_day_unit">天</string>
     <string name="settings_scrobble">聽歌記錄上報</string>
-    <string name="settings_scrobble_desc">開啟後，播放的歌曲會同步到你的 NeteaseMusic 聽歌記錄；僅上報此來源的歌曲，需要先登入。</string>
+    <string name="settings_scrobble_desc">實驗性功能：僅向網易雲上報實際播放記錄，需啟用該來源、完成登入驗證及連線；尚未驗證伺服器是否寫入聽歌記錄。</string>
+    <string name="scrobble_disabled">已關閉上報</string>
+    <string name="scrobble_unavailable">暫無法上報（需啟用來源、登入及連線）</string>
+    <string name="scrobble_waiting">等待有效播放</string>
+    <string name="scrobble_sending">正在傳送上報請求</string>
+    <string name="scrobble_accepted">上次請求已獲伺服器確認；尚未驗證記錄寫入</string>
+    <string name="scrobble_unconfirmed">上次請求失敗或尚未確認；未自動重試</string>
     <string name="settings_algo_unavailable">演算法推薦暫不可用</string>
     <string name="settings_algo">演算法推薦</string>
     <string name="settings_algo_desc">關閉時按源預設順序推薦；開啟後按口味重排，記錄只存本機。</string>

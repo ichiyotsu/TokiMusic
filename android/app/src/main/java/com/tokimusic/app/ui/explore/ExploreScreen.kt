@@ -114,7 +114,7 @@ fun ExploreScreen(
     val rewind = home.retrospectives.filter { it.second.isNotEmpty() }
     val seasonal = allPlaylists.filter { matchesPlaylistTheme(it, listOf("Christmas", "クリスマス", "圣诞", "聖誕")) }
     val options = buildList<Pair<String, Int>> {
-        add("all" to R.string.explore_filter_all)
+        add(EXPLORE_RECENT to R.string.explore_filter_recent)
         ExploreMood.entries.forEach { mood ->
             if (allPlaylists.any { matchesPlaylistTheme(it, mood.keywords) }) add(mood.key to mood.label)
         }
@@ -124,9 +124,9 @@ fun ExploreScreen(
         if (seasonal.isNotEmpty()) add("seasonal" to R.string.explore_christmas)
         if (myPlaylists.isNotEmpty()) add("recent" to R.string.library_recently_added)
     }
-    var selection by rememberSaveable { mutableStateOf("all") }
+    var selection by rememberSaveable { mutableStateOf(EXPLORE_RECENT) }
     LaunchedEffect(options) {
-        if (options.none { it.first == selection }) selection = "all"
+        if (options.none { it.first == selection }) selection = EXPLORE_RECENT
     }
     val playContext = stringResource(R.string.explore_quick_picks)
     val selectedMood = ExploreMood.entries.firstOrNull { it.key == selection }
@@ -148,9 +148,37 @@ fun ExploreScreen(
         }
     }
     val relaxTracks = relaxSeeds.flatMap { relaxDetails[it.id].orEmpty() }.distinctBy { it.source to it.id }.take(20)
+    val historyVersion by vm.player.playEventLog.changeCount.collectAsState()
+    val localTracks by vm.localTracks.collectAsState()
+    val visitedPlaylists by vm.recentExplorePlaylists.collectAsState()
+    var recentRefresh by remember { mutableStateOf(0) }
+    val recentSongsRaw by produceState<List<Song>>(emptyList(), historyVersion, localTracks, recentRefresh, selection, neteaseEnabled, qqEnabled) {
+        value = if (selection == EXPLORE_RECENT) try {
+            vm.cachedExploreRecentSongs()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { emptyList() } else emptyList()
+    }
+    // Gate during composition too, so a source switch never renders stale
+    // disabled-provider metadata while an asynchronous history read completes.
+    val recentSongs = recentSongsRaw.filter {
+        recentSourceVisible(it.source, neteaseEnabled, qqEnabled) && vm.songBlockedLabel(it) == null
+    }.map { if (it.source == MusicSource.LOCAL)
+        it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) else it }
+    // The registry preserves insertion order. Reversing it gives newest additions
+    // without guessing dates from media names or arbitrary remote playlist order.
+    val recentAdded = remember(localTracks) {
+        vm.localTrackSongs().asReversed().distinctBy { it.sourceId }.take(40)
+            .map { it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) }
+    }
+    val recentPlaylists = visitedPlaylists.filter { recentSourceVisible(it.source, neteaseEnabled, qqEnabled) }
+        .map { if (it.source == MusicSource.LOCAL)
+            it.copy(coverUrl = it.coverUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) else it }
+    val recentSelected = selection == EXPLORE_RECENT
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
-        isRefreshing = home.isPullRefreshing, onRefresh = { vm.refreshHome() }, state = pullState,
+        isRefreshing = !recentSelected && home.isPullRefreshing,
+        onRefresh = { if (recentSelected) recentRefresh++ else vm.refreshHome() }, state = pullState,
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -166,14 +194,43 @@ fun ExploreScreen(
             ) {
                     val hasContent = quickTracks.isNotEmpty() || allPlaylists.isNotEmpty() ||
                         rewind.isNotEmpty() || myPlaylists.isNotEmpty()
-                    if (home.loading && !hasContent) {
+                    if (!recentSelected && home.loading && !hasContent) {
                         item { Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                    } else if (home.error && !hasContent) {
+                    } else if (!recentSelected && home.error && !hasContent) {
                         item {
                             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium)
                                 FilledTonalButton(onClick = { vm.refreshHome() }) { TokiText(stringResource(R.string.common_retry)) }
+                            }
+                        }
+                    }
+                    if (recentSelected) {
+                        item(key = "recent-played-songs") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                val label = stringResource(R.string.explore_recent_songs)
+                                DiscoverySectionHeader(label)
+                                if (recentSongs.isEmpty()) RecentEmpty()
+                                else DiscoveryTrackRow(recentSongs, pad, showSourceBadge = bothEnabled) {
+                                    vm.play(recentSongs, it, label)
+                                }
+                            }
+                        }
+                        item(key = "recent-opened-playlists") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DiscoverySectionHeader(stringResource(R.string.explore_recent_playlists))
+                                if (recentPlaylists.isEmpty()) RecentEmpty()
+                                else DiscoveryPlaylistRow(recentPlaylists, pad, record = false, showSourceBadge = bothEnabled, onOpen = onOpenRecentPlaylist)
+                            }
+                        }
+                        item(key = "recent-added-tracks") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                val label = stringResource(R.string.library_recently_added)
+                                DiscoverySectionHeader(label)
+                                if (recentAdded.isEmpty()) RecentEmpty()
+                                else DiscoveryTrackRow(recentAdded, pad, showSourceBadge = false) {
+                                    vm.play(recentAdded, it, label)
+                                }
                             }
                         }
                     }
@@ -187,11 +244,10 @@ fun ExploreScreen(
                             }
                         }
                     }
-                    if ((selection == "all" || selection == "tracks") && quickTracks.isNotEmpty()) {
+                    if ((selection == "tracks") && quickTracks.isNotEmpty()) {
                         item(key = "explore-quick") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DiscoverySectionHeader(stringResource(R.string.explore_quick_picks),
-                                    onOpen = if (selection == "all") ({ selection = "tracks" }) else null)
+                                DiscoverySectionHeader(stringResource(R.string.explore_quick_picks))
                                 DiscoveryTrackRow(quickTracks, pad, showSourceBadge = bothEnabled) { vm.play(quickTracks, it, playContext) }
                             }
                         }
@@ -207,13 +263,12 @@ fun ExploreScreen(
                             }
                         }
                     }
-                    if (((selection == "all" || selection == "playlists") &&
+                    if (((selection == "playlists") &&
                         (neteaseRecommendations.isNotEmpty() || qqRecommendations.isNotEmpty())) ||
                         (selectedMood != null && filteredPlaylists.isNotEmpty())) {
                         item(key = "explore-playlists") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DiscoverySectionHeader(stringResource(selectedMood?.label ?: R.string.home_recommend_playlists),
-                                    onOpen = if (selection == "all") ({ selection = "playlists" }) else null)
+                                DiscoverySectionHeader(stringResource(selectedMood?.label ?: R.string.home_recommend_playlists))
                                 if (selectedMood == ExploreMood.Relax) {
                                     DiscoveryRelaxMixRow(filteredPlaylists, relaxDetails, pad, bothEnabled, onOpenPlaylist)
                                 } else if (selectedMood != null) {
@@ -234,20 +289,18 @@ fun ExploreScreen(
                             }
                         }
                     }
-                    if ((selection == "all" || selection == "seasonal") && seasonal.isNotEmpty()) {
+                    if ((selection == "seasonal") && seasonal.isNotEmpty()) {
                         item(key = "explore-seasonal") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DiscoverySectionHeader(stringResource(R.string.explore_christmas),
-                                    onOpen = if (selection == "all") ({ selection = "seasonal" }) else null)
+                                DiscoverySectionHeader(stringResource(R.string.explore_christmas))
                                 DiscoveryPlaylistRow(seasonal, pad, record = false, showSourceBadge = bothEnabled, onOpen = onOpenPlaylist)
                             }
                         }
                     }
-                    if ((selection == "all" || selection == "memory") && rewind.isNotEmpty()) {
+                    if ((selection == "memory") && rewind.isNotEmpty()) {
                         item(key = "explore-rewind") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DiscoverySectionHeader(stringResource(R.string.home_music_memory),
-                                    onOpen = if (selection == "all") ({ selection = "memory" }) else null)
+                                DiscoverySectionHeader(stringResource(R.string.home_music_memory))
                                 LazyRow(contentPadding = PaddingValues(horizontal = 24.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     items(rewind, key = { it.first }) { (month, tracks) ->
@@ -264,11 +317,10 @@ fun ExploreScreen(
                             }
                         }
                     }
-                    if (selection == "all" || selection == "recent") {
+                    if (selection == "recent") {
                         item(key = "explore-recent") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DiscoverySectionHeader(stringResource(R.string.library_recently_added),
-                                    onOpen = if (selection == "all" && myPlaylists.isNotEmpty()) ({ selection = "recent" }) else null)
+                                DiscoverySectionHeader(stringResource(R.string.library_recently_added))
                                 if (myPlaylists.isEmpty()) {
                                     TokiText(stringResource(if (profile == null) R.string.common_login_to_view else R.string.explore_no_recent),
                                         Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium,
@@ -312,4 +364,10 @@ fun ExploreScreen(
             }
         }
     }
+}
+
+@Composable
+private fun RecentEmpty() {
+    TokiText(stringResource(R.string.explore_recent_empty), Modifier.padding(horizontal = 24.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

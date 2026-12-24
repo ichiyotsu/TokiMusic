@@ -169,7 +169,7 @@ fun TokiSettingsCard(
 ) {
     val cardInteraction = remember { MutableInteractionSource() }
     val sheetGlass = LocalTokiSheetGlass.current
-    val cardShape = segmentedCorners(position, 28.dp)
+    val cardShape = segmentedCorners(position, SettingsCardCornerRadius)
     val cardModifier = Modifier.fillMaxWidth().padding(horizontal = horizontalMargin)
         .let { if (onClick != null && animatePressScale) it.pressCard(cardInteraction) else it }
         .then(
@@ -223,6 +223,8 @@ fun TokiSettingsCard(
  * positionOf 按下标算位置（单项列表首末同体，上下都大圆角）。
  */
 enum class SegmentPosition { First, Middle, Last, Single }
+
+internal val SettingsCardCornerRadius = 28.dp
 
 fun positionOf(index: Int, size: Int): SegmentPosition = when {
     size <= 1 -> SegmentPosition.Single

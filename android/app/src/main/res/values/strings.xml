@@ -70,7 +70,13 @@
 
     <!-- 设置 · 通用 -->
     <string name="settings_scrobble">听歌记录上报</string>
-    <string name="settings_scrobble_desc">开启后，播放的歌曲会同步到你的 NeteaseMusic 听歌记录；仅上报该源的歌曲，需要先登录。</string>
+    <string name="settings_scrobble_desc">实验性功能：仅向网易云上报实际播放记录，需启用该源、已验证登录及在线连接；服务端是否写入听歌记录尚未验证。</string>
+    <string name="scrobble_disabled">已关闭上报</string>
+    <string name="scrobble_unavailable">暂不可上报（需启用来源、登录及联网）</string>
+    <string name="scrobble_waiting">等待有效播放</string>
+    <string name="scrobble_sending">正在发送上报请求</string>
+    <string name="scrobble_accepted">上次请求已获服务端确认；听歌记录写入尚未验证</string>
+    <string name="scrobble_unconfirmed">上次请求失败或未获确认；未自动重试</string>
     <string name="settings_algo_unavailable">算法推荐暂不可用</string>
     <string name="settings_algo">算法推荐</string>
     <string name="settings_algo_desc">关闭时按源默认顺序推荐；开启后按口味重排，记录只存本机。</string>

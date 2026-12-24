@@ -99,6 +99,32 @@ class NeteaseClientTest {
     }
 
     @Test
+    fun scrobbleRequiresLoginSourceAndSwitchAndTreatsResponseHonestly() = runBlocking {
+        val base = server.url("/").toString().trimEnd('/')
+        var enabled = false
+        var reportEnabled = true
+        settings.cookie = "MUSIC_U=synthetic-unit-test"
+        val gated = NeteaseClient(settings, NeteaseHosts(base, base),
+            networkAllowed = { enabled }, scrobbleAllowed = { reportEnabled })
+        assertEquals(false, gated.scrobble(101, 0, 40))
+        enabled = true
+        reportEnabled = false
+        assertEquals(false, gated.scrobble(101, 0, 40))
+        assertEquals(0, server.requestCount)
+        reportEnabled = true
+        server.enqueue(json("""{"code":200}"""))
+        assertEquals(true, gated.scrobble(101, 0, 40))
+        assertEquals("/weapi/feedback/weblog", server.takeRequest().path)
+        server.enqueue(json("""{"code":500}"""))
+        assertEquals(false, gated.scrobble(101, 0, 40))
+        assertEquals(2, server.requestCount)
+        settings.cookie = "MUSIC_A=synthetic-anonymous"
+        val anonymous = clientWith(settings)
+        assertEquals(false, anonymous.scrobble(101, 0, 40))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
     fun loginStatusThrowsNotLoggedInOn301() = runBlocking {
         server.enqueue(json("""{"code":301}"""))
         try {

@@ -67,7 +67,13 @@
 
     <!-- 設定 · 一般 -->
     <string name="settings_scrobble">再生履歴を送信</string>
-    <string name="settings_scrobble_desc">オンにすると、再生した曲があなたのNeteaseMusic再生履歴に同期されます。送信されるのはこのソースの曲のみで、ログインが必要です。</string>
+    <string name="settings_scrobble_desc">試験機能：NeteaseMusic の実際の再生のみを送信します。ソースの有効化、認証済みログイン、インターネット接続が必要です。履歴への反映は未確認です。</string>
+    <string name="scrobble_disabled">送信オフ</string>
+    <string name="scrobble_unavailable">送信不可（ソース、ログイン、接続が必要）</string>
+    <string name="scrobble_waiting">対象の再生を待機中</string>
+    <string name="scrobble_sending">送信中</string>
+    <string name="scrobble_accepted">前回の要求は応答済み（履歴への反映は未確認）</string>
+    <string name="scrobble_unconfirmed">前回の要求は失敗または未確認（自動再送なし）</string>
     <string name="settings_algo_unavailable">アルゴリズム推薦は現在利用できません</string>
     <string name="settings_algo">アルゴリズム推薦</string>
     <string name="settings_algo_desc">オフはソース既定順、オンは好みに合わせて並び替え。記録は端末内のみ。</string>

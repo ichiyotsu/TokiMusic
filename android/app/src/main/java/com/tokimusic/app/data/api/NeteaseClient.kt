@@ -71,6 +71,7 @@ class NeteaseClient(
     private val store: ApiSettings,
     private val hosts: NeteaseHosts = NeteaseHosts(),
     private val networkAllowed: () -> Boolean = { true },
+    private val scrobbleAllowed: () -> Boolean = { true },
 ) : NeteaseApi {
     companion object {
         /** Login-credential cookies: they travel only as the login cookie,
@@ -122,10 +123,18 @@ class NeteaseClient(
     }
 
     internal fun cancelNetworkRequests() { http.dispatcher.cancelAll() }
+    internal fun cancelScrobbleRequests() {
+        for (call in http.dispatcher.runningCalls() + http.dispatcher.queuedCalls()) {
+            if (call.request().url.encodedPath == "/weapi/feedback/weblog") call.cancel()
+        }
+    }
 
     private val http = OkHttpClient.Builder()
         .addInterceptor { chain ->
             if (!networkAllowed()) throw java.io.IOException("Music source disabled")
+            if (chain.request().url.encodedPath == "/weapi/feedback/weblog" && !scrobbleAllowed()) {
+                throw IOException("Listening history reporting disabled")
+            }
             chain.proceed(chain.request())
         }
         .proxy(Proxy.NO_PROXY)
@@ -559,13 +568,24 @@ class NeteaseClient(
             ).body.optInt("code") == 200
         }.getOrDefault(false)
 
-    // 0.1.17 第 13 项：听歌打卡（上游 scrobble 模块：/api/feedback/weblog，
-    // weapi，logs 是 JSON 字符串；失败返回 false，不抛异常——调用方静默）。
-    override suspend fun scrobble(id: Long, sourceId: Long, timeSeconds: Int): Boolean =
-        runCatching {
-            post("/api/feedback/weblog", obj("logs" to scrobbleLogsJson(id, sourceId, timeSeconds)), Crypto.WEAPI)
-                .body.optInt("code") == 200
-        }.getOrDefault(false)
+    // Existing report route, experimental; code 200 acknowledges the request, not history persistence.
+    override suspend fun scrobble(id: Long, sourceId: Long, timeSeconds: Int): Boolean {
+        val accountCookie = store.cookie
+        val hasLogin = accountCookie.split(';').any {
+            it.trim().startsWith("MUSIC_U=") && it.substringAfter('=').isNotBlank()
+        }
+        if (!networkAllowed() || !scrobbleAllowed() || !hasLogin || !cookies.has("MUSIC_U") ||
+            id <= 0 || timeSeconds <= 0
+        ) return false
+        return try {
+            post("/api/feedback/weblog", obj("logs" to scrobbleLogsJson(id, sourceId, timeSeconds)),
+                Crypto.WEAPI, expectedLoginCookie = accountCookie).body.optInt("code") == 200
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     // 第三轮第 12 项：歌手详情 / 热门歌曲 / 专辑列表 / 专辑详情。
     // artist_detail 上游模块未指定 crypto，实测 weapi 可用（2026-11-21，

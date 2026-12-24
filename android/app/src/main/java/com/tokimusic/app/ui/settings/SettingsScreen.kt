@@ -974,20 +974,28 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
     // lyricsSection），通用页不再有这一行；偏好 key 不变。
     // 0.1.17 第 13 项：听歌记录上报开关（默认开，用户 2026-11-25 定）。
     item {
-        var scrobble by remember { mutableStateOf(vm.store.scrobbleEnabled) }
-        SettingsSubCard(onClick = { val nv = !scrobble; scrobble = nv; vm.store.scrobbleEnabled = nv }) {
+        val scrobble by vm.scrobbleEnabled.collectAsState()
+        SettingsSubCard(onClick = { vm.setScrobbleEnabled(!scrobble) }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TokiSwitch(
                     checked = scrobble,
-                    onCheckedChange = { scrobble = it; vm.store.scrobbleEnabled = it },
+                    onCheckedChange = vm::setScrobbleEnabled,
                 )
             }
         }
     }
     item {
+        val status by vm.scrobbleStatus.collectAsState()
         TokiText(
-            stringResource(R.string.settings_scrobble_desc),
+            stringResource(R.string.settings_scrobble_desc) + "\n" + stringResource(when (status) {
+                com.tokimusic.app.ui.ScrobbleStatus.Disabled -> R.string.scrobble_disabled
+                com.tokimusic.app.ui.ScrobbleStatus.Unavailable -> R.string.scrobble_unavailable
+                com.tokimusic.app.ui.ScrobbleStatus.Waiting -> R.string.scrobble_waiting
+                com.tokimusic.app.ui.ScrobbleStatus.Sending -> R.string.scrobble_sending
+                com.tokimusic.app.ui.ScrobbleStatus.Accepted -> R.string.scrobble_accepted
+                com.tokimusic.app.ui.ScrobbleStatus.Unconfirmed -> R.string.scrobble_unconfirmed
+            }),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

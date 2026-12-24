@@ -149,6 +149,10 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
             detail = runCatching { vm.playlistDetail(playlistId) }.onFailure { loadError = true }.getOrNull()
         }
     }
+    // Save only a detail the user actually opened (not background prefetch).
+    LaunchedEffect(playlistId, detail?.first) {
+        detail?.first?.takeIf { !loadError && it.id == playlistId }?.let(vm::recordRecentExplorePlaylist)
+    }
     val (pl, tracks) = detail ?: (Playlist(playlistId, stringResource(R.string.common_loading)) to emptyList())
     // 0.1.21 播放门控的展示侧：源开关 / 本地登记变化时重算每首的
     // 不可播标注；可播子集保持原序（播放全部 / 点播都只走子集，

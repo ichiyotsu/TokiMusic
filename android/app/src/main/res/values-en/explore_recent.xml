@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="explore_filter_recent">Recent</string>
+    <string name="explore_recent_songs">Recently played songs</string>
+    <string name="explore_recent_playlists">Recent playlists</string>
+    <string name="explore_recent_empty">No recent activity</string>
+</resources>

@@ -216,7 +216,7 @@ jobs:
           gh release create "$TAG" "release/$ASSET" \
             --target "$GITHUB_SHA" --title "$EXPECTED_VERSION_NAME" \
             --draft --prerelease --latest=false \
-            --notes $'恢复主页网易云与 QQ 的四张推荐卡原有设计；探索分类改为悬浮胶囊。小型唱片歌单卡沿用原字号、封面和边距，作者置上，真实曲目数字与标题同行，超长标题在数字前渐隐。默认头像灰色渐变并缩小图标，自定义头像支持预览、拖动与缩放裁切，确认后保存。QQ 账户核验、资料库读取和播放权限分离，播放失败不再误清登录状态；局部资料读取失败支持保留和重试。悬浮歌词贴合状态栏下沿的系统安全区域，修复定位和边缘裁切；保留系统媒体歌词。\n\n自动化测试与构建通过。QQ 实际账号播放和手机视觉仍需实机确认；测试包可能包含 Bug，普通使用者建议常规版。'
+            --notes $'恢复主页网易云与 QQ 的四张推荐卡原有设计；探索分类改为悬浮胶囊。小型唱片歌单卡沿用原字号、封面和边距，作者置上，真实曲目数字与标题同行，超长标题在数字前渐隐。默认头像灰色渐变并缩小图标，自定义头像支持预览、拖动与缩放裁切，确认后保存。QQ 账户核验、资料库读取和播放权限分离，播放失败不再误清登录状态；局部资料读取失败支持保留和重试。悬浮歌词贴合状态栏下沿的系统安全区域，修复定位和边缘裁切；保留系统媒体歌词。回忆封面采用原有 Inter 字体自适应日期，探索首分类改为最近（播放、歌单、添加），更多弹窗内外圆角与间距统一。网易云听歌上报仅累计实际收听，区分请求确认与未确认，关闭或退出时停止上报；真实平台历史入库仍待确认。\n\n自动化测试与构建通过。QQ 实际账号播放和手机视觉仍需实机确认；测试包可能包含 Bug，普通使用者建议常规版。'
           gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets \
             | jq -e --arg name "$EXPECTED_VERSION_NAME" --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" \
             '.isDraft and .isPrerelease and .name == $name and .tagName == $tag and (.assets | length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'

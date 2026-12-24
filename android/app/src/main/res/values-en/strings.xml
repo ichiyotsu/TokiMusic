@@ -67,7 +67,13 @@
 
     <!-- Settings · General -->
     <string name="settings_scrobble">Report listening history</string>
-    <string name="settings_scrobble_desc">When on, songs you play are synced to your NeteaseMusic listening history. Only songs from this source are reported, and login is required.</string>
+    <string name="settings_scrobble_desc">Experimental: reports actual playback only to NeteaseMusic with the source enabled, verified sign-in and internet access. History persistence is not verified.</string>
+    <string name="scrobble_disabled">Reporting off</string>
+    <string name="scrobble_unavailable">Unavailable (source, sign-in and internet required)</string>
+    <string name="scrobble_waiting">Waiting for eligible playback</string>
+    <string name="scrobble_sending">Sending report</string>
+    <string name="scrobble_accepted">Last request acknowledged; history persistence not verified</string>
+    <string name="scrobble_unconfirmed">Last request failed or unconfirmed; not retried</string>
     <string name="settings_algo_unavailable">Algorithmic recommendations unavailable</string>
     <string name="settings_algo">Algorithmic recommendations</string>
     <string name="settings_algo_desc">Off: source default order. On: reordered to your taste; records stay on-device.</string>

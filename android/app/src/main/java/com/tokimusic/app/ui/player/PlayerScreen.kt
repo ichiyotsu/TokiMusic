@@ -197,6 +197,9 @@ import com.tokimusic.app.player.queueRowState
 import com.tokimusic.app.player.QueueRowState
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.SegmentPosition
+import com.tokimusic.app.ui.components.SettingsCardCornerRadius
+import com.tokimusic.app.ui.components.SheetGripHeight
+import com.tokimusic.app.ui.components.SheetGripThickness
 import com.tokimusic.app.ui.components.predictiveBackTransform
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.components.EqualizerBars
@@ -3060,6 +3063,7 @@ internal fun MoreSheet(
             pageTint = palette.container,
             initiallyExpanded = true,
             quickEntrance = true,
+            cornerRadius = SettingsCardCornerRadius + PopupEdgeInset,
         ) {
             Box(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -3088,9 +3092,12 @@ private fun MoreSheetPanelContent(
     onListenTogether: () -> Unit,
     onOpenLyrics: (() -> Unit)?,
 ) {
-    // One rhythm for the space after the grip, between sections, and below the last card.
-    val panelInset = 24.dp
-    Column(Modifier.padding(panelInset)) {
+    // The centered grip already supplies half its free height below the visible bar.
+    // Include that space in the same inset used at the sides, between groups, and below.
+    val panelInset = PopupEdgeInset
+    val gripBottomGap = (SheetGripHeight - SheetGripThickness) / 2f
+    val topInset = (panelInset - gripBottomGap).coerceAtLeast(0.dp)
+    Column(Modifier.padding(start = panelInset, end = panelInset, top = topInset, bottom = panelInset)) {
         MoreSheetCard(SegmentPosition.Single) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 MoreSheetActionCell(
@@ -3217,7 +3224,7 @@ fun formatPublishDate(epochMs: Long): String {
 /**
  * 「更多」面板的分组卡（本轮 0124 第 4 项）：与「我的」页同组件
  * TokiSettingsCard，只是底色用半透明 surfaceContainer 压在主题色
- * 玻璃上、横向边距 0（面板列已留 24dp，与标题行同口径——第 8 项）。
+ * 玻璃上、横向边距 0（面板列统一使用 PopupEdgeInset）。
  */
 @Composable
 private fun MoreSheetCard(

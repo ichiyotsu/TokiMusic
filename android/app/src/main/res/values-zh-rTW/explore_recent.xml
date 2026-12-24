@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="explore_filter_recent">最近</string>
+    <string name="explore_recent_songs">最近播放的歌曲</string>
+    <string name="explore_recent_playlists">最近的歌單</string>
+    <string name="explore_recent_empty">暫無記錄</string>
+</resources>

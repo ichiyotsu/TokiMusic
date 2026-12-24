@@ -28,7 +28,8 @@ class TokiMusicApplication : Application(), coil.ImageLoaderFactory {
         com.tokimusic.app.data.AppStrings.init(this)
         TokiUiHolder.load(this)
         store = SettingsStore(this)
-        api = NeteaseClient(store, networkAllowed = { store.neteaseEnabled })
+        api = NeteaseClient(store, networkAllowed = { store.neteaseEnabled },
+            scrobbleAllowed = { store.scrobbleEnabled })
         qqClient = QqClient(store, networkAllowed = { store.qqEnabled })
         player = PlayerController(this)
         playbackFavorites = com.tokimusic.app.player.PlaybackFavorites(store, api)

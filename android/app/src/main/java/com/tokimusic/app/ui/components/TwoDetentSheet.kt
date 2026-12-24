@@ -63,8 +63,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 internal const val PartialSheetOffset = 1f / 3f
-private val SheetGripHeight = 28.dp
-private val SheetShape = RoundedCornerShape(PopupCornerRadius)
+internal val SheetGripHeight = 28.dp
+internal val SheetGripThickness = 4.dp
 
 /** A quick, linear rise with a short velocity taper and no bounce. */
 internal fun quickSheetEntranceFraction(fraction: Float): Float {
@@ -122,6 +122,7 @@ fun TokiFloatingGlassSheet(
     initiallyExpanded: Boolean = false,
     quickEntrance: Boolean = false,
     gripHeight: Dp = SheetGripHeight,
+    cornerRadius: Dp = PopupCornerRadius,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val popupHaze = hazeState ?: LocalPopupBackdrop.current
@@ -143,6 +144,7 @@ fun TokiFloatingGlassSheet(
             initiallyExpanded = initiallyExpanded,
             quickEntrance = quickEntrance,
             gripHeight = gripHeight,
+            cornerRadius = cornerRadius,
             background = if (popupHaze == null) Modifier.background(MaterialTheme.colorScheme.surface)
                 else tokiSheetGlassModifier(popupHaze, pageTint),
             content = content,
@@ -162,6 +164,7 @@ private fun TokiTwoDetentSheet(
     initiallyExpanded: Boolean,
     quickEntrance: Boolean,
     gripHeight: Dp,
+    cornerRadius: Dp,
     background: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -327,7 +330,7 @@ private fun TokiTwoDetentSheet(
                         end = if (padRegion && direction == androidx.compose.ui.unit.LayoutDirection.Rtl) PopupEdgeInset else end,
                         bottom = bottom)
                     .height(panelHeight)
-                    .clip(SheetShape)
+                    .clip(RoundedCornerShape(cornerRadius))
                     .then(background)
                     .nestedScroll(nested)
                     .draggable(
@@ -339,7 +342,7 @@ private fun TokiTwoDetentSheet(
             ) {
                 Box(Modifier.fillMaxWidth().height(gripHeight), contentAlignment = Alignment.Center) {
                     Box(
-                        Modifier.size(32.dp, 4.dp).background(
+                        Modifier.size(32.dp, SheetGripThickness).background(
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                             RoundedCornerShape(2.dp),
                         ),
