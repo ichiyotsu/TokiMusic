@@ -17,6 +17,18 @@ class MotionTest {
     private val eps = 1e-4f
 
     @Test
+    fun navLensSlotIsStableAcrossWindowSizesAndClampsToItems() {
+        val slot = navLensSlot(150f, 100f, 3)
+        assertEquals(1.5f, slot, eps)
+        assertEquals(slot, navLensSlot(75f, 50f, 3), eps)
+        assertEquals(100f, navLensTranslationPx(slot, 100f), eps)
+        assertEquals(50f, navLensTranslationPx(slot, 50f), eps)
+        assertEquals(0.5f, navLensSlot(-50f, 100f, 3), eps)
+        assertEquals(2.5f, navLensSlot(500f, 100f, 3), eps)
+        assertEquals(0.5f, navLensSlot(100f, 0f, 3), eps)
+    }
+
+    @Test
     fun cirroStiffnessFollowsDurationFormula() {
         // stiffness = (2π/(durationMs/1000))²；主力 300ms ≈ 438.6。
         assertEquals(438.6f, TokiMotion.cirroStiffness(300), 0.5f)

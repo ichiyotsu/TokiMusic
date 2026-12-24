@@ -70,37 +70,28 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         get() = showRomajiState.value
         set(v) { showRomajiState.value = v; prefs.edit().putBoolean("show_romaji", v).apply() }
     private val showRomajiState = androidx.compose.runtime.mutableStateOf(prefs.getBoolean("show_romaji", false))
-    /** 歌词距离模糊开关（本轮 0124 第 17 项，放在「更多」面板的歌词
-     * 设定组）：关时只关距离模糊（远处行保持清晰），位置淡化带的
-     * alpha 淡化、逐字扫光、平滑滚动等其余效果不受影响。默认开
-     * （保持既有观感）。状态驱动，与其他歌词开关同口径。 */
-    private val playerCoverLayoutState = androidx.compose.runtime.mutableIntStateOf(prefs.getInt("player_layout_cover", 0).coerceIn(0, 1))
-    var playerCoverLayout: Int
-        get() = playerCoverLayoutState.intValue
+    // One atomic theme setting replaces three independent layout selectors.
+    private val playerThemeState = androidx.compose.runtime.mutableStateOf(
+        PlayerTheme.resolve(
+            prefs.getString("player_theme", null),
+            prefs.getInt("player_layout_cover", 0),
+            prefs.getInt("player_layout_controls", 0),
+            prefs.getInt("player_layout_lyrics", 0),
+        ).also { selected ->
+            if (prefs.getString("player_theme", null) != selected.storageKey) {
+                prefs.edit().putString("player_theme", selected.storageKey).apply()
+            }
+        },
+    )
+    var playerTheme: PlayerTheme
+        get() = playerThemeState.value
         set(value) {
-            val layout = value.coerceIn(0, 1)
-            playerCoverLayoutState.intValue = layout
-            prefs.edit().putInt("player_layout_cover", layout).apply()
+            if (playerThemeState.value == value) return
+            playerThemeState.value = value
+            prefs.edit().putString("player_theme", value.storageKey).apply()
         }
 
-    private val playerControlsLayoutState = androidx.compose.runtime.mutableIntStateOf(prefs.getInt("player_layout_controls", 0).coerceIn(0, 1))
-    var playerControlsLayout: Int
-        get() = playerControlsLayoutState.intValue
-        set(value) {
-            val layout = value.coerceIn(0, 1)
-            playerControlsLayoutState.intValue = layout
-            prefs.edit().putInt("player_layout_controls", layout).apply()
-        }
-
-    private val playerLyricsLayoutState = androidx.compose.runtime.mutableIntStateOf(prefs.getInt("player_layout_lyrics", 0).coerceIn(0, 1))
-    var playerLyricsLayout: Int
-        get() = playerLyricsLayoutState.intValue
-        set(value) {
-            val layout = value.coerceIn(0, 1)
-            playerLyricsLayoutState.intValue = layout
-            prefs.edit().putInt("player_layout_lyrics", layout).apply()
-        }
-
+    /** Distance blur is independent from theme selection. */
     var lyricDistanceBlur: Boolean
         get() = lyricDistanceBlurState.value
         set(v) { lyricDistanceBlurState.value = v; prefs.edit().putBoolean("lyric_distance_blur", v).apply() }

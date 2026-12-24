@@ -9,4 +9,7 @@
     <string name="design_shared_transition_hint">在手機版「探索」點開推薦歌單時，卡片會展開為詳細資料頁。開啟「減少動態效果」時不播放。</string>
     <string name="design_accent_hex">HEX（#RRGGBB）</string>
     <string name="design_accent_default">恢復預設主色</string>
+    <string name="design_appearance_group">外觀</string>
+    <string name="design_theme_toki_desc">經典封面、原版控制項與歌詞配置</string>
+    <string name="design_theme_ins_desc">沉浸式封面、放大控制項與全螢幕歌詞</string>
 </resources>

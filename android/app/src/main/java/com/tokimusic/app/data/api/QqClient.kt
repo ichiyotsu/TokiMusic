@@ -10,6 +10,7 @@ import com.tokimusic.app.data.model.QqPlaylistIds
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.qqArtistId
 import com.tokimusic.app.data.model.qqSongId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -220,6 +221,14 @@ internal fun qqIsAuthExpiredCode(code: Int): Boolean = code == 1000 || code == 1
 
 /** QQ profile (from GetLoginUserInfo; response shape is only loosely modelled — see [QqClient.getLoginUserInfo]). */
 data class QqProfile(val nickname: String, val avatarUrl: String?, val musicId: String)
+
+/** A profile request is authoritative only for success or explicit auth rejection. */
+sealed interface QqSessionCheck {
+    data class Valid(val profile: QqProfile) : QqSessionCheck
+    data object Expired : QqSessionCheck
+    data object NoCredential : QqSessionCheck
+    data object Unverified : QqSessionCheck
+}
 
 /** Anonymous Android session (GetSession) — its uid/sid ride in the QQLogin comm. */
 private data class QqSession(val uid: String, val sid: String)
@@ -577,18 +586,31 @@ class QqClient(
      * Returns null when there is no credential or the server says the
      * credential is dead (caller maps that to Expired).
      */
-    suspend fun getLoginUserInfo(): QqProfile? {
-        val musicId = store.qqMusicId
-        val musicKey = store.qqMusicKey
-        if (musicId.isBlank() || musicKey.isBlank()) return null
-        val credential = QqCredential(musicId, musicKey)
-        val resp = cgi(
-            module = "music.UserInfo.userInfoServer",
-            method = "GetLoginUserInfo",
-            param = null,
-            credential = credential,
-        )
-        if (resp.optInt("code", -1) != 0) return null
+    suspend fun getLoginUserInfo(): QqProfile? =
+        (checkSession() as? QqSessionCheck.Valid)?.profile
+
+    /**
+     * Keep the stored identity (including str_musicid) intact. A service error,
+     * missing code, invalid response or network interruption is not proof of expiry.
+     */
+    suspend fun checkSession(): QqSessionCheck {
+        val credential = storedCredential() ?: return QqSessionCheck.NoCredential
+        val musicId = credential.musicId
+        val resp = try {
+            cgi(
+                module = "music.UserInfo.userInfoServer",
+                method = "GetLoginUserInfo",
+                param = null,
+                credential = credential,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return QqSessionCheck.Unverified
+        }
+        val code = resp.optInt("code", -1)
+        if (qqIsAuthExpiredCode(code)) return QqSessionCheck.Expired
+        if (code != 0) return QqSessionCheck.Unverified
         val data = resp.optJSONObject("data") ?: resp
         val nickname = firstString(data, "NickName", "nick", "nickname", "Nick", "name")
             ?: firstString(data.optJSONObject("userinfo"), "NickName", "nick", "nickname", "Nick", "name")
@@ -602,7 +624,7 @@ class QqClient(
         captureEncryptUin(data)
         captureEncryptUin(data.optJSONObject("userinfo"))
         captureEncryptUin(data.optJSONObject("userInfo"))
-        return QqProfile(nickname, avatar?.takeIf { it.isNotBlank() }, musicId)
+        return QqSessionCheck.Valid(QqProfile(nickname, avatar?.takeIf { it.isNotBlank() }, musicId))
     }
 
     /** 读出对象里的加密 UIN（encryptUin / EncryptUin / encrypted_uin /
@@ -678,25 +700,11 @@ class QqClient(
         }.isSuccess
     }
 
-    /**
-     * 凭证存活三态检查（0147；L-1124 check_expired 同语义：
-     * GetLoginUserInfo 的 code != 0 即判死）：true = 服务端明确判
-     * 死，false = 有效，null = 无凭证或网络/解析失败定不了性。
-     * [getLoginUserInfo] 把业务码与异常一律吞成 null，区分不了
-     * 「凭证死了」和「暂时没网」——本检查单独读 code，供登录态
-     * 自检把死凭证标成 Expired 而不是继续装作已登录。
-     */
-    suspend fun credentialDead(): Boolean? {
-        val credential = storedCredential() ?: return null
-        val resp = runCatching {
-            cgi(
-                module = "music.UserInfo.userInfoServer",
-                method = "GetLoginUserInfo",
-                param = null,
-                credential = credential,
-            )
-        }.getOrNull() ?: return null
-        return resp.optInt("code", 0) != 0
+    /** Compatibility tri-state: null means that authentication could not be verified. */
+    suspend fun credentialDead(): Boolean? = when (checkSession()) {
+        is QqSessionCheck.Valid -> false
+        QqSessionCheck.Expired -> true
+        QqSessionCheck.NoCredential, QqSessionCheck.Unverified -> null
     }
 
     /** Cached session, fetching one (best effort) the first time. */

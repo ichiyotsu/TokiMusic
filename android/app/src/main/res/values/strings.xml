@@ -593,19 +593,7 @@
     <string name="home_legacy_migration_open">打开旧版</string>
     <string name="action_enable_status_lyrics">开启状态栏歌词</string>
     <string name="action_disable_status_lyrics">关闭状态栏歌词</string>
-    <string name="player_layout_cover">封面</string>
-    <string name="player_layout_controls">控件</string>
-    <string name="player_layout_lyrics">歌词</string>
-    <string name="player_layout_ins" translatable="false">ins</string>
-    <string name="player_layout_page">第 %1$d 套，共 %2$d 套</string>
-    <string name="player_layout_demo">正在播放</string>
-    <string name="player_layout_sub">播放器预览</string>
-    <string name="player_layout_page_title">播放器</string>
-    <string name="player_layout_apply">应用</string>
-    <string name="player_layout_demo_lyric">跟着节奏，唱着同一首歌</string>
     <string name="settings_system_media_lyrics">系统媒体歌词</string>
     <string name="settings_system_media_lyrics_desc">开启后，系统媒体卡片的歌名栏会显示当前歌词。</string>
     <string name="settings_system_lyrics_group">在系统中显示</string>
-    <string name="player_layout_player_home">播放器主页</string>
-    <string name="player_layout_lyrics_page">歌词页</string>
 </resources>

@@ -429,3 +429,12 @@ fun thumbVelocityDeform(velocityFraction: Float): Pair<Float, Float> {
 /** 当前播放行判定（状态即形状）：同源同 id 才算当前行（QQ 合成 id 与网易云 id 空间不混）。 */
 fun isCurrentSongId(songId: Long, songSource: String, currentId: Long?, currentSource: String?): Boolean =
     currentId != null && songId == currentId && songSource == currentSource
+
+// A navigation lens uses item coordinates, independent of orientation, density or window width.
+internal fun navLensSlot(positionPx: Float, itemWidthPx: Float, itemCount: Int): Float {
+    if (itemWidthPx <= 0f || itemCount <= 0) return 0.5f
+    return (positionPx / itemWidthPx).coerceIn(0.5f, itemCount - 0.5f)
+}
+
+internal fun navLensTranslationPx(slot: Float, itemWidthPx: Float): Float =
+    (slot - 0.5f) * itemWidthPx.coerceAtLeast(0f)

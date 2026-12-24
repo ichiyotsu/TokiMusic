@@ -4,4 +4,7 @@
     <string name="settings_source_disabled">未啟用</string>
     <string name="settings_source_login_expired">登入已過期</string>
     <string name="settings_source_no_import">尚未匯入指令碼</string>
+    <string name="settings_source_session_unverified">暫時無法驗證登入</string>
+    <string name="settings_source_session_checking">正在驗證登入狀態</string>
+    <string name="settings_source_session_retry">重新驗證</string>
 </resources>

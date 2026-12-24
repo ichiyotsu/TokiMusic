@@ -153,7 +153,8 @@ import com.tokimusic.app.player.clampFloatingHorizontalFraction
 import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
 import com.tokimusic.app.ui.AppViewModel
-import com.tokimusic.app.ui.player.PlayerLayoutEditorDialog
+import com.tokimusic.app.data.PlayerTheme
+import com.tokimusic.app.data.SettingsStore
 import com.tokimusic.app.ui.AuthState
 import com.tokimusic.app.data.model.MusicSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -291,7 +292,6 @@ fun SettingsPage(
     active: Boolean,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
-    var showLayoutEditor by remember { mutableStateOf(false) }
     // 0.1.16 第 2 条：一级页各板块首次淡入上浮只播一次——播过的组
     // 记在这里（「我的」页面作用域）；二级页切换会重建 LazyColumn，回来
     // 时已播过的组直接显示（切换本身已有 AnimatedContent 过渡）。
@@ -419,9 +419,7 @@ fun SettingsPage(
                             onRequestConfirm = { sourceConfirm = it },
                         )
                         SettingsSub.Storage -> storageSection(vm)
-                        SettingsSub.Personalize -> personalizeSection(theme, onTheme) {
-                            showLayoutEditor = true
-                        }
+                        SettingsSub.Personalize -> personalizeSection(vm.store, theme, onTheme)
                         SettingsSub.Playback -> {
                             item { DesignHeading(stringResource(R.string.settings_audio)) }
                             audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
@@ -471,9 +469,6 @@ fun SettingsPage(
                 // 0.1.16 第 2 条：登录弹窗移出 LazyColumn——之前是零高度的
                 // list item，spacedBy(12.dp) 下会在列表底多出空隙；
                 // AlertDialog 是独立窗口，放哪里渲染都一样。
-                if (showLayoutEditor && activeSub == SettingsSub.Personalize) {
-                    PlayerLayoutEditorDialog(vm, onDismiss = { showLayoutEditor = false })
-                }
                 if (showLogin) LoginDialog(vm) { showLogin = false }
                 if (showQqLogin) QqSmsLoginDialog(vm, onDismiss = { showQqLogin = false })
                 // 第六轮第 19 项：开关 / 退出登录的二次确认弹窗（AlertDialog，
@@ -790,6 +785,15 @@ private fun LazyListScope.sourceSections(
             },
             loggedIn = qqLoggedIn,
             expired = qqAuthState == AuthState.Expired,
+            statusOverride = when {
+                !qqLoggedIn -> null
+                qqAuthState == AuthState.Offline -> R.string.settings_source_session_unverified
+                qqAuthState == AuthState.Unknown -> R.string.settings_source_session_checking
+                else -> null
+            },
+            onVerify = if (qqLoggedIn && (qqAuthState == AuthState.Offline || qqAuthState == AuthState.Unknown)) {
+                { vm.refreshQqSession(); Unit }
+            } else null,
             enabled = qqEnabled,
             onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
             onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
@@ -1109,15 +1113,36 @@ private fun AboutInfoCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
+    store: SettingsStore,
     theme: ThemePreferences,
     onTheme: (ThemePreferences) -> Unit,
-    onOpenPlayerLayouts: () -> Unit,
 ) {
-    item {
-        SubRow(stringResource(R.string.player_layout_page_title), onClick = onOpenPlayerLayouts,
-            position = SegmentPosition.Single)
-    }
     item { DesignHeading(stringResource(R.string.design_theme_group)) }
+    item {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PlayerTheme.entries.forEachIndexed { index, option ->
+                val selected = store.playerTheme == option
+                SettingsSubCard(positionOf(index, PlayerTheme.entries.size), onClick = { store.playerTheme = option }) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(selected = selected, onClick = null)
+                        Column(Modifier.weight(1f)) {
+                            TokiText(option.label, style = MaterialTheme.typography.titleMedium)
+                            TokiText(
+                                stringResource(if (option.isIns) R.string.design_theme_ins_desc else R.string.design_theme_toki_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    item { DesignHeading(stringResource(R.string.design_appearance_group)) }
     item {
         var picker by remember { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1838,6 +1863,8 @@ private fun SourceRow(
     onToggle: (Boolean) -> Unit,
     onLogout: () -> Unit,
     onLogin: () -> Unit,
+    @StringRes statusOverride: Int? = null,
+    onVerify: (() -> Unit)? = null,
 ) {
     MusicSourceCard(
         title = name,
@@ -1854,7 +1881,7 @@ private fun SourceRow(
         },
     ) {
         TokiText(
-            stringResource(when {
+            stringResource(statusOverride ?: when {
                 expired -> R.string.settings_source_login_expired
                 loggedIn -> R.string.settings_logged_in
                 else -> R.string.settings_not_logged_in
@@ -1865,6 +1892,9 @@ private fun SourceRow(
             TokiText(it, style = MaterialTheme.typography.bodySmall)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onVerify != null) TextButton(onClick = onVerify) {
+                TokiText(stringResource(R.string.settings_source_session_retry))
+            }
             if (!loggedIn || expired) TextButton(onClick = onLogin) {
                 SourceActionIcon(Icons.AutoMirrored.Rounded.Login)
                 TokiText(stringResource(R.string.settings_login))

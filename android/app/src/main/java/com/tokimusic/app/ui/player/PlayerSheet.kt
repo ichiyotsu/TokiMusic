@@ -498,7 +498,7 @@ fun PlayerSheet(
                             onLyricsFromMoreHandled = onLyricsFromMoreHandled,
                             queueStage = queueStage,
                             onQueueStageChange = onQueueStageChange,
-                            coverOverlayActive = overlayActive && !(vm.store.playerCoverLayout == 1 && coverAnchor == PlayerCoverAnchor.Big) && !(vm.store.playerLyricsLayout == 1 && coverAnchor == PlayerCoverAnchor.Hidden),
+                            coverOverlayActive = overlayActive && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Big) && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Hidden),
                             sheetMode = true,
                             statusBarTopInset = statusInset,
                             onCoverAnchor = { if (it != coverAnchor) coverAnchorName = it.name },
@@ -581,7 +581,7 @@ fun PlayerSheet(
             // The flight lives above the sheet: its image is measured once at a
             // stable size, then moved/scaled during placement. Keep constraint-
             // based cropping for the potentially rectangular Home origin.
-            if (sheetActive && overlayActive && !(vm.store.playerCoverLayout == 1 && coverAnchor == PlayerCoverAnchor.Big) && !(vm.store.playerLyricsLayout == 1 && coverAnchor == PlayerCoverAnchor.Hidden)) Box(
+            if (sheetActive && overlayActive && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Big) && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Hidden)) Box(
                 Modifier.fillMaxSize()
                     .layout { measurable, _ ->
                         val imageSize = maxOf(

@@ -2,55 +2,30 @@ package com.tokimusic.app.data.model
 /** Music source (sixth round, item 19/20 + QQ playback + local player): the two login sources, plus LOCAL (device files, no network). */
 enum class MusicSource { NETEASE, QQ, YOUTUBEMUSIC, LOCAL }
 
-/** Stable 64-bit id for a QQ song: QQ songmids are strings, but the app keys songs by Long id (queue, mediaId, url cache). FNV-1a 64 over "qq:$songmid" — deterministic across restarts, collision odds negligible; QQ songs never go through NetEase id-based APIs, so a synthetic id is safe. */
-fun qqSongId(songmid: String): Long {
-    var h = -3750763034362895579L // FNV-1a 64 offset basis (0xcbf29ce484222325)
-    for (b in "qq:$songmid".toByteArray(Charsets.UTF_8)) {
-        h = h xor (b.toLong() and 0xFF)
-        h *= 1099511628211L // FNV-1a 64 prime
+/** FNV-1a 64; keep the historical UTF-8 bytes and overflow to preserve persisted IDs. */
+private fun stableId(namespacedId: String): Long {
+    var h = -3750763034362895579L
+    for (byte in namespacedId.toByteArray(Charsets.UTF_8)) {
+        h = h xor (byte.toLong() and 0xFF)
+        h *= 1099511628211L
     }
     return h
 }
+
+/** Stable 64-bit id for a QQ song: QQ songmids are strings, but the app keys songs by Long id (queue, mediaId, url cache). FNV-1a 64 over "qq:$songmid" — deterministic across restarts, collision odds negligible; QQ songs never go through NetEase id-based APIs, so a synthetic id is safe. */
+fun qqSongId(songmid: String): Long = stableId("qq:$songmid")
 
 /** YouTube Music 歌曲的稳定合成 id（本轮 0124 第 19 项）：与 [qqSongId] 同族 FNV-1a 64，前缀 "yt:" 隔离命名空间；videoId 本身存 Song.sourceId。 */
-fun ytSongId(videoId: String): Long {
-    var h = -3750763034362895579L
-    for (b in "yt:$videoId".toByteArray(Charsets.UTF_8)) {
-        h = h xor (b.toLong() and 0xFF)
-        h *= 1099511628211L
-    }
-    return h
-}
+fun ytSongId(videoId: String): Long = stableId("yt:$videoId")
 
 /** Local-file song id (sixth round, batch 2, item 20): same FNV-1a 64 family as [qqSongId], different "local:" prefix so the two namespaces never collide. */
-fun localSongId(contentUri: String): Long {
-    var h = -3750763034362895579L
-    for (b in "local:$contentUri".toByteArray(Charsets.UTF_8)) {
-        h = h xor (b.toLong() and 0xFF)
-        h *= 1099511628211L
-    }
-    return h
-}
+fun localSongId(contentUri: String): Long = stableId("local:$contentUri")
 
 /** Stable 64-bit id for a QQ singer: same FNV-1a 64 family as [qqSongId], different "qqartist:" prefix so the namespaces never collide. */
-fun qqArtistId(singerMid: String): Long {
-    var h = -3750763034362895579L
-    for (b in "qqartist:$singerMid".toByteArray(Charsets.UTF_8)) {
-        h = h xor (b.toLong() and 0xFF)
-        h *= 1099511628211L
-    }
-    return h
-}
+fun qqArtistId(singerMid: String): Long = stableId("qqartist:$singerMid")
 
 /** Stable 64-bit id for a QQ album: same FNV-1a 64 family, "qqalbum:" prefix (cover-color cache key for QQ album pages). */
-fun qqAlbumId(albumMid: String): Long {
-    var h = -3750763034362895579L
-    for (b in "qqalbum:$albumMid".toByteArray(Charsets.UTF_8)) {
-        h = h xor (b.toLong() and 0xFF)
-        h *= 1099511628211L
-    }
-    return h
-}
+fun qqAlbumId(albumMid: String): Long = stableId("qqalbum:$albumMid")
 
 data class Artist(val id: Long, val name: String, val picUrl: String = "", val briefDesc: String = "", val musicSize: Int = 0, val albumSize: Int = 0, /** QQ singer mid (0.1.15 第 2 项：QQ 歌手页按 mid 路由；网易云歌手留空）。 */ val mid: String = "")
 data class Album(val id: Long, val name: String, val coverUrl: String = "", val artistText: String = "", val trackCount: Int = 0, /** QQ album mid (0.1.15 第 2 项：QQ 专辑页按 mid 路由；网易云专辑留空）。 */ val mid: String = "")
@@ -81,10 +56,16 @@ data class UserProfile(val uid: Long, val nickname: String, val avatarUrl: Strin
 data class RecordItem(val song: Song, val playCount: Int, val score: Int = 0)
 enum class PlaylistGroup(val title: String) { Liked("我喜欢的音乐"), Created("我创建的歌单"), Subscribed("我收藏的歌单") }
 fun groupPlaylists(all: List<Playlist>, myUid: Long): Map<PlaylistGroup, List<Playlist>> {
-    val liked = all.filter { it.name.contains("喜欢的音乐") }
-    // 0.1.15 资料库同步：QQ 自建歌单的 creatorId 是 QQ musicid，永远
-    // 不等于网易云 uid——不特殊处理会在双登录时从三个分组全漏掉。
-    val created = all.filter { it !in liked && !it.subscribed && (it.source == MusicSource.QQ || myUid == 0L || it.creatorId == myUid) }
-    val sub = all.filter { it !in liked && it.subscribed }
+    val liked = mutableListOf<Playlist>()
+    val created = mutableListOf<Playlist>()
+    val sub = mutableListOf<Playlist>()
+    // 喜欢优先于收藏；QQ creatorId 不等于网易云 uid，双登录时仍保留自建歌单。
+    for (playlist in all) {
+        when {
+            playlist.name.contains("喜欢的音乐") -> liked.add(playlist)
+            playlist.subscribed -> sub.add(playlist)
+            playlist.source == MusicSource.QQ || myUid == 0L || playlist.creatorId == myUid -> created.add(playlist)
+        }
+    }
     return linkedMapOf(PlaylistGroup.Liked to liked, PlaylistGroup.Created to created, PlaylistGroup.Subscribed to sub)
 }

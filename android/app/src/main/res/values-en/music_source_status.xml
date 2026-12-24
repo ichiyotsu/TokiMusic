@@ -4,4 +4,7 @@
     <string name="settings_source_disabled">Disabled</string>
     <string name="settings_source_login_expired">Sign-in expired</string>
     <string name="settings_source_no_import">No script imported</string>
+    <string name="settings_source_session_unverified">Sign-in could not be verified</string>
+    <string name="settings_source_session_checking">Verifying sign-in</string>
+    <string name="settings_source_session_retry">Retry verification</string>
 </resources>

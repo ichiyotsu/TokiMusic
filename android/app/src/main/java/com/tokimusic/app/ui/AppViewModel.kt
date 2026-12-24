@@ -14,6 +14,7 @@ import com.tokimusic.app.data.api.LyricPayload
 import com.tokimusic.app.data.api.QqClient
 import com.tokimusic.app.data.api.QqClient.QqArtist
 import com.tokimusic.app.data.api.QqProfile
+import com.tokimusic.app.data.api.QqSessionCheck
 import com.tokimusic.app.data.api.QqPhoneAuthResult
 import com.tokimusic.app.data.api.isValidCnPhone
 import com.tokimusic.app.data.api.QqSongUrlResult
@@ -35,6 +36,7 @@ import com.tokimusic.app.player.shuffleStartIndex
 import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SongActionsContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1564,48 +1566,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!ok && hadContent) _userMessage.value = AppStrings.getOrFallback(R.string.msg_refresh_failed, "刷新失败，请重试")
     }
 
-    /** 第六轮第 1 项：启动时校验 QQ 凭证（GetLoginUserInfo）；无凭证直接
-     * 回未登录，不发请求。 */
-    fun refreshQqSession() = viewModelScope.launch {
-        // 0.1.21：本地模式下不校验 QQ 会话（零联网）；登录态只看凭证。
-        if (isLocalModeNow()) {
-            _qqLoggedIn.value = store.qqMusicId.isNotBlank()
-            return@launch
-        }
-        val p = runCatching { qqClient.getLoginUserInfo() }.getOrNull()
-        // 0.1.13 第 4 项：登录态只看凭证——资料拉取失败也不把已登录
-        // 打回未登录（开关与已登录显示不依赖这次拉取）。
-        _qqLoggedIn.value = store.qqMusicId.isNotBlank()
-        if (p != null) {
-            _qqProfile.value = p; _qqAuthState.value = AuthState.LoggedIn
-            return@launch
-        }
-        _qqProfile.value = null
-        // 0147：资料拉不到再分两种——服务端明确判死（credentialDead
-        // 读业务码，网络失败返回 null 定不了性）：判死先自动刷新
-        // 一次自愈，刷新成功重拉资料；救不回来标 Expired（用户在
-        // 播放时也会撞到同口径提示）。定不了性维持 0.1.13 口径
-        // （LoggedOut 态、已登录显示不变），不误杀弱网用户。
-        val dead = if (store.qqMusicId.isNotBlank()) {
-            runCatching { qqClient.credentialDead() }.getOrNull()
-        } else {
-            null
-        }
-        _qqAuthState.value = if (dead == true) {
-            if (runCatching { qqClient.refreshCredential() }.getOrDefault(false)) {
-                val healed = runCatching { qqClient.getLoginUserInfo() }.getOrNull()
-                if (healed != null) {
-                    _qqProfile.value = healed
-                    AuthState.LoggedIn
-                } else {
-                    AuthState.Expired
-                }
-            } else {
-                AuthState.Expired
+    private var qqSessionCheckJob: Job? = null
+
+    /** Verify the stored QQ identity; only a confirmed rejection is an expired login. */
+    fun refreshQqSession(): Job {
+        qqSessionCheckJob?.cancel()
+        return viewModelScope.launch {
+            val hasCredential = store.qqMusicId.isNotBlank() && store.qqMusicKey.isNotBlank()
+            _qqLoggedIn.value = hasCredential
+            if (!hasCredential) {
+                _qqProfile.value = null
+                _qqAuthState.value = AuthState.LoggedOut
+                return@launch
             }
-        } else {
-            AuthState.LoggedOut
-        }
+            if (isLocalModeNow()) return@launch
+            val first = qqClient.checkSession()
+            val result = if (first == QqSessionCheck.Expired) {
+                // The old credential is explicitly dead; try the existing authorized
+                // refresh flow. A successful refresh still needs independent verification.
+                if (qqClient.refreshCredential()) qqClient.checkSession() else first
+            } else first
+            coroutineContext.ensureActive()
+            when (result) {
+                is QqSessionCheck.Valid -> {
+                    _qqProfile.value = result.profile
+                    _qqAuthState.value = AuthState.LoggedIn
+                }
+                QqSessionCheck.NoCredential -> {
+                    _qqProfile.value = null
+                    _qqLoggedIn.value = false
+                    _qqAuthState.value = AuthState.LoggedOut
+                }
+                QqSessionCheck.Expired -> {
+                    _qqProfile.value = null
+                    _qqAuthState.value = AuthState.Expired
+                }
+                QqSessionCheck.Unverified -> {
+                    // Keep the credential/profile; temporary service outages do not
+                    // change authentication into a rejected/expired credential.
+                    _qqAuthState.value = AuthState.Offline
+                }
+            }
+        }.also { qqSessionCheckJob = it }
     }
 
     private suspend fun validateNeteaseSession(): UserProfile? {
@@ -2781,6 +2783,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** Authentication does not change the source setting; the user chooses it in Mine. */
     private fun onQqLoginSuccess() {
+        _qqProfile.value = null
+        _qqAuthState.value = AuthState.Unknown
         _qqLoggedIn.value = true
         refreshQqSession()
         refreshHome()
@@ -2860,6 +2864,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 网易云登录不受影响。大排查 S7：退出后也刷新主页，否则 QQ
      * 歌单/新歌/排行榜的旧内容一直留在主页上（开关已关）。 */
     fun qqLogout() {
+        qqSessionCheckJob?.cancel()
         qqClient.clearSession(); _qqProfile.value = null; _qqAuthState.value = AuthState.LoggedOut
         _qqLoggedIn.value = false
         _qqLibrary.value = null; qqLibraryLoaded = false

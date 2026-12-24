@@ -95,4 +95,30 @@ class ModelsTest {
         assertEquals(listOf(neCreated), groups[PlaylistGroup.Created])
         assertEquals(listOf(neFav), groups[PlaylistGroup.Subscribed])
     }
+
+    @Test
+    fun stableIdsPreserveExistingUtf8HashesAcrossNamespaces() {
+        val key = "示例♪-42"
+        assertEquals(2706714862081785355L, qqSongId(key))
+        assertEquals(-7668040432822624522L, ytSongId(key))
+        assertEquals(-376971156367466402L, localSongId(key))
+        assertEquals(1296035552973828006L, qqArtistId(key))
+        assertEquals(4538752654916950344L, qqAlbumId(key))
+    }
+
+    @Test
+    fun playlistGroupingPreservesPrecedenceOrderDuplicatesAndUnknownOwners() {
+        val liked = Playlist(1, "我喜欢的音乐", subscribed = true)
+        val own = Playlist(2, "自建", creatorId = 42)
+        val other = Playlist(3, "别人自建", creatorId = 9)
+        val sub = Playlist(4, "收藏", subscribed = true)
+        val qq = Playlist(5, "QQ 自建", creatorId = 7, source = MusicSource.QQ)
+        val all = listOf(sub, other, own, liked, qq, own, liked)
+        val groups = groupPlaylists(all, 42)
+        assertEquals(PlaylistGroup.entries, groups.keys.toList())
+        assertEquals(listOf(liked, liked), groups[PlaylistGroup.Liked])
+        assertEquals(listOf(own, qq, own), groups[PlaylistGroup.Created])
+        assertEquals(listOf(sub), groups[PlaylistGroup.Subscribed])
+        assertEquals(listOf(other, own, qq, own), groupPlaylists(all, 0)[PlaylistGroup.Created])
+    }
 }

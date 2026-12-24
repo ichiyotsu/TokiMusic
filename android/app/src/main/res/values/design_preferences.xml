@@ -9,4 +9,7 @@
     <string name="design_shared_transition_hint">在手机版「发现」点开推荐歌单时，卡片会展开为详情页。开启「减少动效」时不播放。</string>
     <string name="design_accent_hex">HEX（#RRGGBB）</string>
     <string name="design_accent_default">恢复默认主色</string>
+    <string name="design_appearance_group">外观</string>
+    <string name="design_theme_toki_desc">经典封面、原版控件与歌词布局</string>
+    <string name="design_theme_ins_desc">沉浸式封面、放大控件和全屏歌词</string>
 </resources>

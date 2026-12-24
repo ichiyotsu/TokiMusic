@@ -1,7 +1,9 @@
 package com.tokimusic.app.ui
 
 import androidx.compose.animation.core.SpringSpec
+import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.LocalContentColor
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 
 /**
  * 一级区域（2026-12-11 大改版 Phase A）：主页 / 探索 / 媒体库 /
@@ -63,15 +66,16 @@ private fun Modifier.pressGlass(
     releaseSpec: () -> SpringSpec<Float>,
 ): Modifier {
     val pressed by interaction.collectIsPressedAsState()
+    val reduceMotion = LocalReduceMotion.current
     val expandScale = 1f + (1f - pressedScale) * 0.75f
     val scale by animateFloatAsState(
-        targetValue = if (pressed) expandScale else 1f,
-        animationSpec = if (pressed) TokiMotion.press() else releaseSpec(),
+        targetValue = if (pressed && !reduceMotion) expandScale else 1f,
+        animationSpec = if (reduceMotion) snap() else if (pressed) TokiMotion.press() else releaseSpec(),
         label = "pressGlassScale",
     )
     val highlight by animateFloatAsState(
         targetValue = if (pressed) TokiMotion.PRESS_HIGHLIGHT_ALPHA else 0f,
-        animationSpec = if (pressed) TokiMotion.highlightIn() else TokiMotion.highlightOut(),
+        animationSpec = if (reduceMotion) snap() else if (pressed) TokiMotion.highlightIn() else TokiMotion.highlightOut(),
         label = "pressGlassHighlight",
     )
     return this
@@ -113,26 +117,29 @@ private fun Modifier.pressContent(
     outSpec: () -> SpringSpec<Float>,
 ): Modifier {
     val pressed by interaction.collectIsPressedAsState()
+    val reduceMotion = LocalReduceMotion.current
     var held by remember { mutableStateOf(false) }
     var pressStartMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            pressStartMs = System.currentTimeMillis()
+    LaunchedEffect(pressed, reduceMotion) {
+        if (reduceMotion) {
+            held = false
+        } else if (pressed) {
+            pressStartMs = SystemClock.uptimeMillis()
             held = true
         } else if (held) {
-            val remain = minHoldMs - (System.currentTimeMillis() - pressStartMs)
+            val remain = minHoldMs - (SystemClock.uptimeMillis() - pressStartMs)
             if (remain > 0) delay(remain)
             held = false
         }
     }
     val scale by animateFloatAsState(
-        targetValue = if (held) pressedScale else 1f,
-        animationSpec = if (held) inSpec() else outSpec(),
+        targetValue = if (held && !reduceMotion) pressedScale else 1f,
+        animationSpec = if (reduceMotion) snap() else if (held) inSpec() else outSpec(),
         label = "pressContentScale",
     )
     val dim by animateFloatAsState(
         targetValue = if (pressed) dimAlpha else 0f,
-        animationSpec = if (pressed) TokiMotion.dimIn() else TokiMotion.dimOut(),
+        animationSpec = if (reduceMotion) snap() else if (pressed) TokiMotion.dimIn() else TokiMotion.dimOut(),
         label = "pressContentDim",
     )
     val dimColor = LocalContentColor.current

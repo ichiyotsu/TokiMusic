@@ -9,4 +9,7 @@
     <string name="design_shared_transition_hint">スマートフォンの「見つける」でおすすめプレイリストを開くと、カードが詳細画面に広がります。動きを減らす設定がオンの場合は再生しません。</string>
     <string name="design_accent_hex">HEX（#RRGGBB）</string>
     <string name="design_accent_default">既定のアクセントに戻す</string>
+    <string name="design_appearance_group">外観</string>
+    <string name="design_theme_toki_desc">クラシックなカバー、従来の操作と歌詞</string>
+    <string name="design_theme_ins_desc">没入型カバー、大きな操作ボタン、全画面歌詞</string>
 </resources>

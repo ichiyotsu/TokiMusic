@@ -4,4 +4,7 @@
     <string name="settings_source_disabled">無効</string>
     <string name="settings_source_login_expired">ログインの有効期限切れ</string>
     <string name="settings_source_no_import">スクリプト未インポート</string>
+    <string name="settings_source_session_unverified">ログイン状態を確認できません</string>
+    <string name="settings_source_session_checking">ログイン状態を確認中</string>
+    <string name="settings_source_session_retry">再確認</string>
 </resources>

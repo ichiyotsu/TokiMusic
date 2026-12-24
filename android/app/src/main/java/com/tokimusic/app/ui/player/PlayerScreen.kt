@@ -96,7 +96,6 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -785,9 +784,9 @@ fun PlayerScreen(
     onLyricsFromMoreHandled: () -> Unit = {},
 ) {
     val queueOpen = queueStage.isOpen
-    val fullScreenLyrics = !pad && vm.store.playerLyricsLayout == 1
-    val fullBleedCover = !pad && vm.store.playerCoverLayout == 1
-    val insTransport = vm.store.playerControlsLayout == 1
+    val insTransport = vm.store.playerTheme.isIns
+    val fullScreenLyrics = !pad && insTransport
+    val fullBleedCover = !pad && insTransport
     val state by vm.player.state.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
@@ -2934,12 +2933,11 @@ private fun QueueListRow(
 }
 
 internal enum class MoreSheetPage {
-    Menu, Player, Lyrics;
+    Menu, Lyrics;
 
-    fun parent(editor: PlayerLayoutEditorPage): MoreSheetPage? = when (this) {
+    fun parent(): MoreSheetPage? = when (this) {
         Menu -> null
         Lyrics -> Menu
-        Player -> if (editor == PlayerLayoutEditorPage.Overview) Menu else Player
     }
 }
 
@@ -2968,18 +2966,11 @@ internal fun MoreSheet(
         surfaceContainerHighest = palette.containerStrong,
         outline = palette.onContainer.copy(alpha = 0.55f),
     )
-    var page by rememberSaveable { mutableStateOf(MoreSheetPage.Menu) }
-    var editorPage by rememberSaveable { mutableStateOf(PlayerLayoutEditorPage.Overview) }
-    fun showMenu() {
-        page = MoreSheetPage.Menu
-        editorPage = PlayerLayoutEditorPage.Overview
-    }
-    val backToParent = page.parent(editorPage)?.let { parent ->
-        { if (parent == MoreSheetPage.Menu) showMenu() else editorPage = PlayerLayoutEditorPage.Overview }
-    }
+    var page by remember { mutableStateOf(MoreSheetPage.Menu) }
+    fun showMenu() { page = MoreSheetPage.Menu }
+    val backToParent = page.parent()?.let { { showMenu() } }
     MaterialTheme(colorScheme = scheme) {
-        // Each route measures its own sheet height; a short menu must not
-        // cap the preview pager or cut off the lyrics controls.
+        // Each route measures its own sheet height; keep the lyrics controls scrollable.
         key(page) {
             TokiFloatingGlassSheet(
                 onDismiss = onDismiss,
@@ -3002,12 +2993,8 @@ internal fun MoreSheet(
                         ) {
                             MoreSheetPanelContent(
                                 vm, onPlayNext, onListenTogether, onOpenLyrics,
-                                onOpenPlayerSettings = { page = MoreSheetPage.Player },
                                 onOpenLyricsSettings = { page = MoreSheetPage.Lyrics },
                             )
-                        }
-                        MoreSheetPage.Player -> Box(column.fillMaxHeight()) {
-                            PlayerLayoutEditorPanel(vm, editorPage, { editorPage = it }, { showMenu() }, popup = true)
                         }
                         MoreSheetPage.Lyrics -> Column(
                             column.verticalScroll(rememberScrollState()).reportFloatingSheetContentHeight(),
@@ -3030,7 +3017,6 @@ private fun MoreSheetPanelContent(
     onPlayNext: () -> Unit,
     onListenTogether: () -> Unit,
     onOpenLyrics: (() -> Unit)?,
-    onOpenPlayerSettings: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
 ) {
     // One rhythm for the space after the grip, between sections, and below the last card.
@@ -3044,7 +3030,7 @@ private fun MoreSheetPanelContent(
             MoreSheetActionRow(
                 Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
             )
-            if (vm.store.playerControlsLayout == 1) {
+            if (vm.store.playerTheme.isIns) {
                 val player by vm.player.state.collectAsState()
                 val likedIds by vm.likedIds.collectAsState()
                 val song = player.current
@@ -3063,9 +3049,6 @@ private fun MoreSheetPanelContent(
                     )
                 }
             }
-            MoreSheetRowDivider()
-            MoreSheetSubpageRow(Icons.Rounded.DashboardCustomize,
-                R.string.player_layout_page_title, onOpenPlayerSettings)
             MoreSheetRowDivider()
             MoreSheetSubpageRow(Icons.Rounded.FormatQuote,
                 R.string.player_lyrics_label, onOpenLyricsSettings)

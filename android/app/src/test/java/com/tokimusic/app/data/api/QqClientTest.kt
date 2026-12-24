@@ -109,6 +109,45 @@ class QqClientTest {
     }
 
     @Test
+    fun profileCheckKeepsFullStoredIdentity() = runBlocking {
+        loggedIn()
+        settings.qqStrMusicId = "original-string-id"
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{"nickname":"Example"}}}"""))
+        assertTrue(client.checkSession() is QqSessionCheck.Valid)
+        server.takeRequest() // GetSession
+        val profileRequest = server.takeRequest()
+        assertTrue(profileRequest.getHeader("Cookie").orEmpty().contains("qqmusic_uin=original-string-id"))
+    }
+
+    @Test
+    fun sessionCheckDistinguishesAuthRejectionFromUnknownResponse() = runBlocking {
+        loggedIn()
+        server.enqueue(json(sessionResponse()))
+        for (response in listOf(
+            """{"code":0,"req_0":{"code":10006,"data":{}}}""",
+            """{"code":0,"req_0":{"data":{}}}""",
+            """{"code":0,"req_0":{"code":40123,"data":{}}}""",
+        )) {
+            server.enqueue(json(response))
+            assertEquals(QqSessionCheck.Unverified, client.checkSession())
+        }
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertEquals(QqSessionCheck.Unverified, client.checkSession())
+        for (code in listOf(1000, 104400, 104401)) {
+            server.enqueue(json("""{"code":0,"req_0":{"code":$code,"data":{}}}"""))
+            assertEquals(QqSessionCheck.Expired, client.checkSession())
+        }
+        assertTrue(settings.qqMusicKey.isNotBlank())
+    }
+
+    @Test
+    fun sessionCheckWithoutCredentialDoesNotSendNetworkRequest() = runBlocking {
+        assertEquals(QqSessionCheck.NoCredential, client.checkSession())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun getLoginUserInfoReturnsNullOnDeadCredential() = runBlocking {
         settings.qqMusicId = "123456"
         settings.qqMusicKey = "KEY123"

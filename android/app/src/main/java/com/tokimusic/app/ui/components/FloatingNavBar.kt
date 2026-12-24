@@ -1,6 +1,7 @@
 package com.tokimusic.app.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -58,6 +59,9 @@ import com.tokimusic.app.ui.Dest
 import com.tokimusic.app.ui.pressScale
 import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
+import com.tokimusic.app.ui.theme.navLensSlot
+import com.tokimusic.app.ui.theme.navLensTranslationPx
 import com.tokimusic.app.ui.theme.tokiPillColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -116,7 +120,8 @@ fun FloatingNavBar(
     val density = LocalDensity.current
     // 三项等分：单项名义 64dp，窄屏按可用宽收缩不溢出。
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val itemWidth = minOf(64f, (screenWidthDp - 128f) / navEntries.size).dp
+    val itemWidth = minOf(64f, (screenWidthDp - 128f) / navEntries.size).coerceAtLeast(1f).dp
+    val reduceMotion = LocalReduceMotion.current
     val itemWidthPx = with(density) { itemWidth.toPx() }
     // 搜索页不在胶囊内：selectedIndex = -1 时指示器淡出（停在上次
     // 位置），不钳制到 0 跳回主页——Phase C 乱跳根源之一。
@@ -136,103 +141,119 @@ fun FloatingNavBar(
     // Animatable，拖拽在手势协程内顺序 snapTo 跟手，落位由单一
     // effect spring（中断保速）；果冻拉伸由中心速度在绘制期派生
     // （clamp 上限），无额外状态、无求导。
-    val centerAnim = remember { Animatable((lastSelectedIndex + 0.5f) * itemWidthPx) }
+    val centerAnim = remember { Animatable(lastSelectedIndex + 0.5f) }
     val liftAnim = remember { Animatable(0f) }
     val indicatorAlpha = remember { Animatable(if (selectedIndex >= 0) 1f else 0f) }
     var dragging by remember { mutableStateOf(false) }
-    var dragCenterPx by remember { mutableFloatStateOf(0f) }
+    var dragCenterSlot by remember { mutableFloatStateOf(0f) }
+    // Visible release position bridges the gesture and the single settle effect.
+    var pendingReleaseSlot by remember { mutableStateOf<Float?>(null) }
     val liftGen = remember { mutableIntStateOf(0) }
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentSelected by rememberUpdatedState(selectedIndex)
     val currentHaptic by rememberUpdatedState(haptic)
 
-    // 宽度变化（旋转/分屏）时按比例重锚中心，不跳位。
-    var prevItemWidthPx by remember { mutableFloatStateOf(itemWidthPx) }
-    LaunchedEffect(itemWidthPx) {
-        if (prevItemWidthPx > 0f && prevItemWidthPx != itemWidthPx) {
-            centerAnim.snapTo(centerAnim.value * itemWidthPx / prevItemWidthPx)
-        }
-        prevItemWidthPx = itemWidthPx
-    }
-    // 落位：单一 effect 驱动，selected/dragging 变化时旧动画被
-    // effect 重启干净取消，animateTo 保留当前速度不跳变。
-    LaunchedEffect(selectedIndex, dragging, itemWidthPx) {
-        if (!dragging && selectedIndex >= 0) {
-            centerAnim.animateTo((selectedIndex + 0.5f) * itemWidthPx, TokiMotion.lensLeadingEdge())
+    // Keep the center in normalized item coordinates. Rotation and multi-window
+    // resizing only change the px conversion, not the animation's state.
+    LaunchedEffect(selectedIndex, dragging, reduceMotion) {
+        if (!dragging) {
+            pendingReleaseSlot?.let { centerAnim.snapTo(it) }
+            pendingReleaseSlot = null
+            if (selectedIndex >= 0) {
+                if (reduceMotion) centerAnim.snapTo(selectedIndex + 0.5f)
+                else centerAnim.animateTo(selectedIndex + 0.5f, TokiMotion.lensLeadingEdge())
+            }
         }
     }
-    LaunchedEffect(selectedIndex) {
-        indicatorAlpha.animateTo(if (selectedIndex >= 0) 1f else 0f, TokiMotion.fade())
+    LaunchedEffect(selectedIndex, reduceMotion) {
+        indicatorAlpha.animateTo(if (selectedIndex >= 0) 1f else 0f,
+            if (reduceMotion) snap() else TokiMotion.fade())
+    }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) liftAnim.snapTo(0f)
     }
 
-    val lensGesture = Modifier.pointerInput(itemWidthPx) {
-        val firstCenter = 0.5f * itemWidthPx
-        val lastCenter = (navEntries.size - 0.5f) * itemWidthPx
-        awaitPointerEventScope {
-            while (true) {
-                val downEvent = awaitPointerEvent(PointerEventPass.Initial)
-                val down = downEvent.changes.firstOrNull { it.changedToDown() } ?: continue
-                val downTime = down.uptimeMillis
-                var upTime = downTime
-                val startX = down.position.x
-                var lastX = startX
-                var drag = false
-                var nearest = currentSelected.coerceAtLeast(0)
-                val gen = ++liftGen.intValue
-                scope.launch { liftAnim.animateTo(1f, TokiMotion.lensLift()) }
-                var finished = false
-                var canceled = false
-                while (!finished) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change == null) {
-                        finished = true
-                        canceled = true
-                        break
+    val lensGesture = Modifier.pointerInput(itemWidthPx, reduceMotion) {
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    val downEvent = awaitPointerEvent(PointerEventPass.Initial)
+                    val down = downEvent.changes.firstOrNull { it.changedToDown() } ?: continue
+                    val downTime = down.uptimeMillis
+                    var upTime = downTime
+                    val startX = down.position.x
+                    var lastX = startX
+                    var drag = false
+                    var nearest = currentSelected.coerceAtLeast(0)
+                    val gen = ++liftGen.intValue
+                    if (!reduceMotion) scope.launch {
+                        if (liftGen.intValue == gen) liftAnim.animateTo(1f, TokiMotion.lensLift())
                     }
-                    upTime = change.uptimeMillis
-                    if (!change.pressed) {
-                        finished = true
-                        canceled = !change.changedToUp()
-                    } else {
-                        lastX = change.position.x
-                        if (!drag && abs(lastX - startX) > viewConfiguration.touchSlop) {
-                            drag = true
-                            dragging = true
+                    var finished = false
+                    var canceled = false
+                    while (!finished) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            finished = true
+                            canceled = true
+                            break
                         }
-                        if (drag) {
-                            change.consume()
-                            // 手势协程内顺序 snap：中心 1:1 跟手，
-                            // 不 launch 新协程，无竞态。
-                            dragCenterPx = lastX.coerceIn(firstCenter, lastCenter)
-                            val idx = (dragCenterPx / itemWidthPx).toInt()
-                                .coerceIn(0, navEntries.lastIndex)
-                            if (idx != nearest) {
-                                nearest = idx
-                                currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        upTime = change.uptimeMillis
+                        if (!change.pressed) {
+                            finished = true
+                            canceled = !change.changedToUp()
+                        } else {
+                            lastX = change.position.x
+                            if (!drag && abs(lastX - startX) > viewConfiguration.touchSlop) {
+                                drag = true
+                                dragging = true
+                            }
+                            if (drag) {
+                                change.consume()
+                                // 手势协程内顺序 snap：中心 1:1 跟手，
+                                // 不 launch 新协程，无竞态。
+                                dragCenterSlot = navLensSlot(lastX, itemWidthPx, navEntries.size)
+                                val idx = dragCenterSlot.toInt()
+                                    .coerceIn(0, navEntries.lastIndex)
+                                if (idx != nearest) {
+                                    nearest = idx
+                                    currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
                         }
                     }
-                }
-                if (drag) {
-                    val idx = (dragCenterPx / itemWidthPx).toInt()
-                        .coerceIn(0, navEntries.lastIndex)
-                    scope.launch { centerAnim.snapTo(dragCenterPx) }
-                    dragging = false
-                    if (!canceled && idx != currentSelected) {
-                        currentHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnSelect(navEntries[idx].dest)
+                    if (drag) {
+                        val idx = dragCenterSlot.toInt()
+                            .coerceIn(0, navEntries.lastIndex)
+                        pendingReleaseSlot = dragCenterSlot
+                        dragging = false
+                        if (!canceled && idx != currentSelected) {
+                            currentHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnSelect(navEntries[idx].dest)
+                        }
+                        // 同项松手：dragging 转 false 触发落位 effect 回中心。
                     }
-                    // 同项松手：dragging 转 false 触发落位 effect 回中心。
-                }
-                val heldMs = upTime - downTime
-                scope.launch {
-                    val remain = TokiMotion.LENS_LIFT_MIN_HOLD_MS - heldMs
-                    if (remain > 0) delay(remain)
-                    if (liftGen.intValue == gen) {
-                        liftAnim.animateTo(0f, TokiMotion.lensLift())
+                    val heldMs = upTime - downTime
+                    if (!reduceMotion) scope.launch {
+                        val remain = TokiMotion.LENS_LIFT_MIN_HOLD_MS - heldMs
+                        if (remain > 0) delay(remain)
+                        if (liftGen.intValue == gen) {
+                            liftAnim.animateTo(0f, TokiMotion.lensLift())
+                        }
                     }
                 }
+            }
+        } finally {
+            // pointerInput can be cancelled by resize, disposal or a settings change:
+            // never leave the indicator in drag/lift mode.
+            if (dragging) {
+                pendingReleaseSlot = dragCenterSlot
+                dragging = false
+            }
+            val gen = ++liftGen.intValue
+            scope.launch {
+                if (liftGen.intValue == gen) liftAnim.snapTo(0f)
             }
         }
     }
@@ -267,12 +288,12 @@ fun FloatingNavBar(
                             // 2026-12-13 第 10 项：选中框跨项移动取消果冻
                             // 拉伸/椭圆变形——框形恒定、只平移落位（拖拽
                             // 跟手同理不变形）；等比 lift 放大保留。
-                            val liftScale = 1f + 0.08f * liftAnim.value
-                            translationX = (if (dragging) dragCenterPx else centerAnim.value) - itemWidthPx / 2f
+                            val liftScale = if (reduceMotion) 1f else 1f + 0.08f * liftAnim.value
+                            translationX = navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
                             scaleX = liftScale
                             scaleY = liftScale
                             alpha = indicatorAlpha.value
-                            shadowElevation = with(density) { 10.dp.toPx() } * liftAnim.value
+                            shadowElevation = with(density) { 10.dp.toPx() } * (if (reduceMotion) 0f else liftAnim.value)
                             this.shape = RoundedCornerShape(percent = 50)
                             clip = false
                         }
@@ -286,7 +307,7 @@ fun FloatingNavBar(
                             onSelect = onSelect,
                             itemWidth = itemWidth,
                             centerAnim = centerAnim,
-                            dragCenterPx = if (dragging) dragCenterPx else null,
+                            dragCenterPx = (if (dragging) dragCenterSlot else pendingReleaseSlot)?.times(itemWidthPx),
                             liftAnim = liftAnim,
                             itemCenterPx = (index + 0.5f) * itemWidthPx,
                             itemWidthPx = itemWidthPx,
@@ -307,14 +328,14 @@ fun FloatingNavBar(
                 .size(width = itemWidth, height = 56.dp)
                 .zIndex(2f)
                 .graphicsLayer {
-                    val liftScale = 1f + 0.08f * liftAnim.value
-                    translationX = (if (dragging) dragCenterPx else centerAnim.value) - itemWidthPx / 2f
+                    val liftScale = if (reduceMotion) 1f else 1f + 0.08f * liftAnim.value
+                    translationX = navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
                     scaleX = liftScale
                     scaleY = liftScale
                     alpha = indicatorAlpha.value
                 }
                 .background(
-                    Color.White.copy(alpha = 0.10f * liftAnim.value),
+                    Color.White.copy(alpha = if (reduceMotion) 0f else 0.10f * liftAnim.value),
                     RoundedCornerShape(percent = 50),
                 ),
         )
@@ -392,6 +413,7 @@ private fun NavItem(
 ) {
     val haptic = LocalHapticFeedback.current
     val iconTint = MaterialTheme.colorScheme.onSurface
+    val reduceMotion = LocalReduceMotion.current
     // 本轮（0133）第 3 项：胶囊本体是纯图标（0.1.19 形态），它唯一
     // 会渲染出来的文字就是长按标签——页名标签（Home / Library）
     // 在这里用 Fredoka SemiBold，与悬浮标题栏的页名同款。
@@ -413,10 +435,10 @@ private fun NavItem(
                 modifier = Modifier
                     .size(24.dp)
                     .graphicsLayer {
-                        val centerNow = dragCenterPx ?: centerAnim.value
+                        val centerNow = dragCenterPx ?: centerAnim.value * itemWidthPx
                         val proximity =
                             (1f - abs(centerNow - itemCenterPx) / itemWidthPx).coerceIn(0f, 1f)
-                        val s = 1f + (TokiMotion.LENS_LIFT_CONTENT_SCALE - 1f) * liftAnim.value * proximity
+                        val s = if (reduceMotion) 1f else 1f + (TokiMotion.LENS_LIFT_CONTENT_SCALE - 1f) * liftAnim.value * proximity
                         scaleX = s
                         scaleY = s
                     },
