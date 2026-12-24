@@ -2811,12 +2811,13 @@ private fun ExpandedQueueModeControls(
 ) {
     val selectedIndex = expandedQueueModeIndex(playMode)
     val actionScroll = rememberScrollState()
-    val (hasBefore, hasAfter) by remember(actionScroll) {
+    val scrollEdges by remember(actionScroll) {
         derivedStateOf {
             val measured = actionScroll.maxValue in 1 until Int.MAX_VALUE
             (measured && actionScroll.canScrollBackward) to (measured && actionScroll.canScrollForward)
         }
     }
+    val (hasBefore, hasAfter) = scrollEdges
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp)
