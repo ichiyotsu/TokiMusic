@@ -48,7 +48,7 @@ import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.player.Retrospective
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.DiscoveryPlaylistRow
-import com.tokimusic.app.ui.components.DiscoveryPlaylistTwoRows
+import com.tokimusic.app.ui.components.DiscoveryPlaylistRows
 import com.tokimusic.app.ui.components.DiscoveryRelaxMixRow
 import com.tokimusic.app.ui.components.DiscoverySectionHeader
 import com.tokimusic.app.ui.components.DiscoveryTrackRow
@@ -225,7 +225,7 @@ fun ExploreScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 DiscoverySectionHeader(stringResource(R.string.explore_recent_playlists))
                                 if (recentPlaylists.isEmpty()) RecentEmpty()
-                                else DiscoveryPlaylistTwoRows(recentPlaylists, pad, showSourceBadge = bothEnabled, onOpen = onOpenRecentPlaylist)
+                                else DiscoveryPlaylistRows(recentPlaylists, pad, showSourceBadge = bothEnabled, onOpen = onOpenRecentPlaylist)
                             }
                         }
                         item(key = "recent-added-tracks") {
@@ -282,12 +282,12 @@ fun ExploreScreen(
                                 } else {
                                     if (neteaseRecommendations.isNotEmpty()) {
                                         NewSongsSourceLabel("NeteaseMusic")
-                                        DiscoveryPlaylistTwoRows(neteaseRecommendations, pad,
+                                        DiscoveryPlaylistRows(neteaseRecommendations, pad, rows = 4,
                                             durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
                                     }
                                     if (qqRecommendations.isNotEmpty()) {
                                         NewSongsSourceLabel("QQMusic")
-                                        DiscoveryPlaylistTwoRows(qqRecommendations, pad,
+                                        DiscoveryPlaylistRows(qqRecommendations, pad, rows = 4,
                                             durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
                                     }
                                 }

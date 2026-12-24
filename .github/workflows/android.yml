@@ -220,7 +220,7 @@ jobs:
           gh release create "$TAG" "release/$ASSET" \
             --target "$GITHUB_SHA" --title "$EXPECTED_VERSION_NAME" \
             --draft --prerelease --latest=false \
-            --notes $'歌单小卡始终显示真实作者 ID；Mix 与欢迎页按钮最大圆角、欢迎页图标固定锚点；Ins 歌词与歌手字号一致，增大与歌名留白并恢复歌词按钮。QQMusic 暂不可用，保留账号数据，音源页去掉重复启用文字。关于页五连击解锁测试入口，动态取色移入，通用算法推荐、听歌记录默认关闭并锁定；外观选项去除多余展开标记。\n\n原签名及发布包回下载校验通过后发布；正式版不变，验证新版后仅清理旧 Test 发布记录。'
+            --notes $'歌单小卡始终显示真实作者 ID；探索推荐歌单四行横滑；Mix 与欢迎页按钮最大圆角、欢迎页图标固定锚点；Ins 歌词与歌手字号一致，增大与歌名留白并恢复歌词按钮。QQMusic 暂不可用，保留账号数据，音源页去掉重复启用文字。关于页五连击解锁测试入口，动态取色移入，通用算法推荐、听歌记录默认关闭并锁定；外观选项去除多余展开标记。\n\n原签名及发布包回下载校验通过后发布；正式版不变，验证新版后仅清理旧 Test 发布记录。'
           gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets \
             | jq -e --arg name "$EXPECTED_VERSION_NAME" --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" \
             '.isDraft and .isPrerelease and .name == $name and .tagName == $tag and (.assets | length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'

@@ -184,15 +184,15 @@ internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, recor
     }
 }
 
-/** A single horizontal scroll surface, with at most two cards in each column.
- * No filler playlist is created for an odd last column. */
+/** One horizontal scroll surface, packing real playlists into columns of the requested height.
+ * No filler cards are created for an incomplete final column. */
 @Composable
-internal fun DiscoveryPlaylistTwoRows(
-    playlists: List<Playlist>, pad: Boolean, showSourceBadge: Boolean = false,
+internal fun DiscoveryPlaylistRows(
+    playlists: List<Playlist>, pad: Boolean, rows: Int = 2, showSourceBadge: Boolean = false,
     durationProvider: (suspend (Playlist) -> Long?)? = null, onOpen: (Long) -> Unit,
 ) {
     LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        itemsIndexed(playlists.chunked(2)) { _, column ->
+        itemsIndexed(playlists.chunked(rows)) { _, column ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 column.forEach { playlist ->
                     androidx.compose.runtime.key(playlist.source, playlist.id) {
