@@ -615,4 +615,6 @@
     <string name="settings_system_media_lyrics">システムメディアの歌詞</string>
     <string name="settings_system_media_lyrics_desc">オンにすると、システムメディアカードの曲名欄に現在の歌詞を表示します。</string>
     <string name="settings_system_lyrics_group">システムに表示</string>
+    <string name="queue_inline_download">ダウンロード</string>
+    <string name="sheet_playlist_write_unavailable">この音源ではプレイリスト編集が未対応、またはログインしていません</string>
 </resources>

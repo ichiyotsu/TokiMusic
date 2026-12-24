@@ -2,6 +2,7 @@ package com.tokimusic.app.ui.player
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,5 +42,13 @@ class PlayerQueueStagesTest {
         assertFalse(showExpandedQueueModeControls(PlayerQueueStage.Reveal, true))
         assertFalse(showExpandedQueueModeControls(PlayerQueueStage.Full, false))
         assertTrue(showExpandedQueueModeControls(PlayerQueueStage.Full, true))
+    }
+    @Test
+    fun overflowAndLongPressKeepAtMostOneInlineActionRowOpen() {
+        assertEquals(0, queueInlineActionsAfterToggle(null, 0, true))
+        assertEquals(3, queueInlineActionsAfterToggle(0, 3, true))
+        assertNull(queueInlineActionsAfterToggle(3, 3, true))
+        assertEquals(3, queueInlineActionsAfterToggle(3, 0, false))
+        assertNull(queueInlineActionsAfterToggle(null, 0, false))
     }
 }

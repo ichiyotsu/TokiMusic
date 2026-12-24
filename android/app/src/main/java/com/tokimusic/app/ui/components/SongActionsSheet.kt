@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,12 +50,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.tokimusic.app.data.model.Playlist
+import com.tokimusic.app.data.model.MusicSource
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.ui.pressBigButton
 import com.tokimusic.app.ui.pressDim
 import com.tokimusic.app.ui.theme.TokiPlayKey
+import com.tokimusic.app.ui.theme.CoverColors
+import com.tokimusic.app.ui.player.PlayerCoverGlassSheet
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
 
 /** 长按歌曲的上下文：当前歌单（没有就是 null）；删歌只在自己的歌单里出现。 */
@@ -60,6 +67,8 @@ data class SongActionsContext(
     val playlistId: Long? = null,
     val isOwnPlaylist: Boolean = false,
     val startWithAdd: Boolean = false,
+    val startWithAbout: Boolean = false,
+    val skipActionsMenu: Boolean = false,
 )
 
 private enum class SongActionsStep { Actions, Add, About }
@@ -84,16 +93,23 @@ fun SongActionsSheet(
     onDownload: (() -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
     hazeState: dev.chrisbanes.haze.HazeState? = null,
+    onOpenArtistAt: ((Int) -> Unit)? = null,
+    playerCoverColors: CoverColors? = null,
+    pad: Boolean = false,
+    playlistWriteAvailable: Boolean = true,
 ) {
     val song = context.song
-    var step by remember(song.id, context.startWithAdd) {
-        mutableStateOf(if (context.startWithAdd) SongActionsStep.Add else SongActionsStep.Actions)
+    var step by remember(song.id, context.startWithAdd, context.startWithAbout) {
+        mutableStateOf(when {
+            context.startWithAbout -> SongActionsStep.About
+            context.startWithAdd -> SongActionsStep.Add
+            else -> SongActionsStep.Actions
+        })
     }
-    TokiSheetContainer(
-        onDismiss = onDismiss,
-        hazeState = hazeState,
-        onBackToParent = if (step == SongActionsStep.Actions) null else { { step = SongActionsStep.Actions } },
-    ) {
+    val backFromStep: () -> Unit = {
+        if (context.skipActionsMenu) onDismiss() else step = SongActionsStep.Actions
+    }
+    val body: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(song.picUrl, song.name, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
             Spacer(Modifier.width(12.dp))
@@ -151,10 +167,11 @@ fun SongActionsSheet(
                 }
             }
             SongActionsStep.Add -> {
-                SongActionsSubHeader(title = stringResource(R.string.sheet_add_to_playlist), onBack = { step = SongActionsStep.Actions })
-                if (myPlaylists.isEmpty()) {
+                SongActionsSubHeader(title = stringResource(R.string.sheet_add_to_playlist), onBack = backFromStep)
+                if (!playlistWriteAvailable || myPlaylists.isEmpty()) {
                     TokiText(
-                        stringResource(R.string.sheet_no_created_playlists),
+                        stringResource(if (playlistWriteAvailable) R.string.sheet_no_created_playlists
+                            else R.string.sheet_playlist_write_unavailable),
                         Modifier.padding(vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -180,13 +197,49 @@ fun SongActionsSheet(
                 }
             }
             SongActionsStep.About -> {
-                SongActionsSubHeader(title = stringResource(R.string.sheet_about), onBack = { step = SongActionsStep.Actions })
                 SongInfoRow(stringResource(R.string.sheet_field_title), song.name)
-                SongInfoRow(stringResource(R.string.sheet_field_artist), song.artists.joinToString(" / ") { it.name }.ifBlank { "—" })
+                if (song.artists.isEmpty()) {
+                    SongInfoRow(stringResource(R.string.sheet_field_artist), "—")
+                } else {
+                    song.artists.forEachIndexed { index, artist ->
+                        val hasDestination = when (song.source) {
+                            MusicSource.NETEASE -> artist.id > 0L
+                            MusicSource.QQ -> artist.mid.isNotBlank()
+                            else -> false
+                        }
+                        SongInfoRow(
+                            if (index == 0) stringResource(R.string.sheet_field_artist) else "",
+                            artist.name,
+                            onClick = onOpenArtistAt?.takeIf { hasDestination }?.let { callback ->
+                                { callback(index) }
+                            },
+                        )
+                    }
+                }
                 SongInfoRow(stringResource(R.string.sheet_field_album), song.albumName.ifBlank { "—" }, onOpenAlbum)
                 SongInfoRow(stringResource(R.string.sheet_field_duration), if (song.durationMs > 0) formatDuration(song.durationMs) else "—")
             }
         }
+    }
+    val backToParent = if (step == SongActionsStep.Actions || context.skipActionsMenu) null else backFromStep
+    if (playerCoverColors != null) {
+        PlayerCoverGlassSheet(playerCoverColors, hazeState, onDismiss, backToParent) {
+            val panelInset = PopupEdgeInset
+            val gripBottomGap = (SheetGripHeight - SheetGripThickness) / 2f
+            val topInset = (panelInset - gripBottomGap).coerceAtLeast(0.dp)
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    Modifier.then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
+                        .fillMaxWidth().verticalScroll(rememberScrollState())
+                        .reportFloatingSheetContentHeight()
+                        .padding(start = panelInset, end = panelInset, top = topInset, bottom = panelInset),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    content = body,
+                )
+            }
+        }
+    } else {
+        TokiSheetContainer(onDismiss, hazeState, backToParent, content = body)
     }
 }
 

@@ -99,8 +99,7 @@ import com.tokimusic.app.R
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
-import com.tokimusic.app.data.model.PlaylistGroup
-import com.tokimusic.app.data.model.groupPlaylists
+import com.tokimusic.app.data.model.writableSongPlaylists
 import com.tokimusic.app.ui.albums.AlbumDetailScreen
 import com.tokimusic.app.ui.artist.ArtistScreen
 import com.tokimusic.app.ui.components.LocalPopupBackdrop
@@ -115,6 +114,7 @@ import com.tokimusic.app.ui.components.FloatingNavBar
 import com.tokimusic.app.ui.components.HeroMotion
 import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.SongActionsSheet
+import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.components.TokiGlassIconButton
 import com.tokimusic.app.ui.components.TokiLongPressLabel
 import com.tokimusic.app.ui.components.navEntries
@@ -1565,9 +1565,13 @@ fun TokiMusicApp(
         val likedIds by vm.likedIds.collectAsState()
         val myPlaylists by vm.myPlaylists.collectAsState()
         val myProfile by vm.profile.collectAsState()
+        val songActionAuth by vm.authState.collectAsState()
         if (songActions != null && !localOnly) {
             val ctx = songActions!!
-            val createdPlaylists = groupPlaylists(myPlaylists, myProfile?.uid ?: 0L)[PlaylistGroup.Created] ?: emptyList()
+            val playlistWriteAvailable = ctx.song.source == MusicSource.NETEASE && neteaseEnabled &&
+                songActionAuth == AuthState.LoggedIn && (myProfile?.uid ?: 0L) > 0L
+            val createdPlaylists = if (playlistWriteAvailable)
+                writableSongPlaylists(ctx.song.source, myPlaylists, myProfile?.uid ?: 0L) else emptyList()
             SongActionsSheet(
                 context = ctx,
                 liked = ctx.song.id in likedIds,
@@ -1579,8 +1583,30 @@ fun TokiMusicApp(
                 onDownload = if (ctx.song.source == MusicSource.NETEASE || ctx.song.source == MusicSource.QQ) {
                     { vm.downloadSong(ctx.song); vm.closeSongActions() }
                 } else null,
-                onOpenAlbum = if (ctx.song.hasAlbumDestination()) ({ openSongAlbum(ctx.song) }) else null,
+                onOpenAlbum = if (ctx.song.hasAlbumDestination() && !vm.isSourceDisabled(ctx.song.source))
+                    ({ openSongAlbum(ctx.song) }) else null,
+                onOpenArtistAt = if (!vm.isSourceDisabled(ctx.song.source)) { index ->
+                    resolveArtistTapAt(ctx.song, index,
+                        onNetease = { id ->
+                            artistFromPlayer = showPlayer
+                            vm.closeSongActions()
+                            showPlayer = false
+                            qqArtistMid = null
+                            artistId = id
+                        },
+                        onQq = { mid ->
+                            artistFromPlayer = showPlayer
+                            vm.closeSongActions()
+                            showPlayer = false
+                            artistId = null
+                            qqArtistMid = mid
+                        },
+                    )
+                } else null,
                 hazeState = hazeState,
+                playerCoverColors = playerCoverColors.takeIf { ctx.skipActionsMenu },
+                pad = pad,
+                playlistWriteAvailable = playlistWriteAvailable,
             )
         }
         // 第三轮第 15 项：启动自动检查发现的新版提醒（与设置页手动检查共用 UpdatePrompt）。

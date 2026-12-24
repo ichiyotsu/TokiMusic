@@ -636,43 +636,75 @@ fun DetailSongRow(
                 enter = expandVertically(TokiMotion.standard()) + fadeIn(TokiMotion.fade()),
                 exit = shrinkVertically(TokiMotion.exitTween()) + fadeOut(TokiMotion.exitTween()),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    InlineSongAction(
-                        label = stringResource(R.string.detail_inline_add_playlist),
-                        icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        container = theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-                        content = theme?.onContainer ?: MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                        onClick = onAddToPlaylist,
-                    )
-                    InlineSongAction(
-                        label = if (liked) stringResource(R.string.sheet_favorited) else stringResource(R.string.sheet_favorite),
-                        icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        container = if (liked) {
-                            theme?.accent ?: MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        content = if (liked) {
-                            theme?.accentOn ?: MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            theme?.onContainer ?: MaterialTheme.colorScheme.onSurface
-                        },
-                        modifier = Modifier.weight(1f),
-                        onClick = onToggleLike,
-                    )
-                    InlineSongAction(
-                        label = stringResource(R.string.common_play),
-                        icon = Icons.Rounded.PlayArrow,
-                        container = theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-                        content = theme?.onContainer ?: MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                        onClick = onPlayAction,
-                    )
-                }
+                InlineSongActions(
+                    liked = liked,
+                    theme = theme,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onToggleLike = onToggleLike,
+                    onPlayAction = onPlayAction,
+                )
+            }
+        }
+    }
+}
+
+/** Configurable actions share the playlist detail row's surface, sizing and motion. */
+internal data class InlineSongActionSpec(
+    val label: String,
+    val icon: ImageVector,
+    val active: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+@Composable
+internal fun InlineSongActions(
+    liked: Boolean,
+    theme: DetailCoverTheme?,
+    onAddToPlaylist: () -> Unit,
+    onToggleLike: () -> Unit,
+    onPlayAction: () -> Unit,
+) {
+    SharedInlineSongActions(
+        theme = theme,
+        actions = listOf(
+            InlineSongActionSpec(stringResource(R.string.detail_inline_add_playlist),
+                Icons.AutoMirrored.Rounded.PlaylistAdd, onClick = onAddToPlaylist),
+            InlineSongActionSpec(stringResource(if (liked) R.string.sheet_favorited else R.string.sheet_favorite),
+                if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                active = liked, onClick = onToggleLike),
+            InlineSongActionSpec(stringResource(R.string.common_play),
+                Icons.Rounded.PlayArrow, onClick = onPlayAction),
+        ),
+    )
+}
+
+@Composable
+internal fun SharedInlineSongActions(
+    theme: DetailCoverTheme?,
+    actions: List<InlineSongActionSpec>,
+) {
+    if (actions.isEmpty()) return
+    val normalContainer = theme?.containerStrong ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val normalContent = theme?.onContainer ?: MaterialTheme.colorScheme.onSurface
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
+    ) {
+        val compact = actions.size >= 4
+        val spacing = if (compact) 4.dp else 8.dp
+        val buttonWidth = (maxWidth - spacing * (actions.size - 1)) / actions.size
+        val showLabel = !compact || buttonWidth >= 62.dp * LocalDensity.current.fontScale
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            actions.forEach { action ->
+                InlineSongAction(
+                    label = action.label,
+                    icon = action.icon,
+                    container = if (action.active) theme?.accent ?: MaterialTheme.colorScheme.primaryContainer else normalContainer,
+                    content = if (action.active) theme?.accentOn ?: MaterialTheme.colorScheme.onPrimaryContainer else normalContent,
+                    modifier = Modifier.weight(1f),
+                    compact = compact, showLabel = showLabel, enabled = action.enabled,
+                    onClick = action.onClick,
+                )
             }
         }
     }
@@ -686,6 +718,9 @@ private fun InlineSongAction(
     container: Color,
     content: Color,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    showLabel: Boolean = true,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -700,21 +735,23 @@ private fun InlineSongAction(
                     Modifier.background(container.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
                 },
             )
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onClick() }
             .pressBigButton(interaction)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = if (compact) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = content, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(6.dp))
-        TokiText(
-            label,
-            style = MaterialTheme.typography.titleSmall,
-            color = content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Icon(icon, contentDescription = label, tint = content.copy(alpha = if (enabled) content.alpha else content.alpha * 0.4f), modifier = Modifier.size(if (compact) 18.dp else 22.dp))
+        if (showLabel) {
+            Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
+            TokiText(
+                label,
+                style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
+                color = content.copy(alpha = if (enabled) content.alpha else content.alpha * 0.4f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

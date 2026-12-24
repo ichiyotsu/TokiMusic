@@ -69,3 +69,16 @@ fun groupPlaylists(all: List<Playlist>, myUid: Long): Map<PlaylistGroup, List<Pl
     }
     return linkedMapOf(PlaylistGroup.Liked to liked, PlaylistGroup.Created to created, PlaylistGroup.Subscribed to sub)
 }
+
+
+/** Only verified writable personal playlists of this song's provider. QQ library
+ * currently exposes reads only; never send its synthetic IDs to NetEase. */
+internal fun writableSongPlaylists(
+    source: MusicSource, playlists: List<Playlist>, neteaseUid: Long,
+): List<Playlist> {
+    if (source != MusicSource.NETEASE || neteaseUid <= 0L) return emptyList()
+    return playlists.filter {
+        it.source == source && it.id > 0L && it.creatorId == neteaseUid && !it.subscribed &&
+            !it.name.contains("喜欢的音乐")
+    }.distinctBy { it.id }
+}

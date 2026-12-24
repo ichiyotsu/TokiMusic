@@ -268,10 +268,10 @@
     <string name="player_unlike">取消喜歡</string>
     <string name="player_like">喜歡</string>
     <string name="player_more">更多</string>
-    <string name="player_mode_sequence">順序播放</string>
-    <string name="player_mode_shuffle">隨機播放</string>
+    <string name="player_mode_sequence">順序</string>
+    <string name="player_mode_shuffle">隨機</string>
     <string name="player_mode_reverse">倒序播放</string>
-    <string name="player_mode_loop">單曲循環</string>
+    <string name="player_mode_loop">單曲</string>
     <string name="player_queue_title">繼續播放</string>
     <string name="player_from_source">來自 %1$s</string>
     <string name="player_play_next">下一首播放</string>
@@ -564,4 +564,6 @@
     <string name="settings_system_media_lyrics">系統媒體歌詞</string>
     <string name="settings_system_media_lyrics_desc">開啟後，系統媒體卡片的歌名欄會顯示目前的歌詞。</string>
     <string name="settings_system_lyrics_group">在系統中顯示</string>
+    <string name="queue_inline_download">下載</string>
+    <string name="sheet_playlist_write_unavailable">此音源暫不支援寫入歌單或尚未登入</string>
 </resources>

@@ -1553,9 +1553,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (isLocalModeNow()) return
         _songActions.value = SongActionsContext(song, playlistId, isOwnPlaylist)
     }
-    fun openAddSongToPlaylist(song: Song) {
+    fun openAddSongToPlaylist(song: Song, direct: Boolean = false) {
         if (isLocalModeNow()) return
-        _songActions.value = SongActionsContext(song, startWithAdd = true)
+        _songActions.value = SongActionsContext(song, startWithAdd = true, skipActionsMenu = direct)
+    }
+    fun openSongAbout(song: Song) {
+        if (isLocalModeNow()) return
+        _songActions.value = SongActionsContext(song, startWithAbout = true, skipActionsMenu = true)
     }
     fun closeSongActions() { _songActions.value = null }
     private val _playlistVersion = MutableStateFlow(0); val playlistVersion: StateFlow<Int> = _playlistVersion
@@ -2776,6 +2780,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     // 第 6 项：加歌 / 删歌。成功后歌单详情页靠 playlistVersion 重新拉取。
     fun addSongToPlaylist(song: Song, playlist: Playlist) = viewModelScope.launch {
+        val uid = _profile.value?.uid ?: 0L
+        val eligible = com.tokimusic.app.data.model.writableSongPlaylists(song.source, _myPlaylists.value, uid)
+        if (!_neteaseEnabled.value || _authState.value != AuthState.LoggedIn ||
+            song.id <= 0L || eligible.none { it.source == playlist.source && it.id == playlist.id }) {
+            _userMessage.value = AppStrings.getOrFallback(R.string.sheet_playlist_write_unavailable, "该音源的歌单暂不可写入或尚未登录")
+            return@launch
+        }
         runCatching { api.addTrackToPlaylist(playlist.id, song.id) }.onSuccess {
             _playlistVersion.value++
             _userMessage.value = AppStrings.getOrFallback(R.string.msg_added_to_playlist, "已添加到「%1\$s」", playlist.name)

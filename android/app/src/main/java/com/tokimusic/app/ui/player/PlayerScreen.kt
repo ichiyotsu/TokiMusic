@@ -22,11 +22,13 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -87,6 +89,10 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -203,6 +209,8 @@ import com.tokimusic.app.ui.components.SheetGripThickness
 import com.tokimusic.app.ui.components.predictiveBackTransform
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.components.EqualizerBars
+import com.tokimusic.app.ui.components.SharedInlineSongActions
+import com.tokimusic.app.ui.components.InlineSongActionSpec
 import com.tokimusic.app.ui.components.TokiSlider
 import com.tokimusic.app.ui.components.TokiSwitch
 import com.tokimusic.app.ui.components.SongRow
@@ -2819,6 +2827,10 @@ private fun QueueCoverBackground(song: Song, strength: Float, coverTint: Color, 
     )
 }
 
+/** A single row may be open; both the overflow action and long press toggle it. */
+internal fun queueInlineActionsAfterToggle(expandedIndex: Int?, tappedIndex: Int, allowPointer: Boolean): Int? =
+    if (!allowPointer) expandedIndex else if (expandedIndex == tappedIndex) null else tappedIndex
+
 internal fun showExpandedQueueModeControls(stage: PlayerQueueStage, allowPointer: Boolean): Boolean =
     stage == PlayerQueueStage.Full && allowPointer
 
@@ -2895,6 +2907,11 @@ private fun InlinePlayerQueue(
     columnGap: Dp = 16.dp,
 ) {
     val playMode by vm.player.playMode.collectAsState()
+    val likedIds by vm.likedIds.collectAsState()
+    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
+    val qqEnabled by vm.qqEnabled.collectAsState()
+    val localOnly = !neteaseEnabled && !qqEnabled
+    var expandedIndex by remember(state.queue, stage, allowPointer) { mutableStateOf<Int?>(null) }
     val actionLabel = stringResource(
         if (stage == PlayerQueueStage.Full) R.string.settings_collapse else R.string.artist_expand,
     )
@@ -2902,6 +2919,9 @@ private fun InlinePlayerQueue(
         initialFirstVisibleItemIndex = state.index.coerceIn(0, state.queue.lastIndex.coerceAtLeast(0)) / columns,
     )
     val scrolled = listState.firstVisibleItemScrollOffset > 0
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) expandedIndex = null
+    }
     Column(
         modifier.padding(horizontal = horizontalInset).clipToBounds(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2950,8 +2970,45 @@ private fun InlinePlayerQueue(
                     onCover = textColor,
                     onCoverDim = dimColor,
                     highlightBg = textColor.copy(alpha = 0.1f),
-                    onClick = { if (allowPointer) vm.player.jumpTo(i) },
-                    onMore = { if (allowPointer) vm.openSongActions(song) },
+                    expanded = allowPointer && expandedIndex == i,
+                    liked = song.id in likedIds,
+                    playerTheme = playerTheme,
+                    canUseAccountActions = !localOnly,
+                    canDownload = (!localOnly && !vm.isSourceDisabled(song.source) &&
+                        (song.source == MusicSource.NETEASE || song.source == MusicSource.QQ)),
+                    onClick = {
+                        if (allowPointer) {
+                            if (expandedIndex == i) expandedIndex = null
+                            else {
+                                expandedIndex = null
+                                vm.player.jumpTo(i)
+                            }
+                        }
+                    },
+                    onMore = {
+                        expandedIndex = queueInlineActionsAfterToggle(expandedIndex, i, allowPointer)
+                    },
+                    onAddToPlaylist = {
+                        if (allowPointer && !localOnly) {
+                            expandedIndex = null
+                            vm.openAddSongToPlaylist(song, direct = true)
+                        }
+                    },
+                    onToggleLike = { if (allowPointer && !localOnly) vm.toggleLike(song.id) },
+                    onOpenAbout = {
+                        if (allowPointer && !localOnly) {
+                            expandedIndex = null
+                            vm.openSongAbout(song)
+                        }
+                    },
+                    onDownload = {
+                        // Same availability and existing action as the previous SongActionsSheet.
+                        if (allowPointer && !localOnly && !vm.isSourceDisabled(song.source) &&
+                            (song.source == MusicSource.NETEASE || song.source == MusicSource.QQ)) {
+                            expandedIndex = null
+                            vm.downloadSong(song)
+                        }
+                    },
                 )
             }
             if (columns == 1) {
@@ -2992,38 +3049,105 @@ private fun QueueListRow(
     onCover: Color,
     onCoverDim: Color,
     highlightBg: Color,
+    expanded: Boolean,
+    liked: Boolean,
+    playerTheme: DetailCoverTheme,
+    canUseAccountActions: Boolean,
+    canDownload: Boolean,
     onClick: () -> Unit,
     onMore: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onToggleLike: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     val isCurrent = rowState == QueueRowState.Current
-    Row(
+    var showInfo by remember(song, expanded) { mutableStateOf(false) }
+    val reduceMotion = LocalReduceMotion.current
+    Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (isCurrent) highlightBg else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onMore)
-            .alpha(if (rowState == QueueRowState.Played) 0.45f else 1f)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(if (isCurrent || expanded) highlightBg else Color.Transparent),
     ) {
-        Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))) {
-            AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-            if (isCurrent) {
-                Box(
-                    Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)),
-                    contentAlignment = Alignment.Center,
-                ) { EqualizerBars(active = isPlaying) }
-            }
+        Row(
+          Modifier.fillMaxWidth()
+              .combinedClickable(onClick = onClick, onLongClick = onMore)
+              .alpha(if (rowState == QueueRowState.Played && !expanded) 0.45f else 1f)
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))) {
+              AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+              if (isCurrent) {
+                  Box(
+                      Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)),
+                      contentAlignment = Alignment.Center,
+                  ) { EqualizerBars(active = isPlaying) }
+              }
+          }
+          Spacer(Modifier.width(12.dp))
+          Column(Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                  TokiText(song.name, Modifier.weight(1f, fill = false), fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onCover, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  com.tokimusic.app.ui.components.SongTitleBadges(song, ink = onCover)
+              }
+              TokiText(song.artistText, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText), style = MaterialTheme.typography.bodySmall, color = onCoverDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+          IconButton(onClick = onMore) {
+              Icon(
+                  Icons.Rounded.MoreHoriz,
+                  contentDescription = stringResource(if (expanded) R.string.settings_collapse else R.string.player_more),
+                  tint = onCoverDim,
+                  modifier = Modifier.semantics { selected = expanded },
+              )
+          }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TokiText(song.name, Modifier.weight(1f, fill = false), fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onCover, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                com.tokimusic.app.ui.components.SongTitleBadges(song, ink = onCover)
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None
+                else expandVertically(TokiMotion.standard()) + fadeIn(TokiMotion.fade()),
+            exit = if (reduceMotion) androidx.compose.animation.ExitTransition.None
+                else shrinkVertically(TokiMotion.exitTween()) + fadeOut(TokiMotion.exitTween()),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                SharedInlineSongActions(
+                    theme = playerTheme,
+                    actions = listOf(
+                        InlineSongActionSpec(
+                            stringResource(if (liked) R.string.sheet_favorited else R.string.sheet_favorite),
+                            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            active = liked, enabled = canUseAccountActions, onClick = onToggleLike,
+                        ),
+                        InlineSongActionSpec(stringResource(R.string.sheet_about), Icons.Rounded.Info) {
+                            if (canUseAccountActions) onOpenAbout() else showInfo = !showInfo
+                        },
+                        InlineSongActionSpec(stringResource(R.string.sheet_add), Icons.Rounded.PlaylistAdd,
+                            enabled = canUseAccountActions, onClick = onAddToPlaylist),
+                        InlineSongActionSpec(stringResource(R.string.queue_inline_download), Icons.Rounded.FileDownload,
+                            enabled = canDownload, onClick = onDownload),
+                    ),
+                )
+                if (showInfo) {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            stringResource(R.string.sheet_field_title) to song.name,
+                            stringResource(R.string.sheet_field_artist) to song.artistText,
+                            stringResource(R.string.sheet_field_album) to song.albumName.ifBlank { "—" },
+                            stringResource(R.string.sheet_field_duration) to
+                                if (song.durationMs > 0) com.tokimusic.app.ui.components.formatDuration(song.durationMs) else "—",
+                        ).forEach { (label, value) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                TokiText(label, Modifier.width(64.dp), color = onCoverDim,
+                                    style = MaterialTheme.typography.bodySmall)
+                                TokiText(value, Modifier.weight(1f), color = onCover,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
             }
-            TokiText(song.artistText, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText), style = MaterialTheme.typography.bodySmall, color = onCoverDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = onMore) {
-            Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.player_more), tint = onCoverDim)
         }
     }
 }
@@ -3044,6 +3168,31 @@ internal fun MoreSheet(
     pad: Boolean = false,
     onOpenLyrics: (() -> Unit)? = null,
 ) {
+    PlayerCoverGlassSheet(coverColors, hazeState, onDismiss) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .reportFloatingSheetContentHeight(),
+            ) {
+                MoreSheetPanelContent(vm, onPlayNext, onListenTogether, onOpenLyrics)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlayerCoverGlassSheet(
+    coverColors: CoverColors,
+    hazeState: HazeState?,
+    onDismiss: () -> Unit,
+    onBackToParent: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val palette = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
     val scheme = MaterialTheme.colorScheme.copy(
         primary = palette.accent,
@@ -3060,25 +3209,13 @@ internal fun MoreSheet(
         TokiFloatingGlassSheet(
             onDismiss = onDismiss,
             hazeState = hazeState,
+            onBackToParent = onBackToParent,
             pageTint = palette.container,
             initiallyExpanded = true,
             quickEntrance = true,
             cornerRadius = SettingsCardCornerRadius + PopupEdgeInset,
-        ) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Column(
-                    Modifier.then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .reportFloatingSheetContentHeight(),
-                ) {
-                    MoreSheetPanelContent(vm, onPlayNext, onListenTogether, onOpenLyrics)
-                }
-            }
-        }
+            content = content,
+        )
     }
 }
 
