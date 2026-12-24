@@ -20,6 +20,7 @@ import com.tokimusic.app.data.api.QqSessionCheck
 import com.tokimusic.app.data.api.QqSessionDiagnostic
 import com.tokimusic.app.data.api.QqPhoneAuthResult
 import com.tokimusic.app.data.api.isValidCnPhone
+import com.tokimusic.app.data.playback.uriOrNull
 import com.tokimusic.app.data.api.QqSongUrlResult
 import com.tokimusic.app.data.api.QrCheck
 import com.tokimusic.app.data.api.apiErrorText
@@ -2717,146 +2718,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * of failing silently or blaming copyright (104003 is "no
      * permission", not "no such song").
      */
-    private suspend fun firstSongUrl(song: Song): String? {
-        // Sixth round, batch 2, item 20: a local song's sourceId IS its content URI — no network, no login.
-        if (song.source == MusicSource.LOCAL) {
-            return song.sourceId.takeIf { withContext(Dispatchers.IO) { localImporter.exists(it) } } ?: run {
-                _userMessage.value = AppStrings.getOrFallback(R.string.msg_local_file_unavailable, "本地文件不可用"); null
-            }
-        }
-        // 0.1.20 第 8 项：本地优先——这首歌已导入本地库且文件还在就
-        // 直接播本地文件（不走网络取址）；文件没了回落下面的网络路径。
-        localFirstUrl(song)?.let { return it }
-        // 0.1.21：源已关闭（含本地模式）且没有本地文件——不联网取址、
-        // 不回退在线，直接说明原因。
-        songBlockedLabel(song)?.let { _userMessage.value = it; return null }
-        if (song.source == MusicSource.NETEASE) lxSources.resolve(song, store.audioQuality)?.let { return it }
-        if (song.source == MusicSource.QQ) {
-            reportQqPlayback(AppStrings.getOrFallback(R.string.settings_qq_playback_requesting, "正在请求 QQ 播放授权"), notify = false)
-            if (store.qqMusicId.isBlank() || store.qqMusicKey.isBlank()) {
-                reportQqPlayback(AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic")); return null
-            }
-            lxSources.resolve(song, store.audioQuality)?.let {
-                reportQqPlayback(AppStrings.getOrFallback(R.string.settings_qq_playback_address_received, "已收到播放地址，等待媒体播放器"), notify = false)
-                return it
-            }
-            return try {
-                when (val r = qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid)) {
-                    is QqSongUrlResult.Url -> {
-                        reportQqPlayback(AppStrings.getOrFallback(R.string.settings_qq_playback_address_received, "已收到播放地址，等待媒体播放器"), notify = false)
-                        r.url
-                    }
-                    QqSongUrlResult.NotLoggedIn -> { reportQqPlayback(AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic")); null }
-                    QqSongUrlResult.NoPermission -> { reportQqPlayback(AppStrings.getOrFallback(R.string.msg_qq_no_permission, "QQMusic 暂无这首歌的播放权限（可能需要登录或 VIP）")); null }
-                    // Playback authorization and account verification are
-                    // independent; never overwrite account status from here.
-                    QqSongUrlResult.CredentialExpired -> {
-                        // Only the account-verification flow may change account
-                        // authentication. This result rejects the playback request.
-                        reportQqPlayback(AppStrings.getOrFallback(R.string.msg_qq_playback_auth_rejected, "QQ 播放授权被拒绝，请在音源设置重新验证；资料库与播放权限独立")); null
-                    }
-                    QqSongUrlResult.RefreshUnverified -> {
-                        reportQqPlayback(AppStrings.getOrFallback(R.string.msg_qq_playback_refresh_unverified, "QQ 播放凭证暂无法刷新，请在音源设置重新验证")); null
-                    }
-                    is QqSongUrlResult.Unavailable -> {
-                        val diagnostic = when {
-                            r.result == 0 || r.result == -1 -> AppStrings.getOrFallback(R.string.msg_qq_playback_no_address, "QQ 未返回播放地址，具体原因未确认")
-                            r.layer == QqSongUrlResult.Unavailable.Layer.Request -> AppStrings.getOrFallback(
-                                R.string.msg_qq_playback_request_code, "QQ 播放授权子请求返回代码 %1\$d，具体原因未确认", r.result)
-                            else -> AppStrings.getOrFallback(R.string.msg_qq_playback_item_code,
-                                "QQ 歌曲授权结果返回代码 %1\$d，具体原因未确认", r.result)
-                        }
-                        reportQqPlayback(diagnostic)
-                        null
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                val diagnostic = when {
-                    e.httpCode in 100..599 -> AppStrings.getOrFallback(R.string.msg_qq_playback_http,
-                        "QQ 播放请求 HTTP %1\$d，请稍后重试", e.httpCode)
-                    e.apiCode != 0 -> AppStrings.getOrFallback(R.string.msg_qq_playback_envelope_code,
-                        "QQ 播放请求外层返回代码 %1\$d，具体原因未确认", e.apiCode)
-                    else -> AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试")
-                }
-                reportQqPlayback(diagnostic)
-                null
-            } catch (e: Exception) {
-                reportQqPlayback(AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试")); null
-            }
-        }
-        if (song.source == MusicSource.YOUTUBEMUSIC) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_source_removed, "该来源已移除，无法播放")
-            return null
-        }
-        val result = try {
-            api.songUrl(song.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: ApiException) {
-            _userMessage.value = apiErrorText(e); return null
-        } catch (e: Exception) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试"); return null
-        }
-        // 本轮（0132）第 1 条：试听片段不当完整歌曲播——旧判断只在
-        // url 为空时看 isTrial，带片段地址时直接把片段交给了播放器，
-        // 播几秒流结束就自动切歌。现在只要 isTrial 就拦下并说明。
-        if (result.isTrial) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_trial_only, "这首歌仅提供试听，暂无完整播放地址")
-            return null
-        }
-        val url = result.url
-        if (url.isNullOrBlank()) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url, "这首歌暂无播放地址（可能无版权或需 VIP）")
-            return null
-        }
-        return url
+    private val playbackSources by lazy {
+        val custom = com.tokimusic.app.data.playback.CustomPlaybackSource { song -> lxSources.resolve(song, store.audioQuality) }
+        com.tokimusic.app.data.playback.PlaybackSourceRouter(
+            local = com.tokimusic.app.data.playback.LocalPlaybackSource(
+                exists = { uri -> withContext(Dispatchers.IO) { localImporter.exists(uri) } },
+                cached = { localFirstUrl(it) },
+                onMessage = { _userMessage.value = it },
+            ),
+            adapters = mapOf(
+                MusicSource.NETEASE to com.tokimusic.app.data.playback.NeteasePlaybackSource(
+                    custom = custom, provider = { api.songUrl(it.id) }, diagnoseAlways = { _userMessage.value = it },
+                ),
+                MusicSource.QQ to com.tokimusic.app.data.playback.QqPlaybackSource(
+                    hasCredential = { store.qqMusicId.isNotBlank() && store.qqMusicKey.isNotBlank() },
+                    custom = custom, provider = { qqClient.songUrl(it.sourceId, store.audioQuality, it.mediaMid) },
+                    report = { message, notify -> reportQqPlayback(message, notify) },
+                ),
+            ),
+            blockedReason = { song -> songBlockedReason(song, _neteaseEnabled.value, _qqEnabled.value, false) },
+            onMessage = { _userMessage.value = it },
+        )
     }
 
-    /**
-     * 第 8 项本地优先解析：登记表按源 + 源内 id（或标题 + 歌手）命中
-     * 且文件仍在 → 返回本地 URI；否则 null（调用方走网络）。登记表读
-     * 与文件存在性检查都在 IO 线程。
-     */
+    private suspend fun firstSongUrl(song: Song): String? = playbackSources.resolve(song, interactive = true).uriOrNull()
+
     private suspend fun localFirstUrl(song: Song): String? = withContext(Dispatchers.IO) {
         val track = runCatching { localLibraryStore.findFor(song) }.getOrNull() ?: return@withContext null
         if (localImporter.exists(track.uri)) track.uri else null
     }
 
-    /** Lazy per-track URL, silent: the player already explains a skipped track. */
-    private suspend fun songUrlQuiet(song: Song): String? {
-        // 0.1.20 第 8 项：懒加载同样本地优先（静默版）。队列懒加载 /
-        // 下一首 / 报错重试重取址（PlayerController 的 urlLoader）都走
-        // 这里——0.1.21 总口径：所有取址路径先本地、再过关源门控。
-        if (song.source != MusicSource.LOCAL) localFirstUrl(song)?.let { return it }
-        // 0.1.21：源已关闭且无本地文件 → 静默返回 null（播放器跳歌），
-        // 绝不联网取址。
-        if (songBlockedLabel(song) != null) return null
-        if (song.source == MusicSource.NETEASE ||
-            (song.source == MusicSource.QQ && store.qqMusicId.isNotBlank() && store.qqMusicKey.isNotBlank())) {
-            lxSources.resolve(song, store.audioQuality)?.let { return it }
-        }
-        return when (song.source) {
-            MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid) }.getOrNull() as? QqSongUrlResult.Url)?.url
-            // 本轮（0132）第 1 条：队列懒加载同样拦试听——旧实现只取
-            // .url，试听片段被当整首歌塞进队列，播几秒流结束自动切
-            // 下一首（用户报的 bug 主路径）。试听返回 null，播放器走
-            // 既有「暂无播放地址」跳过说明。另：全路由 -460（撞风控）
-            // 时如实提示限流，不让用户以为是逐首无版权（用户 21:37
-            // 证据：两个症状都是网易云风控表现）。
-            MusicSource.NETEASE -> try {
-                api.songUrl(song.id).takeIf { !it.isTrial }?.url?.takeIf { it.isNotBlank() }
-            } catch (e: ApiException) {
-                if (e.kind == ApiErrorKind.RateLimited) _userMessage.value = apiErrorText(e)
-                null
-            } catch (e: Exception) {
-                null
-            }
-            MusicSource.YOUTUBEMUSIC -> null
-            MusicSource.LOCAL -> song.sourceId.takeIf { it.isNotBlank() }
-        }
-    }
+
+    /** The same independent source modules and actual local-file gate are used for quiet queue preparation. */
+    private suspend fun songUrlQuiet(song: Song): String? = playbackSources.resolve(song, interactive = false).uriOrNull()
 
     fun playNext(song: Song) = viewModelScope.launch {
         if (isLocalModeNow()) {
@@ -2867,14 +2761,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         withContext(Dispatchers.IO) { runCatching { songCache.putAll(listOf(song)) } }
-        // 0.1.21：关源且无本地文件的歌不进「下一首」（play 内部还有
-        // firstSongUrl 门控兜底，这里先拦下并说明，免得静默无反应）。
-        songBlockedLabel(song)?.let { _userMessage.value = it; return@launch }
         if (player.state.value.queue.isEmpty()) { play(listOf(song), 0); return@launch }
-        if (song.source == MusicSource.QQ && (store.qqMusicId.isBlank() || store.qqMusicKey.isBlank())) {
-            _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic"); return@launch
-        }
-        player.playNext(song, songUrlQuiet(song))
+        // Route explicit user requests through the same provider-specific gate and
+        // diagnostic path as the first track. Do not enqueue a known-unavailable item.
+        val address = firstSongUrl(song) ?: return@launch
+        if (isLocalModeNow()) return@launch
+        player.playNext(song, address)
     }
     fun toggleLike(songId: Long) = viewModelScope.launch {
         runCatching { playbackFavorites.toggle(songId) }.onFailure { e ->
