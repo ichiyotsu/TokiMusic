@@ -98,7 +98,8 @@ jobs:
 
   release_test:
     name: Verify and publish Android Test.31
-    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && github.event_name == 'workflow_dispatch' && inputs.release_test
+    # Release only on the manual input or the explicit one-time Test.31 publication commit.
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && ((github.event_name == 'workflow_dispatch' && inputs.release_test) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish verified Test.31 once'))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
