@@ -211,7 +211,7 @@ fun TokiMusicApp(
         }
         delay(5000)
         if (!vm.store.checkUpdateOnLaunch || (!vm.store.neteaseEnabled && !vm.store.qqEnabled)) return@LaunchedEffect
-        when (val r = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID, automatic = true)) {
+        when (val r = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID, automatic = true, currentVersionCode = BuildConfig.VERSION_CODE)) {
             is UpdateCheckResult.UpdateAvailable -> pendingUpdate = r.release
             else -> Unit
         }

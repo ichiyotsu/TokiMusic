@@ -1174,7 +1174,7 @@ private fun LazyListScope.aboutSection(
                     checking = true
                     scope.launch {
                         try {
-                            result = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)
+                            result = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID, currentVersionCode = BuildConfig.VERSION_CODE)
                         } finally {
                             checking = false
                         }

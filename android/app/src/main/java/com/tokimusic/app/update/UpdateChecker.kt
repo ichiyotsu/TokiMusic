@@ -24,6 +24,8 @@ data class LatestRelease(
     val apkUrl: String?,
     /** APK 附件的字节数（GitHub assets 的 size 字段）；拿不到时为 null。 */
     val apkSizeBytes: Long? = null,
+    /** Explicit release manifest versionCode, never inferred from a revision tag. */
+    val versionCode: Int? = null,
 )
 
 sealed interface UpdateCheckResult {
@@ -97,10 +99,20 @@ fun parseLatestRelease(json: String): LatestRelease? {
  * 测试版只读测试版 release，互不串读。 */
 enum class UpdateChannel { STANDARD, TEST, TEST_NEXT }
 
-private const val NEXT_TEST_TAG_PREFIX = "preview-"
+private val nextTestTag = Regex("""preview-Test\.([1-9][0-9]*)(?:-r([1-9][0-9]*))?""")
+private const val VERSION_CODE_PREFIX = "TokiMusic-VersionCode:"
+private val versionCodeLine = Regex("""TokiMusic-VersionCode: ([1-9][0-9]*)""")
 
 private fun nextTestSequence(tag: String): Int? =
-    if (tag.startsWith(NEXT_TEST_TAG_PREFIX)) testSequence(tag.removePrefix(NEXT_TEST_TAG_PREFIX)) else null
+    nextTestTag.matchEntire(tag)?.groupValues?.get(1)?.toIntOrNull()
+
+/** A single exact, unambiguous release manifest line is the build-code contract. */
+internal fun releaseVersionCode(notes: String): Int? {
+    val markers = notes.lineSequence().filter { it.trimStart().startsWith(VERSION_CODE_PREFIX) }.toList()
+    if (markers.size != 1) return null
+    return versionCodeLine.matchEntire(markers.single().trim())?.groupValues?.get(1)?.toIntOrNull()
+        ?.takeIf { it in 1..2_100_000_000 }
+}
 
 /** 渠道判定（纯函数）：测试版包名 com.tokimusic.test 走 TEST，
  * 其余（含标准版 com.tokimusic.app）走 STANDARD。 */
@@ -124,7 +136,9 @@ fun testCodeFromTag(tag: String): Int? {
  * Pick the highest published Test prerelease with an Android APK.
  * Windows-only or not-yet-uploaded releases must not hide a usable Android update.
  */
-fun pickLatestTestRelease(json: String, nextLineage: Boolean = false): LatestRelease? {
+fun pickLatestTestRelease(
+    json: String, nextLineage: Boolean = false, installedVersionCode: Int? = null,
+): LatestRelease? {
     val array = JSONArray(json)
     var best: LatestRelease? = null
     var bestRank = -1L
@@ -136,7 +150,17 @@ fun pickLatestTestRelease(json: String, nextLineage: Boolean = false): LatestRel
         if (nextLineage && sequence == null) continue
         val version = sequence?.let { "Test.$it" } ?: testCodeFromTag(tag)?.toString() ?: continue
         val rank = testVersionRank(version) ?: continue
-        if (rank <= bestRank) continue
+        val notes = obj.optString("body", "")
+        val versionCode = if (nextLineage) releaseVersionCode(notes) else null
+        // Old plain tags without the manifest remain discoverable. A revision,
+        // or a malformed/ambiguous manifest, is never guessed from its suffix.
+        if (nextLineage && (tag.contains("-r") || notes.lineSequence().any {
+                it.trimStart().startsWith(VERSION_CODE_PREFIX)
+            }) && versionCode == null) continue
+        if (nextLineage && installedVersionCode != null && versionCode != null &&
+            versionCode <= installedVersionCode) continue
+        if (rank < bestRank || (rank == bestRank &&
+            (versionCode ?: 0) <= (best?.versionCode ?: 0))) continue
         val legacyApk = "TokiMusicTest-$version.apk"
         val expectedApk = sequence?.let { "TokiMusicTest.$it.apk" } ?: legacyApk
 
@@ -147,7 +171,8 @@ fun pickLatestTestRelease(json: String, nextLineage: Boolean = false): LatestRel
             val name = asset.optString("name")
             if (!name.endsWith(".apk", ignoreCase = true) ||
                 asset.optString("browser_download_url").isBlank() ||
-                asset.optString("state", "uploaded") != "uploaded"
+                asset.optString("state", "uploaded") != "uploaded" ||
+                (nextLineage && asset.has("size") && asset.optLong("size", 0L) <= 0L)
             ) continue
             if (!nextLineage && ((sequence == null && apk == null) || name == legacyApk)) apk = asset
             if (name == expectedApk) {
@@ -158,9 +183,10 @@ fun pickLatestTestRelease(json: String, nextLineage: Boolean = false): LatestRel
         val download = apk ?: continue
         best = LatestRelease(
             version = version,
-            notes = obj.optString("body", ""),
+            notes = notes,
             apkUrl = download.optString("browser_download_url"),
             apkSizeBytes = download.optLong("size", -1).takeIf { it >= 0 },
+            versionCode = versionCode,
         )
         bestRank = rank
     }
@@ -192,6 +218,7 @@ object UpdateChecker {
         packageName: String = "com.tokimusic.app",
         apiUrl: String? = null,
         automatic: Boolean = false,
+        currentVersionCode: Int? = null,
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         val channel = updateChannelForPackage(packageName)
         try {
@@ -219,13 +246,19 @@ object UpdateChecker {
                     }
                     UpdateChannel.TEST, UpdateChannel.TEST_NEXT -> {
                         // 没有可下载 APK 的 Test 预发布：不提示更新。
-                        val release = pickLatestTestRelease(body, nextLineage = channel == UpdateChannel.TEST_NEXT)
+                        val release = pickLatestTestRelease(
+                            body, nextLineage = channel == UpdateChannel.TEST_NEXT,
+                            installedVersionCode = currentVersionCode,
+                        )
                             ?: return@withContext UpdateCheckResult.UpToDate
                         val currentRank = testVersionRank(currentVersion)
                             ?: return@withContext UpdateCheckResult.Failed
                         val latestRank = testVersionRank(release.version)
                             ?: return@withContext UpdateCheckResult.Failed
-                        if (latestRank > currentRank) {
+                        val newerRevision = channel == UpdateChannel.TEST_NEXT &&
+                            latestRank == currentRank && currentVersionCode != null &&
+                            release.versionCode != null && release.versionCode > currentVersionCode
+                        if (latestRank > currentRank || newerRevision) {
                             UpdateCheckResult.UpdateAvailable(release)
                         } else {
                             UpdateCheckResult.UpToDate

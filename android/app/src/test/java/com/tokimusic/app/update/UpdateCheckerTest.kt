@@ -242,4 +242,55 @@ class UpdateCheckerTest {
         assertEquals(UpdateCheckResult.UpToDate,
             UpdateChecker.checkForUpdate("0.2.1", "com.tokimusic.mobile", server.url("/latest").toString()))
     }
+
+    private fun nextRelease(tag: String, version: Int, code: Int? = null, filename: String = "TokiMusicTest.$version.apk",
+        state: String = "uploaded", size: Long = 100L, draft: Boolean = false): String =
+        """{"tag_name":"$tag","prerelease":true,"draft":$draft,"body":"${code?.let { "TokiMusic-VersionCode: $it" }.orEmpty()}",
+            "assets":[{"name":"$filename","state":"$state","size":$size,"browser_download_url":"https://example.com/$filename"}]}"""
+
+    @Test fun nextPlain35RemainsCompatibleWith34WithoutManifest() = runBlocking {
+        server.enqueue(MockResponse().setBody("[" + nextRelease("preview-Test.35", 35) + "]"))
+        val result = UpdateChecker.checkForUpdate("Test.34", "com.tokimusic.test.next",
+            server.url("/releases").toString(), currentVersionCode = 261237)
+        assertEquals("Test.35", (result as UpdateCheckResult.UpdateAvailable).release.version)
+    }
+
+    @Test fun sameNameRequiresHigherExplicitBuildCodeNotSuffix() = runBlocking {
+        val releases = listOf(nextRelease("preview-Test.35-r9", 35, 261238),
+            nextRelease("preview-Test.35-r2", 35, 261240),
+            nextRelease("preview-Test.35-r99", 35),
+            nextRelease("preview-Test.35", 35)).joinToString(",", "[", "]")
+        assertEquals(261240, pickLatestTestRelease(releases, nextLineage = true)?.versionCode)
+        for (installed in listOf(261238, 261240, 261241)) {
+            server.enqueue(MockResponse().setBody(releases))
+            val result = UpdateChecker.checkForUpdate("Test.35", "com.tokimusic.test.next",
+                server.url("/releases").toString(), currentVersionCode = installed)
+            if (installed == 261238) {
+                assertEquals(261240, (result as UpdateCheckResult.UpdateAvailable).release.versionCode)
+            } else {
+                assertEquals(UpdateCheckResult.UpToDate, result)
+            }
+        }
+        assertNull(releaseVersionCode("TokiMusic-VersionCode: 1\nTokiMusic-VersionCode: 2"))
+        assertNull(releaseVersionCode("TokiMusic-VersionCode: 2147483647"))
+    }
+
+    @Test fun badRevisionOrAssetNeverShadowsReadyNextRelease() = runBlocking {
+        val list = listOf(
+            nextRelease("preview-Test.39-r0", 39, 261299),
+            nextRelease("preview-Test.38-r1", 38, 261299, size = 0),
+            nextRelease("preview-Test.37-r1", 37, 261299, filename = "TokiMusicTest.36.apk"),
+            nextRelease("preview-Test.36-r1", 36, 261299, state = "new"),
+            nextRelease("preview-Test.35-r1", 35, 261240),
+            nextRelease("preview-Test.35-r2", 35, 261241, draft = true),
+            nextRelease("Test.99", 99, 261299),
+        ).joinToString(",", "[", "]")
+        val selected = pickLatestTestRelease(list, nextLineage = true)
+        assertEquals("Test.35", selected?.version)
+        assertEquals(261240, selected?.versionCode)
+        assertEquals("Test.99", pickLatestTestRelease(list)?.version)
+        server.enqueue(MockResponse().setBody(nextRelease("preview-Test.35-r1", 35, 261240)))
+        assertEquals(UpdateCheckResult.UpToDate,
+            UpdateChecker.checkForUpdate("0.2.1", "com.tokimusic.app", server.url("/latest").toString()))
+    }
 }
