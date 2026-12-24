@@ -156,8 +156,6 @@ internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, recor
     durationProvider: (suspend (Playlist) -> Long?)? = null, onOpen: (Long) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(playlists) { _, playlist ->
-            val palette = detailCoverThemeFor(rememberCoverColors(playlist.id, playlist.coverUrl), lightMode = !LocalDarkTheme.current)
-            val width = if (pad) 200.dp else 174.dp
             val totalDuration by produceState<Long?>(null, playlist.id, playlist.source, playlist.trackCount) {
                 value = null
                 if (durationProvider != null) {
@@ -165,35 +163,8 @@ internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, recor
                     value = durationProvider(playlist)
                 }
             }
-            Card(onClick = { onOpen(playlist.id) }, modifier = Modifier.width(width), shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = palette.containerStrong, contentColor = palette.onContainer)) {
-                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (record) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(1.32f)) {
-                            Canvas(Modifier.align(Alignment.CenterEnd).fillMaxHeight(.84f).aspectRatio(1f)) {
-                                drawCircle(Color(0xFF242424))
-                                repeat(7) { i ->
-                                    drawCircle(Color.White.copy(alpha = .13f), radius = size.minDimension * (.19f + i * .044f), style = Stroke(width = 1.dp.toPx()))
-                                }
-                                drawCircle(palette.accent, radius = size.minDimension * .14f)
-                            }
-                            DiscoveryArtwork(playlist.coverUrl, Modifier.align(Alignment.CenterStart).fillMaxHeight().aspectRatio(1f), palette.onContainer)
-                            if (showSourceBadge) SourceBadge(playlist.source, size = 20, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
-                        }
-                    } else Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                        DiscoveryArtwork(playlist.coverUrl, Modifier.fillMaxSize(), palette.onContainer)
-                        if (showSourceBadge) SourceBadge(playlist.source, size = 20, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    TokiText(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onContainer)
-                    val metadata = totalDuration?.let { stringResource(R.string.playlist_count_duration, playlist.trackCount, formatPlaylistCardDuration(it)) }
-                        ?: stringResource(R.string.common_song_count, playlist.trackCount)
-                    TokiText(listOf(playlist.creatorName, metadata).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onContainer.copy(alpha = .8f))
-                    }
-                }
-            }
+            PlaylistCard(playlist, showSourceBadge = showSourceBadge, cardWidth = if (pad) 200.dp else 174.dp,
+                totalDurationMs = totalDuration) { onOpen(playlist.id) }
         }
     }
 }
@@ -206,26 +177,11 @@ internal fun DiscoveryRelaxMixRow(
 ) {
     LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(playlists) { _, playlist ->
-            val artists = details[playlist.id].orEmpty().map { it.artistText }
-                .filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
-            Card(onClick = { onOpen(playlist.id) }, shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.width(if (pad) 200.dp else 174.dp)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                    DiscoveryArtwork(playlist.coverUrl, Modifier.fillMaxSize())
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.62f)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f)))))
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TokiText(playlist.name, style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White)
-                        TokiText(artists.ifBlank { playlist.creatorName.ifBlank {
-                            stringResource(R.string.common_song_count, playlist.trackCount)
-                        } }, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, color = Color.White.copy(alpha = .9f))
-                    }
-                    if (showSourceBadge) SourceBadge(playlist.source, size = 20, modifier = Modifier.padding(6.dp))
-                }
-            }
+            val tracks = details[playlist.id].orEmpty()
+            val duration = tracks.takeIf { it.isNotEmpty() && it.size == playlist.trackCount && it.all { song -> song.durationMs > 0 } }
+                ?.sumOf { it.durationMs }
+            PlaylistCard(playlist, showSourceBadge = showSourceBadge, cardWidth = if (pad) 200.dp else 174.dp,
+                totalDurationMs = duration) { onOpen(playlist.id) }
         }
     }
 }

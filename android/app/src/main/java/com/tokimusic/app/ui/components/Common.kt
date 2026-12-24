@@ -501,7 +501,7 @@ internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
 @Composable fun PlaylistCard(
     playlist: Playlist,
     showSourceBadge: Boolean = false,
-    cardWidth: Dp = 140.dp,
+    cardWidth: Dp = 174.dp,
     // 本轮（0144）T3：首页主路径的共享边界来源——调用方（主页）把根层
     // SharedTransitionScope 与本页 AnimatedContentScope 传进来时，整张卡
     // 成为歌单详情页的 sharedBounds 起点（详情页从卡片边界整页扩张到
@@ -510,6 +510,7 @@ internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
     heroVisibilityScope: AnimatedVisibilityScope? = null,
     emptyArtwork: (@Composable () -> Unit)? = null,
     totalDurationMs: Long? = null,
+    layoutModifier: Modifier = Modifier.width(cardWidth),
     onClick: () -> Unit,
 ) {
     val heroModifier = if (heroSharedScope != null && heroVisibilityScope != null) {
@@ -524,66 +525,35 @@ internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
     } else {
         Modifier
     }
-    // 本轮（0132）第 13 条：卡片总高预算 = 封面 140 + 间隔 8 + 标题
-    // bodyMedium 两行 48 + 首数 bodySmall 一行 20 = 216dp。放进固定
-    // 行高网格时，网格行高必须 ≥216（主页推荐歌单网格曾按 204/行
-    // 给高，首数行被格子底边裁掉约半行，已改 448dp 总高）。封面宽
-    // 140dp 落在第 4 条封面钳制区间（128–200dp）内，合规。
-    // 本轮（0134）第 5 条：卡宽改参数 cardWidth（默认 140dp 不变）——
-    // Pad 主页推荐网格按格宽（128–200 均分）传入，封面随卡宽同缩。
-    // 0.1.17 第 2 项：恢复 0.1.15 之前的形态——歌单名在卡片外面：
-    // 纯 Column（卡宽）→ 方形封面（20dp 圆角）→ 8dp 间隔 →
-    // 标题 bodyMedium 两行 → 首数 bodySmall。0.1.15 第 11 项的 Monet
-    // 16%  tint 容器与第 8 项的 Monet 删除一并去掉。
-    // 0.1.17 第 2 项：标题与首数用 CJK-Bold-first 的 CjkBoldFamily——
-    // InterFamily 里 Inter 条目排在 CJK 之前，Bold 请求永远解析成 Inter，
-    // CJK 静态 Bold 文件从未被选中，日文假名只剩合成假粗体（见 NOTES.md）。
-    val cardInteraction = remember { MutableInteractionSource() }
     val artworkLoader = LocalContext.current.imageLoader
     val artworkScope = rememberCoroutineScope()
-    Column(
-        Modifier.width(cardWidth).then(heroModifier)
-            .clickable(interactionSource = cardInteraction, indication = null) {
-                hintOpenedPlaylistArtwork(artworkLoader, playlist.id, playlist.coverUrl)
-                onClick()
-            }
-            .pressCard(cardInteraction, dimAlpha = 0f),
-    ) {
-        Box(Modifier.size(cardWidth)) {
-            // 0.1.14 第 4 项：封面圆角改 20dp——与 28dp 源徽标（14dp
-            // 半径）+ 6dp 间距同心等圆角（14 + 6 = 20），视觉统一。
-            val coverShape = RoundedCornerShape(20.dp)
-            if (playlist.coverUrl.isBlank() && emptyArtwork != null) {
-                Box(Modifier.matchParentSize().clip(coverShape)) { emptyArtwork() }
-            } else {
-                AsyncImage(
-                    playlist.coverUrl,
-                    playlist.name,
-                    Modifier.matchParentSize().clip(coverShape),
-                    contentScale = ContentScale.Crop,
-                    onSuccess = { state ->
-                        artworkScope.launch { warmPlaylistArtworkColors(artworkLoader, playlist.coverUrl, state.result) }
-                    },
-                )
-            }
-            // 第六轮第二批第 21 项：双源都启用时，封面左上角叠 28dp 源徽标
-            // （0.1.13 第 1 / 2 / 12 项：图标换各源专属矢量，底色换莫奈色）。
-            if (showSourceBadge) {
-                SourceBadge(playlist.source, size = 28, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        TokiText(playlist.name, style = MaterialTheme.typography.bodyMedium, fontFamily = fontFamilyForText(playlist.name, CjkBoldFamily), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val metadata = if (totalDurationMs != null) {
-            stringResource(R.string.playlist_count_duration, playlist.trackCount, formatPlaylistCardDuration(totalDurationMs))
-        } else {
-            stringResource(R.string.common_song_count, playlist.trackCount)
-        }
-        TokiText(
-            metadata, style = MaterialTheme.typography.bodySmall, fontFamily = CjkBoldFamily,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
+    val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(
+        com.tokimusic.app.ui.theme.rememberCoverColors(playlist.id, playlist.coverUrl),
+        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
+    )
+    val count = if (totalDurationMs != null) {
+        stringResource(R.string.playlist_count_duration, playlist.trackCount, formatPlaylistCardDuration(totalDurationMs))
+    } else stringResource(R.string.common_song_count, playlist.trackCount)
+    RecordPlaylistCard(
+        title = playlist.name,
+        metadata = listOf(playlist.creatorName, count).filter { it.isNotBlank() }.joinToString(" · "),
+        palette = palette,
+        modifier = layoutModifier.then(heroModifier),
+        sourceBadge = playlist.source.takeIf { showSourceBadge },
+        artwork = {
+            if (playlist.coverUrl.isBlank()) {
+                if (emptyArtwork != null) Box(Modifier.fillMaxSize()) { emptyArtwork() }
+                else Icon(Icons.Rounded.MusicNote, null, tint = palette.onContainer)
+            } else AsyncImage(playlist.coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                onSuccess = { state ->
+                    artworkScope.launch { warmPlaylistArtworkColors(artworkLoader, playlist.coverUrl, state.result) }
+                })
+        },
+        onOpen = {
+            hintOpenedPlaylistArtwork(artworkLoader, playlist.id, playlist.coverUrl)
+            onClick()
+        },
+    )
 }
 
 /**

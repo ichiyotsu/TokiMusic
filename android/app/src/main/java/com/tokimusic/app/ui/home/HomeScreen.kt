@@ -301,7 +301,7 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
-            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix, pad, playlistKnownDuration(home.favoriteMix.songs)) }, onOpenPlaylist, pad)
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -321,7 +321,7 @@ fun HomeScreen(
                     FilledTonalButton(onClick = { vm.refreshHome() }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
                 }
             }
-            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix) }, onOpenPlaylist)
+            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix, pad, playlistKnownDuration(home.favoriteMix.songs)) }, onOpenPlaylist, pad)
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
@@ -358,12 +358,21 @@ fun HomeScreen(
                         caption = stringResource(R.string.home_device_song_count, qqLocalCount),
                         modifier = Modifier.weight(1f),
                     ) { onOpenPlaylist(com.tokimusic.app.ui.LOCAL_QQ_PLAYLIST_ID) }
-                    if (deviceLocalCount > 0) {
+                    if (pad && deviceLocalCount > 0) {
                         LocalGeneratedCard(
-                            title = "Device",
-                            caption = stringResource(R.string.home_device_song_count, deviceLocalCount),
+                            title = "Device", caption = stringResource(R.string.home_device_song_count, deviceLocalCount),
                             modifier = Modifier.weight(1f),
                         ) { onOpenPlaylist(com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID) }
+                    } else if (pad) Spacer(Modifier.weight(1f))
+                }
+                if (!pad && deviceLocalCount > 0) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LocalGeneratedCard(
+                            title = "Device", caption = stringResource(R.string.home_device_song_count, deviceLocalCount),
+                            modifier = Modifier.weight(1f),
+                        ) { onOpenPlaylist(com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID) }
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -371,7 +380,7 @@ fun HomeScreen(
         if (!home.localMode && featuredSongs.isNotEmpty()) {
             item(key = "home-featured-shortcuts") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DiscoverySectionHeader(stringResource(R.string.home_featured_shortcuts), onOpenExplore)
+                    DiscoverySectionHeader(stringResource(R.string.home_featured_shortcuts))
                     DiscoveryTrackRow(featuredSongs, pad, showSourceBadge = bothEnabled) { vm.play(featuredSongs, it, featuredContext) }
                 }
             }
@@ -489,7 +498,7 @@ fun HomeScreen(
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
         // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
-        musicMemoryItems(home.retrospectives, false, {}, onOpenPlaylist)
+        musicMemoryItems(home.retrospectives, false, {}, onOpenPlaylist, pad)
 
     }
         Box(
@@ -646,6 +655,7 @@ private fun LazyListScope.musicMemoryItems(
     hasMix: Boolean,
     mixCard: @Composable () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    pad: Boolean,
 ) {
     if (!hasMix && months.isEmpty()) return
     item(key = "music-memory") {
@@ -661,7 +671,7 @@ private fun LazyListScope.musicMemoryItems(
             ) {
                 if (hasMix) item(key = "memory-mix") { mixCard() }
                 items(months, key = { it.first }) { (monthKey, tracks) ->
-                    RetrospectiveCard(monthKey, tracks.size) {
+                    RetrospectiveCard(monthKey, tracks.size, pad, playlistKnownDuration(tracks)) {
                         onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
                     }
                 }
@@ -745,122 +755,26 @@ private fun RecommendCard(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val hasCover = canOpen && songs.isNotEmpty()
-    val coverColors = if (hasCover) com.tokimusic.app.ui.theme.rememberCoverColors(songs.first().id, songs.first().picUrl)
-        else null
-    val textColor = coverColors?.onCoverText() ?: Color.White
-    val dimColor = coverColors?.onCoverTextDim() ?: Color.White.copy(alpha = 0.8f)
-    // 0.1.21 第 4 项：玻璃固定开启，模糊只看设备采样能力。
-    val blurOn = com.tokimusic.app.ui.theme.TokiBlurCapability.canSampleInWindow
-    Card(
-        onClick = if (canOpen) onOpen else onLogin,
-        modifier = modifier.fillMaxWidth().aspectRatio(200f / 260f),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
-            if (hasCover) {
-                AsyncImage(
-                    songs.first().picUrl,
-                    title,
-                    Modifier.matchParentSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                // 淡出的模糊层：只盖底部文字区，自下而上渐弱；玻璃关闭时不画。
-                if (blurOn) {
-                    Box(
-                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(132.dp)
-                            .tokiGlassFade(hazeState, fadeFromTop = false),
-                    )
-                }
-                Box(
-                    Modifier.matchParentSize().background(
-                        // 本轮（0124）第 24 项：有封面主题色时，下半改走
-                        // 主题色淡出（每张卡自己的封面色，下缘最浓、
-                        // 中部渐隐），压住封面让底部文字读得清；无封面色
-                        // 时回退原中性黑 scrim（行为不变）。
-                        if (coverColors != null) {
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.5f to Color.Transparent,
-                                    1f to com.tokimusic.app.ui.theme.coverBottomFadeColor(
-                                        coverColors.top, coverColors.bottom,
-                                        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
-                                    ),
-                                ),
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                if (blurOn) listOf(Color.Transparent, Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.32f))
-                                else listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.8f)),
-                            )
-                        },
-                    ),
-                )
-                // 批次 D Pad 3：卡内标题/副文恒居左（原状即
-                // BottomStart + 默认 Start，手机/Pad 同；此处显式
-                // 写死防后续改动漂移）。
-                Column(
-                    Modifier.padding(if (compact) 10.dp else 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    TokiText(
-                        title,
-                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
-                        color = textColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TokiText(
-                        artistLine(songs),
-                        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                        color = dimColor,
-                        maxLines = if (compact) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        modifier = Modifier.size(if (compact) 32.dp else 56.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    )
-                }
-                // 批次 D Pad 3：卡内标题/副文恒居左（原状即
-                // BottomStart + 默认 Start，手机/Pad 同；此处显式
-                // 写死防后续改动漂移）。
-                Column(
-                    Modifier.padding(if (compact) 10.dp else 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    TokiText(
-                        title,
-                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TokiText(
-                        stringResource(R.string.home_login_to_view),
-                        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                        maxLines = if (compact) 1 else Int.MAX_VALUE,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            // 第六轮第二批第 21 项：双源都启用时，卡片左上角叠 28dp 源徽标。
-            // 0.1.16 第 1 项起徽标底色是品牌色（网易云 #ff5757、QQ #879101），
-            // 不再是莫奈色系；来源由 source 参数定（B2）。
-            if (showSourceBadge) {
-                SourceBadge(source, size = if (compact) 20 else 28, modifier = Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 12.dp))
-            }
-        }
-    }
+    val cover = songs.firstOrNull()?.takeIf { canOpen }
+    val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(
+        com.tokimusic.app.ui.theme.rememberCoverColors(cover?.id ?: 0L, cover?.picUrl.orEmpty()),
+        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current)
+    val count = playlistKnownDuration(songs)?.let {
+        stringResource(R.string.playlist_count_duration, songs.size, com.tokimusic.app.data.formatPlaylistCardDuration(it))
+    } ?: stringResource(R.string.common_song_count, songs.size)
+    com.tokimusic.app.ui.components.RecordPlaylistCard(
+        title = title,
+        metadata = if (canOpen) listOf(artistLine(songs), count).filter { it.isNotBlank() }.joinToString(" · ")
+            else stringResource(R.string.home_login_to_view),
+        palette = palette, modifier = modifier.fillMaxWidth(),
+        sourceBadge = source.takeIf { showSourceBadge },
+        artwork = { com.tokimusic.app.ui.components.DiscoveryArtwork(cover?.picUrl.orEmpty(), Modifier.fillMaxSize(), palette.onContainer) },
+        onOpen = if (canOpen) onOpen else onLogin,
+    )
 }
+
+internal fun playlistKnownDuration(songs: List<Song>): Long? =
+    songs.takeIf { it.isNotEmpty() && it.all { song -> song.durationMs > 0 } }?.sumOf { it.durationMs }
 
 private fun artistLine(songs: List<Song>): String {
     val artists = songs.flatMap { it.artists }.map { it.name }.distinct()
@@ -879,44 +793,26 @@ private fun artistLine(songs: List<Song>): String {
  */
 @Composable
 private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().aspectRatio(200f / 260f),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.surfaceContainer,
-                        ),
-                    ),
-                ),
-            )
-            Column(
-                Modifier.align(Alignment.BottomStart).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                TokiText(title, style = MaterialTheme.typography.titleLarge)
-                TokiText(
-                    caption,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(
+        com.tokimusic.app.ui.theme.CoverColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainer),
+        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current)
+    com.tokimusic.app.ui.components.RecordPlaylistCard(
+        title, caption, palette, modifier,
+        artwork = { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(palette.accent, palette.container))), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.MusicNote, null, tint = palette.onContainer)
+        } },
+        onOpen = onClick,
+    )
 }
 
 /** Generated monthly artwork. The date is part of the cover, not a second row title. */
 @Composable
-private fun RetrospectiveCard(monthKey: Int, songCount: Int, onClick: () -> Unit) {
+private fun RetrospectiveCard(monthKey: Int, songCount: Int, pad: Boolean, duration: Long?, onClick: () -> Unit) {
     val darkTheme = com.tokimusic.app.ui.theme.LocalDarkTheme.current
     val colors = com.tokimusic.app.player.Retrospective.coverColors(monthKey, darkTheme)
-    MemoryFeatureCard(monthCoverTitle(monthKey), colors, songCount, onClick)
+    MemoryFeatureCard(monthCoverTitle(monthKey), colors, songCount, onClick,
+        description = stringResource(R.string.msg_retrospective_name, com.tokimusic.app.player.Retrospective.monthOf(monthKey)),
+        cardWidth = if (pad) 200.dp else 174.dp, duration = duration)
 }
 
 /**

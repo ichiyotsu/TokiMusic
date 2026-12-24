@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Card
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -123,26 +124,29 @@ internal fun MemoryDetailCover(color: Color, modifier: Modifier) {
 @Composable
 internal fun MemoryFeatureCard(
     title: AnnotatedString, colors: List<Color>, count: Int, onOpen: () -> Unit,
-    description: String? = null,
+    description: String,
+    cardWidth: Dp = 174.dp,
+    duration: Long? = null,
 ) {
-    Card(
-        onClick = onOpen,
-        modifier = Modifier.size(140.dp).then(
-            if (description != null) Modifier.semantics { contentDescription = description } else Modifier,
-        ),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        MemoryFeatureArtwork(title, colors, Modifier.fillMaxSize(), songCount = count)
-    }
+    val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(CoverColors(colors.first(), colors.last()),
+        lightMode = !LocalDarkTheme.current)
+    com.tokimusic.app.ui.components.RecordPlaylistCard(
+        title = description,
+        metadata = if (duration != null) stringResource(R.string.playlist_count_duration, count,
+            com.tokimusic.app.data.formatPlaylistCardDuration(duration)) else stringResource(R.string.common_song_count, count),
+        palette = palette, modifier = Modifier.width(cardWidth),
+        artwork = { MemoryFeatureArtwork(title, colors, Modifier.fillMaxSize()) },
+        onOpen = onOpen,
+    )
 }
 
 @Composable
-internal fun MixPlaylistCard(count: Int, onOpen: () -> Unit) {
+internal fun MixPlaylistCard(count: Int, onOpen: () -> Unit, pad: Boolean = false, duration: Long? = null) {
     val palette = rememberMixCoverColors()
     MemoryFeatureCard(
         mixCoverTitle, listOf(palette.top, palette.bottom), count, onOpen,
         description = stringResource(R.string.home_mix_title),
+        cardWidth = if (pad) 200.dp else 174.dp, duration = duration,
     )
 }
 

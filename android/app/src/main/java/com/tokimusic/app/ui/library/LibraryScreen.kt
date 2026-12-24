@@ -599,52 +599,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.playlistsSection(
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        detailTrackItems(list, wide) { playlist, _, segmentIndex, segmentSize ->
-        // 0.1.17 第 8 项：Monet 已删——歌单行底色改回默认
-        // surfaceContainer（20dp 圆角，16dp 横向内边距，与歌单详情页同款）。
-        val rowInteraction = remember { MutableInteractionSource() }
-        val artworkLoader = LocalContext.current.imageLoader
-        val artworkScope = rememberCoroutineScope()
-        Row(
-            Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(interactionSource = rowInteraction, indication = null) {
-                    hintOpenedPlaylistArtwork(artworkLoader, playlist.id, playlist.coverUrl)
-                    onOpenPlaylist(playlist.id)
+        val columns = if (wide) 4 else 2
+        items(list.chunked(columns)) { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                repeat(columns) { column ->
+                    val playlist = row.getOrNull(column)
+                    if (playlist == null) Spacer(Modifier.weight(1f))
+                    else com.tokimusic.app.ui.components.PlaylistCard(
+                        playlist, showSourceBadge = showSourceBadge, layoutModifier = Modifier.weight(1f),
+                    ) { onOpenPlaylist(playlist.id) }
                 }
-                .pressCard(rowInteraction)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(48.dp)) {
-                AsyncImage(
-                    playlist.coverUrl, playlist.name,
-                    Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)),
-                    contentScale = ContentScale.Crop,
-                    onSuccess = { state ->
-                        artworkScope.launch { warmPlaylistArtworkColors(artworkLoader, playlist.coverUrl, state.result) }
-                    },
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                TokiText(playlist.name, style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(playlist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TokiText(
-                    stringResource(R.string.common_song_count_with, playlist.trackCount, playlist.creatorName),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // 0.1.14 第 8 项：源徽标（音乐 icon）放行尾右侧，不再叠在
-            // 封面左上角；只在双源都开时显示。
-            if (showSourceBadge) {
-                Spacer(Modifier.width(12.dp))
-                SourceBadge(playlist.source, size = 20)
             }
         }
-    }
     }
 }
 
@@ -934,26 +901,31 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
             return coverSongs.getOrNull(tracks.indexOf(first))?.picUrl ?: ""
         }
         item {
-            LocalPlaylistRow(
-                name = "NeteaseMusic", trackCount = neteaseTracks.size, creator = stringResource(R.string.library_source_netease_creator),
-                coverUrl = bucketCover(neteaseTracks), icon = Icons.Rounded.QueueMusic,
-            ) { onOpenPlaylist(LOCAL_NETEASE_PLAYLIST_ID) }
-        }
-        item {
-            LocalPlaylistRow(
-                name = "QQMusic", trackCount = qqTracks.size, creator = stringResource(R.string.library_source_qq_creator),
-                coverUrl = bucketCover(qqTracks), icon = Icons.Rounded.MusicNote,
-            ) { onOpenPlaylist(LOCAL_QQ_PLAYLIST_ID) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                LocalPlaylistCard(
+                    name = "NeteaseMusic", trackCount = neteaseTracks.size, creator = stringResource(R.string.library_source_netease_creator),
+                    coverUrl = bucketCover(neteaseTracks), icon = Icons.Rounded.QueueMusic, modifier = Modifier.weight(1f),
+                ) { onOpenPlaylist(LOCAL_NETEASE_PLAYLIST_ID) }
+                LocalPlaylistCard(
+                    name = "QQMusic", trackCount = qqTracks.size, creator = stringResource(R.string.library_source_qq_creator),
+                    coverUrl = bucketCover(qqTracks), icon = Icons.Rounded.MusicNote, modifier = Modifier.weight(1f),
+                ) { onOpenPlaylist(LOCAL_QQ_PLAYLIST_ID) }
+            }
         }
         if (deviceTracks.isNotEmpty()) {
             item {
                 val deviceCreator = vm.store.profileDisplayName
                     .ifBlank { vm.profile.value?.nickname.orEmpty() }
                     .ifBlank { "User" }
-                LocalPlaylistRow(
-                    name = "Device", trackCount = deviceTracks.size, creator = deviceCreator,
-                    coverUrl = bucketCover(deviceTracks), icon = Icons.Rounded.FolderOpen,
-                ) { onOpenPlaylist(LOCAL_DOWNLOAD_PLAYLIST_ID) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    LocalPlaylistCard(
+                        name = "Device", trackCount = deviceTracks.size, creator = deviceCreator,
+                        coverUrl = bucketCover(deviceTracks), icon = Icons.Rounded.FolderOpen, modifier = Modifier.weight(1f),
+                    ) { onOpenPlaylist(LOCAL_DOWNLOAD_PLAYLIST_ID) }
+                    Spacer(Modifier.weight(1f))
+                }
             }
             item { SectionTitle(stringResource(R.string.library_device_count, deviceTracks.size)) }
             itemsIndexed(deviceTracks) { i, track ->
@@ -982,14 +954,19 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
         // 上面三桶歌单行同款），点开走下载歌单的虚拟 id 详情。
         if (downloadedEntries.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.library_downloaded_playlists)) }
-            items(downloadedEntries, key = { it.virtualId }) { entry ->
-                LocalPlaylistRow(
-                    name = entry.name,
-                    trackCount = entry.trackUris.size,
-                    creator = entry.creator,
-                    coverUrl = entry.coverUrl,
-                    icon = Icons.Rounded.Download,
-                ) { onOpenPlaylist(entry.virtualId) }
+            items(downloadedEntries.chunked(2)) { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    repeat(2) { index ->
+                        val entry = row.getOrNull(index)
+                        if (entry == null) Spacer(Modifier.weight(1f))
+                        else LocalPlaylistCard(
+                            name = entry.name, trackCount = entry.trackUris.size,
+                            creator = entry.creator, coverUrl = entry.coverUrl, icon = Icons.Rounded.Download,
+                            modifier = Modifier.weight(1f),
+                        ) { onOpenPlaylist(entry.virtualId) }
+                    }
+                }
             }
         }
     }
@@ -1054,51 +1031,29 @@ private fun LocalBucketImportRow(
  * 「N 首 · 作者」。封面位优先桶内第一首的封面，没有时放源图标占位。
  */
 @Composable
-private fun LocalPlaylistRow(
+private fun LocalPlaylistCard(
     name: String,
     trackCount: Int,
     creator: String,
     coverUrl: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val rowInteraction = remember { MutableInteractionSource() }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
-            .pressCard(rowInteraction)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(56.dp).clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (coverUrl.isNotBlank()) {
-                AsyncImage(
-                    coverUrl, name,
-                    Modifier.matchParentSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            TokiText(name, style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TokiText(
-                stringResource(R.string.common_song_count_with, trackCount, creator),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(
+        com.tokimusic.app.ui.theme.rememberCoverColors(name.hashCode().toLong(), coverUrl),
+        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
+    )
+    com.tokimusic.app.ui.components.RecordPlaylistCard(
+        title = name,
+        metadata = listOf(creator, stringResource(R.string.common_song_count, trackCount)).filter { it.isNotBlank() }.joinToString(" · "),
+        palette = palette, modifier = modifier,
+        artwork = {
+            if (coverUrl.isNotBlank()) AsyncImage(coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(icon, null, modifier = Modifier.size(28.dp), tint = palette.onContainer)
+        },
+        onOpen = onClick,
+    )
 }
 
 /**

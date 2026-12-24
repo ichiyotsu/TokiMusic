@@ -91,7 +91,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -106,7 +105,7 @@ import com.tokimusic.app.ui.albums.AlbumDetailScreen
 import com.tokimusic.app.ui.artist.ArtistScreen
 import com.tokimusic.app.ui.components.LocalPopupBackdrop
 import com.tokimusic.app.ui.components.PlaylistDownloadStatusSheet
-import com.tokimusic.app.ui.components.Avatar
+import com.tokimusic.app.ui.components.AccountAvatar
 import com.tokimusic.app.ui.components.PredictiveBackPreview
 import com.tokimusic.app.ui.components.predictiveBackCornerDp
 import com.tokimusic.app.ui.components.predictiveBackScale
@@ -823,10 +822,10 @@ fun TokiMusicApp(
                                                         // 五页一致的头像快捷入口：切到「我的」一级区
                                                         // （清二级页状态，与底栏切 tab 同口径）。
                                                         IconButton(onClick = { showSettings = true }) {
-                                                            Avatar(
+                                                            AccountAvatar(
                                                                 url = customAvatarPath.ifBlank { profile?.avatarUrl.orEmpty() },
+                                                                signedIn = profile != null,
                                                                 size = 48,
-                                                                defaultImage = painterResource(R.drawable.toki_default_avatar),
                                                             )
                                                         }
                                                     }

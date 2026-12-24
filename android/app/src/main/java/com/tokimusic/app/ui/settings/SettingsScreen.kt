@@ -158,7 +158,7 @@ import com.tokimusic.app.data.SettingsStore
 import com.tokimusic.app.ui.AuthState
 import com.tokimusic.app.data.model.MusicSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.tokimusic.app.ui.components.Avatar
+import com.tokimusic.app.ui.components.AccountAvatar
 import com.tokimusic.app.ui.components.TokiSlider
 import com.tokimusic.app.ui.components.TokiSwitch
 import com.tokimusic.app.ui.components.TokiDialog
@@ -626,10 +626,10 @@ private fun LazyListScope.mainAccountSections(
                                 Modifier
                             },
                         ) {
-                            Avatar(
+                            AccountAvatar(
                                 url = customAvatarPath.ifBlank { profile?.avatarUrl.orEmpty() },
+                                signedIn = profile != null,
                                 size = 64,
-                                defaultImage = painterResource(R.drawable.toki_default_avatar),
                             )
                         }
                     }

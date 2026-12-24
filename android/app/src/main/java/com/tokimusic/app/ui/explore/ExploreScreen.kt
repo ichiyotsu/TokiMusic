@@ -40,7 +40,6 @@ import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.DiscoveryPlaylistRow
 import com.tokimusic.app.ui.components.DiscoveryRelaxMixRow
 import com.tokimusic.app.ui.components.DiscoverySectionHeader
-import com.tokimusic.app.ui.components.DiscoverySpeedDial
 import com.tokimusic.app.ui.components.DiscoveryTrackRow
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.home.NewSongsGrid
@@ -59,9 +58,6 @@ internal fun matchesPlaylistTheme(playlist: Playlist, keywords: List<String>): B
     val label = playlist.name + " " + playlist.description
     return keywords.any { label.contains(it, ignoreCase = true) }
 }
-
-internal fun exploreHistoryTracks(mix: List<Song>, memories: List<Pair<Int, List<Song>>>): List<Song> =
-    (mix + memories.flatMap { it.second }).distinctBy { it.source to it.id }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -90,7 +86,6 @@ fun ExploreScreen(
     val neteaseTracks = if (neteaseEnabled) home.newSongs else emptyList()
     val qqTracks = if (qqEnabled) home.qqNewSongs else emptyList()
     val quickTracks = (neteaseTracks + qqTracks).distinctBy { it.source to it.id }
-    val speedTracks = exploreHistoryTracks(home.favoriteMix.songs, home.retrospectives)
     val rewind = home.retrospectives.filter { it.second.isNotEmpty() }.map { (month, tracks) ->
         Playlist(
             id = Retrospective.playlistId(month), name = Retrospective.monthLabel(month),
@@ -105,7 +100,7 @@ fun ExploreScreen(
         }
         if (quickTracks.isNotEmpty()) add("tracks" to R.string.home_recommend_songs)
         if (allPlaylists.isNotEmpty()) add("playlists" to R.string.home_recommend_playlists)
-        if (speedTracks.isNotEmpty() || rewind.isNotEmpty()) add("memory" to R.string.home_music_memory)
+        if (rewind.isNotEmpty()) add("memory" to R.string.home_music_memory)
         if (seasonal.isNotEmpty()) add("seasonal" to R.string.explore_christmas)
         if (myPlaylists.isNotEmpty()) add("recent" to R.string.library_recently_added)
     }
@@ -114,7 +109,6 @@ fun ExploreScreen(
         if (options.none { it.first == selection }) selection = "all"
     }
     val playContext = stringResource(R.string.explore_quick_picks)
-    val speedContext = stringResource(R.string.explore_speed_dial)
     val selectedMood = ExploreMood.entries.firstOrNull { it.key == selection }
     val filteredPlaylists = selectedMood?.let { mood -> allPlaylists.filter { matchesPlaylistTheme(it, mood.keywords) } } ?: allPlaylists
     // Only tracks returned by explicitly matched source playlists are eligible.
@@ -160,7 +154,7 @@ fun ExploreScreen(
                         }
                     }
                 }
-                val hasContent = quickTracks.isNotEmpty() || allPlaylists.isNotEmpty() || speedTracks.isNotEmpty() ||
+                val hasContent = quickTracks.isNotEmpty() || allPlaylists.isNotEmpty() ||
                     rewind.isNotEmpty() || myPlaylists.isNotEmpty()
                 if (home.loading && !hasContent) {
                     item { Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
@@ -200,15 +194,6 @@ fun ExploreScreen(
                         if (qqTracks.isNotEmpty()) {
                             Spacer(Modifier.height(12.dp)); NewSongsSourceLabel("QQMusic"); Spacer(Modifier.height(8.dp))
                             NewSongsGrid(qqTracks, vm, onOpenArtist, onOpenQqArtist)
-                        }
-                    }
-                }
-                if ((selection == "all" || selection == "memory") && speedTracks.isNotEmpty()) {
-                    item(key = "explore-speed") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DiscoverySectionHeader(stringResource(R.string.explore_speed_dial),
-                                onOpen = if (selection == "all") ({ selection = "memory" }) else null)
-                            DiscoverySpeedDial(speedTracks, pad) { vm.play(speedTracks, it, speedContext) }
                         }
                     }
                 }
