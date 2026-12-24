@@ -11,6 +11,7 @@ import com.tokimusic.app.TokiMusicApplication
 import com.tokimusic.app.data.api.ApiErrorKind
 import com.tokimusic.app.data.AppStrings
 import com.tokimusic.app.data.QqSourceAvailability
+import com.tokimusic.app.data.PreviewFeatureLocks
 import com.tokimusic.app.R
 import com.tokimusic.app.data.api.ApiException
 import com.tokimusic.app.data.api.LyricPayload
@@ -184,7 +185,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _profile = MutableStateFlow<UserProfile?>(null); val profile: StateFlow<UserProfile?> = _profile
     private val scrobbleTracker = ScrobbleTracker()
     private val scrobbleConnectivity = app.getSystemService(ConnectivityManager::class.java)
-    private val _scrobbleStatus = MutableStateFlow(ScrobbleStatus.Waiting)
+    private val _scrobbleStatus = MutableStateFlow(
+        if (store.scrobbleEnabled) ScrobbleStatus.Waiting else ScrobbleStatus.Disabled,
+    )
     val scrobbleStatus: StateFlow<ScrobbleStatus> = _scrobbleStatus
     private val _scrobbleEnabled = MutableStateFlow(store.scrobbleEnabled)
     val scrobbleEnabled: StateFlow<Boolean> = _scrobbleEnabled
@@ -192,9 +195,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val scrobbleJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
     fun setScrobbleEnabled(enabled: Boolean) {
         store.scrobbleEnabled = enabled
-        _scrobbleEnabled.value = enabled
+        _scrobbleEnabled.value = store.scrobbleEnabled
         scrobbleTracker.reset()
-        if (!enabled) cancelScrobble(ScrobbleStatus.Disabled)
+        if (!_scrobbleEnabled.value) cancelScrobble(ScrobbleStatus.Disabled)
         else _scrobbleStatus.value = ScrobbleStatus.Waiting
     }
 
@@ -341,10 +344,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 开关实时生效：开 → 立即对当前主页推荐重排；关 → 立即还原源原始顺序（不走网络）。 */
     fun setAlgorithmRecommendEnabled(enabled: Boolean) {
         store.algorithmRecommendEnabled = enabled
-        _algorithmRecommendEnabled.value = enabled
+        _algorithmRecommendEnabled.value = store.algorithmRecommendEnabled
         val raw = homeRawRecommend
         if (raw == null || _home.value.localMode) return
-        if (enabled) {
+        if (_algorithmRecommendEnabled.value) {
             viewModelScope.launch { runCatching { rerankHomeByTaste() } }
         } else {
             _home.value = _home.value.copy(
@@ -1343,6 +1346,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val playlistDistCache = HashMap<Long, Map<com.tokimusic.app.player.TasteDistribution.Bucket, Double>>()
 
     private suspend fun rerankHomeByTaste() {
+        if (!_algorithmRecommendEnabled.value || PreviewFeatureLocks.algorithmLocked) return
         val profile = buildTasteProfile()
         if (profile.isEmpty()) return
         val userDist = buildTasteDistribution()
@@ -1696,11 +1700,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         // 听歌上报由实际 Media3 位置及已验证会话驱动；本地记账独立。
-        startPlaybackSideEffects()
+        if (!PreviewFeatureLocks.scrobbleLocked) startPlaybackSideEffects()
     }
 
     /** Only verified, online, authorized NetEase sessions may send the existing report request. */
     private fun currentScrobbleAccount(): Long? {
+        if (PreviewFeatureLocks.scrobbleLocked || !store.scrobbleEnabled) return null
         val online = runCatching {
             val network = scrobbleConnectivity?.activeNetwork
             val caps = network?.let { scrobbleConnectivity?.getNetworkCapabilities(it) }

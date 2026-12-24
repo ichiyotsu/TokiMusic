@@ -80,6 +80,8 @@
     <string name="settings_current_version">當前版本 %1$s</string>
     <string name="settings_about">關於 TokiMusic</string>
     <string name="settings_playback_page">播放</string>
+    <string name="settings_test_page">測試</string>
+    <string name="settings_test_unlocked">測試入口已開啟</string>
     <string name="settings_about_page">關於</string>
     <string name="settings_about_version">版本 %1$s · Codesign Beta</string>
     <string name="settings_no_crash_log">暫無崩潰日誌</string>

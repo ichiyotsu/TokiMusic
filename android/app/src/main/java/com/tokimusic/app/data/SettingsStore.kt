@@ -19,6 +19,13 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         if (QqSourceAvailability.underMaintenance && prefs.getBoolean("qq_enabled", false)) {
             prefs.edit().putBoolean("qq_enabled", false).apply()
         }
+        // Disable the preview features without touching music, history or account data.
+        if (PreviewFeatureLocks.algorithmLocked && prefs.getBoolean(ALGORITHM_KEY, false)) {
+            prefs.edit().putBoolean(ALGORITHM_KEY, false).apply()
+        }
+        if (PreviewFeatureLocks.scrobbleLocked && prefs.getBoolean(SCROBBLE_KEY, false)) {
+            prefs.edit().putBoolean(SCROBBLE_KEY, false).apply()
+        }
     }
     var legacyMigrationNoticeDismissed: Boolean
         get() = prefs.getBoolean("legacy_migration_notice_dismissed", false)
@@ -50,6 +57,10 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     var designAccentArgb: Int?
         get() = if (prefs.contains("design_accent_argb")) prefs.getInt("design_accent_argb", 0) else null
         set(value) { prefs.edit().apply { if (value == null) remove("design_accent_argb") else putInt("design_accent_argb", value) }.apply() }
+    /** Developer/test tools are unlocked on this device only, never through account sync. */
+    var hiddenTestMenuUnlocked: Boolean
+        get() = prefs.getBoolean("hidden_test_menu_unlocked", false)
+        set(v) { prefs.edit().putBoolean("hidden_test_menu_unlocked", v).apply() }
     var designDynamicColor: Boolean get() = prefs.getBoolean("design_dynamic_color", false)
         set(value) { prefs.edit().putBoolean("design_dynamic_color", value).apply() }
     var designSharedMotion: Boolean get() = prefs.getBoolean("design_shared_motion", true)
@@ -159,12 +170,13 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
      * 用户口径恢复）：关 = 推荐歌单/新歌按所选音乐源的默认内容与顺序；
      * 开 = 口味画像重排/加权介入推荐。播放事件记录与此开关无关
      * （0.1.20 起常开，供回顾歌单与画像积累）。 */
-    var algorithmRecommendEnabled: Boolean get() = prefs.getBoolean("algorithm_recommend_enabled", true)
-        set(v) { prefs.edit().putBoolean("algorithm_recommend_enabled", v).apply() }
-    /** 凭用户明确选择才发送上报。已有显式 true/false 偏好不迁移、不覆盖；
-     * 从未选择的用户保持关闭，避免升级后的实验性联网功能自动发送收听记录。 */
-    var scrobbleEnabled: Boolean get() = prefs.getBoolean(SCROBBLE_KEY, false)
-        set(v) { prefs.edit().putBoolean(SCROBBLE_KEY, v).apply() }
+    var algorithmRecommendEnabled: Boolean
+        get() = PreviewFeatureLocks.algorithmEnabled(prefs.getBoolean(ALGORITHM_KEY, false))
+        set(v) { prefs.edit().putBoolean(ALGORITHM_KEY, PreviewFeatureLocks.algorithmEnabled(v)).apply() }
+    /** The experimental service report is locked OFF; on-device listening records are independent. */
+    var scrobbleEnabled: Boolean
+        get() = PreviewFeatureLocks.scrobbleEnabled(prefs.getBoolean(SCROBBLE_KEY, false))
+        set(v) { prefs.edit().putBoolean(SCROBBLE_KEY, PreviewFeatureLocks.scrobbleEnabled(v)).apply() }
     /**
      * 播放事件库上次瘦身整理的时间（0.1.21）：启动时距今超过一周
      * 才再跑一次月度聚合+剪除。事件记录常开（供回顾歌单与口味
@@ -189,6 +201,7 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         const val SYSTEM_MEDIA_LYRICS_KEY = "system_media_lyrics_enabled"
         /** 听歌记录上报开关的偏好 key（0.1.17 第 13 项）。 */
         const val SCROBBLE_KEY = "scrobble_enabled"
+        const val ALGORITHM_KEY = "algorithm_recommend_enabled"
     }
     /** 空间音频开关（第二轮第 6 项 B，默认关）。 */
     var spatialAudioEnabled: Boolean get() = prefs.getBoolean("spatial_audio_enabled", false)
@@ -373,7 +386,12 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         val e = prefs.edit()
         for (key in SYNC_BOOLEAN_KEYS) if (json.has(key)) {
             val value = json.optBoolean(key)
-            e.putBoolean(key, if (key == "qq_enabled") QqSourceAvailability.effectiveEnabled(value) else value)
+            e.putBoolean(key, when (key) {
+                "qq_enabled" -> QqSourceAvailability.effectiveEnabled(value)
+                ALGORITHM_KEY -> PreviewFeatureLocks.algorithmEnabled(value)
+                SCROBBLE_KEY -> PreviewFeatureLocks.scrobbleEnabled(value)
+                else -> value
+            })
         }
         for (key in SYNC_STRING_KEYS) if (json.has(key)) e.putString(key, json.optString(key))
         for (key in SYNC_INT_KEYS) if (json.has(key)) e.putInt(key, json.optInt(key))

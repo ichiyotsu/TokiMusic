@@ -112,6 +112,7 @@ internal fun <T> TokiGlassDropdown(
     region: IntRect?,
     hazeState: HazeState? = null,
     expandFromValue: Boolean = false,
+    showSelectedArrow: Boolean = true,
 ) {
     if (!expanded || region == null) return
     val density = LocalDensity.current
@@ -198,7 +199,7 @@ internal fun <T> TokiGlassDropdown(
                             textAlign = TextAlign.Center,
                             color = color,
                         )
-                        if (isSelected && expandFromValue) {
+                        if (isSelected && expandFromValue && showSelectedArrow) {
                             Icon(Icons.Rounded.ArrowDropUp, contentDescription = null, tint = color)
                         }
                     }

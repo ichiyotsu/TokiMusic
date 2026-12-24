@@ -88,6 +88,8 @@
     <string name="settings_current_version">現在のバージョン %1$s</string>
     <string name="settings_about">TokiMusicについて</string>
     <string name="settings_playback_page">再生</string>
+    <string name="settings_test_page">テスト</string>
+    <string name="settings_test_unlocked">テストメニューを有効にしました</string>
     <string name="settings_about_page">このアプリについて</string>
     <string name="settings_about_version">バージョン %1$s · Codesign Beta</string>
     <string name="settings_no_crash_log">クラッシュログはありません</string>

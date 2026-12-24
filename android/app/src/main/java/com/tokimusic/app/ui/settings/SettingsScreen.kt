@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Base64
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Info
@@ -157,6 +159,7 @@ import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.data.AppearanceMode
+import com.tokimusic.app.data.PreviewFeatureLocks
 import com.tokimusic.app.data.QqSourceAvailability
 import com.tokimusic.app.data.PlayerTheme
 import com.tokimusic.app.data.SettingsStore
@@ -206,7 +209,7 @@ import com.tokimusic.app.ui.components.TokiText
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
 // 见一级页入口行与二级页标题行的 BetaBadge）。
-private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Account(R.string.settings_account), About(R.string.settings_about_page) }
+private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.settings_general), Sources(R.string.settings_sources), Storage(R.string.settings_storage), Personalize(R.string.settings_design), Playback(R.string.settings_playback_page), StatusBarLyrics(R.string.settings_floating_lyrics), Account(R.string.settings_account), About(R.string.settings_about_page), Testing(R.string.settings_test_page) }
 
 
 /**
@@ -327,6 +330,7 @@ private fun SettingsPageContent(
     active: Boolean,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
+    var testUnlocked by remember(vm) { mutableStateOf(vm.store.hiddenTestMenuUnlocked) }
     // 0.1.16 第 2 条：一级页各板块首次淡入上浮只播一次——播过的组
     // 记在这里（「我的」页面作用域）；二级页切换会重建 LazyColumn，回来
     // 时已播过的组直接显示（切换本身已有 AnimatedContent 过渡）。
@@ -448,7 +452,7 @@ private fun SettingsPageContent(
                     when (targetSub) {
                         null -> mainSections(
                             vm, profile, authState, customAvatarPath, customDisplayName, customUserId,
-                            shownGroups,
+                            shownGroups, testUnlocked,
                         ) { sub = it }
                         SettingsSub.General -> generalSection(vm, { dropdownRegion }, hazeState)
                         SettingsSub.Sources -> sourceSections(
@@ -469,7 +473,13 @@ private fun SettingsPageContent(
                         SettingsSub.StatusBarLyrics -> item {
                             StatusBarLyricsControls(vm) { sub = SettingsSub.Playback }
                         }
-                        SettingsSub.About -> aboutSection(vm)
+                        SettingsSub.About -> aboutSection(vm, testUnlocked, active && sub == SettingsSub.About) {
+                            vm.store.hiddenTestMenuUnlocked = true
+                            testUnlocked = true
+                        }
+                        SettingsSub.Testing -> {
+                            if (testUnlocked) testingSection(theme, onTheme)
+                        }
                         SettingsSub.Account -> accountSection(vm)
                     }
                 }
@@ -553,12 +563,13 @@ private fun LazyListScope.mainSections(
     customDisplayName: String,
     customUserId: String,
     shownGroups: MutableSet<String>,
+    testUnlocked: Boolean,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
     mainAccountSections(vm, profile, authState, customAvatarPath, customDisplayName, customUserId, shownGroups) {
         onOpenSub(SettingsSub.Sources)
     }
-    mainEntrySections(shownGroups, onOpenSub)
+    mainEntrySections(shownGroups, testUnlocked, onOpenSub)
 }
 
 private val MineRowIconInset = 24.dp
@@ -896,6 +907,7 @@ private fun LazyListScope.sourceSections(
 /** Settings entries in navigation order. */
 private fun LazyListScope.mainEntrySections(
     shownGroups: MutableSet<String>,
+    testUnlocked: Boolean,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
     // Codesign: browsing/listening settings first, then app management.
@@ -910,7 +922,12 @@ private fun LazyListScope.mainEntrySections(
             SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Settings)
             SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Storage)
             SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta", icon = Icons.Rounded.PersonOutline)
-            SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last, icon = Icons.Rounded.Info)
+            SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) },
+                position = if (testUnlocked) SegmentPosition.Middle else SegmentPosition.Last, icon = Icons.Rounded.Info)
+            if (testUnlocked) {
+                SubRow(stringResource(R.string.settings_test_page), onClick = { onOpenSub(SettingsSub.Testing) },
+                    position = SegmentPosition.Last, icon = Icons.Rounded.Science)
+            }
         }
     }
 }
@@ -1010,7 +1027,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
     // 通用页此处不补任何行。
     // 本轮（0127）第 7 条：实时歌词开关已移到设置 > 歌词（见
     // lyricsSection），通用页不再有这一行；偏好 key 不变。
-    // 测试中：卡片点按提示，独立开关仍必须允许用户主动启用/关闭上报。
+    // Test build: locked settings show their explanation when the card is tapped.
     item {
         val scrobble by vm.scrobbleEnabled.collectAsState()
         val context = LocalContext.current
@@ -1020,6 +1037,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
                 TokiText(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TokiSwitch(
                     checked = scrobble,
+                    enabled = !PreviewFeatureLocks.scrobbleLocked,
                     onCheckedChange = {
                         vm.setScrobbleEnabled(it)
                         Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
@@ -1045,7 +1063,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    // 算法推荐是本地画像重排，默认保持原设置；独立开关允许恢复源顺序。
+    // Algorithmic reranking is temporarily locked OFF; the existing Mix remains independent.
     item {
         val context = LocalContext.current
         val algorithm by vm.algorithmRecommendEnabled.collectAsState()
@@ -1064,6 +1082,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
                 )
                 TokiSwitch(
                     checked = algorithm,
+                    enabled = !PreviewFeatureLocks.algorithmLocked,
                     onCheckedChange = {
                         vm.setAlgorithmRecommendEnabled(it)
                         Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
@@ -1106,9 +1125,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
     }
 }
 
-private fun LazyListScope.aboutSection(vm: AppViewModel) {
+private fun LazyListScope.aboutSection(
+    vm: AppViewModel,
+    testUnlocked: Boolean,
+    active: Boolean,
+    onUnlockTesting: () -> Unit,
+) {
     item(key = "about-info") {
-        AboutInfoCard {
+        val context = LocalContext.current
+        val taps = remember(active) { HiddenTestUnlock() }
+        val onTap: (() -> Unit)? = if (testUnlocked || !active) null else ({
+            if (taps.tap(SystemClock.elapsedRealtime())) {
+                onUnlockTesting()
+                Toast.makeText(context, context.getString(R.string.settings_test_unlocked), Toast.LENGTH_SHORT).show()
+            }
+        })
+        AboutInfoCard(onClick = onTap) {
             TokiText("TokiMusic", style = MaterialTheme.typography.headlineMedium)
             TokiText(stringResource(R.string.settings_about_version, vm.versionName))
             TokiText(
@@ -1180,10 +1212,12 @@ private fun LazyListScope.aboutSection(vm: AppViewModel) {
 }
 
 @Composable
-private fun AboutInfoCard(content: @Composable ColumnScope.() -> Unit) {
+private fun AboutInfoCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    val clickModifier = if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier.fillMaxWidth().then(clickModifier),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -1252,7 +1286,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
                 onTheme(theme.copy(appearanceMode = it))
             }
             val openPicker: (() -> Unit)? = if (theme.dynamicColor) null else ({ picker = true })
-            SettingsSubCard(SegmentPosition.Middle, onClick = openPicker) {
+            SettingsSubCard(SegmentPosition.Last, onClick = openPicker) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(
                         stringResource(R.string.design_accent),
@@ -1264,9 +1298,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
                     DesignSwatch(MaterialTheme.colorScheme.primary, Modifier.size(34.dp))
                 }
             }
-            DesignSwitchRow(stringResource(R.string.design_wallpaper_color), theme.dynamicColor, SegmentPosition.Last) {
-                onTheme(theme.copy(dynamicColor = it))
-            }
         }
         if (picker && !theme.dynamicColor) {
             DesignAccentPicker(theme.accentArgb, onDismiss = { picker = false }) {
@@ -1275,7 +1306,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
             }
         }
     }
-    item { DesignHint(stringResource(R.string.design_wallpaper_color_hint)) }
     item { DesignHeading(stringResource(R.string.design_effects_group)) }
     item {
         Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
@@ -1288,6 +1318,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
         }
     }
     item { DesignHint(stringResource(R.string.design_shared_transition_hint)) }
+}
+
+private fun LazyListScope.testingSection(theme: ThemePreferences, onTheme: (ThemePreferences) -> Unit) {
+    item(key = "testing-dynamic-color") {
+        DesignSwitchRow(stringResource(R.string.design_wallpaper_color), theme.dynamicColor) {
+            onTheme(theme.copy(dynamicColor = it))
+        }
+    }
+    item(key = "testing-dynamic-color-hint") {
+        DesignHint(stringResource(R.string.design_wallpaper_color_hint))
+    }
 }
 
 @Composable
@@ -1323,6 +1364,7 @@ private fun AppearanceModeRow(
                     region = dropdownRegion(),
                     hazeState = hazeState,
                     expandFromValue = true,
+                    showSelectedArrow = false,
                     onSelect = onSelect,
                 )
             }

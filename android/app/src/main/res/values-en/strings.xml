@@ -88,6 +88,8 @@
     <string name="settings_current_version">Current version %1$s</string>
     <string name="settings_about">About TokiMusic</string>
     <string name="settings_playback_page">Playback</string>
+    <string name="settings_test_page">Testing</string>
+    <string name="settings_test_unlocked">Testing menu unlocked</string>
     <string name="settings_about_page">About</string>
     <string name="settings_about_version">Version %1$s · Codesign Beta</string>
     <string name="settings_no_crash_log">No crash logs</string>
