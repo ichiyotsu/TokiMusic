@@ -7,4 +7,10 @@
     <string name="settings_source_session_unverified">暫時無法驗證登入</string>
     <string name="settings_source_session_checking">正在驗證登入狀態</string>
     <string name="settings_source_session_retry">重新驗證</string>
+    <string name="settings_source_login_accepted_profile_unverified">登入已成功，暫時無法驗證工作階段資料</string>
+    <string name="settings_source_session_network">網路連線失敗，請稍後重試</string>
+    <string name="settings_source_session_http">服務暫未回應（HTTP %1$d）</string>
+    <string name="settings_source_session_provider">QQMusic 回傳代碼 %1$d，暫時無法確認工作階段狀態</string>
+    <string name="settings_source_session_response">服務回應不完整，暫時無法確認工作階段狀態</string>
+    <string name="settings_source_session_changed">工作階段已變更，請重新驗證</string>
 </resources>

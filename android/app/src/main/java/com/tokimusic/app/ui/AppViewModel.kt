@@ -15,6 +15,7 @@ import com.tokimusic.app.data.api.QqClient
 import com.tokimusic.app.data.api.QqClient.QqArtist
 import com.tokimusic.app.data.api.QqProfile
 import com.tokimusic.app.data.api.QqSessionCheck
+import com.tokimusic.app.data.api.QqSessionDiagnostic
 import com.tokimusic.app.data.api.QqPhoneAuthResult
 import com.tokimusic.app.data.api.isValidCnPhone
 import com.tokimusic.app.data.api.QqSongUrlResult
@@ -169,10 +170,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 第六轮第 1 项：QQ 登录态（与网易云 authState 平行，各自独立）。
     private val _qqProfile = MutableStateFlow<QqProfile?>(null); val qqProfile: StateFlow<QqProfile?> = _qqProfile
     private val _qqAuthState = MutableStateFlow(AuthState.Unknown); val qqAuthState: StateFlow<AuthState> = _qqAuthState
+    private val _qqSessionDiagnostic = MutableStateFlow<QqSessionDiagnostic?>(null)
+    val qqSessionDiagnostic: StateFlow<QqSessionDiagnostic?> = _qqSessionDiagnostic
+    // Evidence of an actual successful Login response in this process, not a
+    // fabricated current session. A later explicit auth rejection clears it.
+    private val _qqLoginAccepted = MutableStateFlow(false)
+    val qqLoginAccepted: StateFlow<Boolean> = _qqLoginAccepted
     // 0.1.13 第 4 项：QQ 是否登录只看凭证（qqMusicId 非空），不依赖
     // GetLoginUserInfo 的资料拉取——资料拉取失败时源开关仍可用，
     // 登录成功后立即显示已登录态。
-    private val _qqLoggedIn = MutableStateFlow(store.qqMusicId.isNotBlank()); val qqLoggedIn: StateFlow<Boolean> = _qqLoggedIn
+    private val _qqLoggedIn = MutableStateFlow(store.qqMusicId.isNotBlank() && store.qqMusicKey.isNotBlank()); val qqLoggedIn: StateFlow<Boolean> = _qqLoggedIn
     // 第六轮第 19 项：源启用开关——设置里的开关与主页/资料库下拉菜单翻
     // 同一个标志（StateFlow 供界面订阅；store 是持久层）。
     private val _neteaseEnabled = MutableStateFlow(store.neteaseEnabled); val neteaseEnabled: StateFlow<Boolean> = _neteaseEnabled
@@ -1441,7 +1448,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 发），只置登录态显示（QQ 看凭证存在性）并走 loadHome 的本地
         // 分支。登录和启用来源是两个独立动作；主动启用后再校验已保存的会话。
         if (isLocalModeNow()) {
-            _qqLoggedIn.value = store.qqMusicId.isNotBlank()
+            _qqLoggedIn.value = store.qqMusicId.isNotBlank() && store.qqMusicKey.isNotBlank()
             viewModelScope.launch { loadHome() }
         } else {
             viewModelScope.launch {
@@ -1569,41 +1576,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var qqSessionCheckJob: Job? = null
 
     /** Verify the stored QQ identity; only a confirmed rejection is an expired login. */
-    fun refreshQqSession(): Job {
+    fun refreshQqSession(explicit: Boolean = false): Job {
         qqSessionCheckJob?.cancel()
         return viewModelScope.launch {
             val hasCredential = store.qqMusicId.isNotBlank() && store.qqMusicKey.isNotBlank()
             _qqLoggedIn.value = hasCredential
+            _qqSessionDiagnostic.value = null
             if (!hasCredential) {
                 _qqProfile.value = null
+                _qqLoginAccepted.value = false
                 _qqAuthState.value = AuthState.LoggedOut
                 return@launch
             }
-            if (isLocalModeNow()) return@launch
+            // Explicit login/retry is authorized even if remote browsing is off.
+            if (isLocalModeNow() && !explicit) return@launch
+            _qqAuthState.value = AuthState.Unknown
             val first = qqClient.checkSession()
             val result = if (first == QqSessionCheck.Expired) {
                 // The old credential is explicitly dead; try the existing authorized
                 // refresh flow. A successful refresh still needs independent verification.
-                if (qqClient.refreshCredential()) qqClient.checkSession() else first
+                _qqLoginAccepted.value = false
+                if (qqClient.refreshCredential()) {
+                    coroutineContext.ensureActive()
+                    _qqLoginAccepted.value = true
+                    qqClient.checkSession()
+                } else first
             } else first
             coroutineContext.ensureActive()
             when (result) {
                 is QqSessionCheck.Valid -> {
                     _qqProfile.value = result.profile
+                    _qqLoginAccepted.value = true
                     _qqAuthState.value = AuthState.LoggedIn
                 }
                 QqSessionCheck.NoCredential -> {
                     _qqProfile.value = null
                     _qqLoggedIn.value = false
+                    _qqLoginAccepted.value = false
                     _qqAuthState.value = AuthState.LoggedOut
                 }
                 QqSessionCheck.Expired -> {
                     _qqProfile.value = null
+                    _qqLoginAccepted.value = false
                     _qqAuthState.value = AuthState.Expired
                 }
-                QqSessionCheck.Unverified -> {
+                is QqSessionCheck.Unverified -> {
                     // Keep the credential/profile; temporary service outages do not
                     // change authentication into a rejected/expired credential.
+                    _qqSessionDiagnostic.value = result.diagnostic
                     _qqAuthState.value = AuthState.Offline
                 }
             }
@@ -2458,6 +2478,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // 报「登录已过期」并把 QQ 登录态标成 Expired，不再
                     // 误报成单曲无版权（旧映射把鉴权码吞进 Unavailable）。
                     QqSongUrlResult.CredentialExpired -> {
+                        _qqLoginAccepted.value = false
                         _qqAuthState.value = AuthState.Expired
                         _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_login_expired, "QQ 登录已过期，请重新登录 QQMusic"); null
                     }
@@ -2784,9 +2805,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Authentication does not change the source setting; the user chooses it in Mine. */
     private fun onQqLoginSuccess() {
         _qqProfile.value = null
+        _qqLoginAccepted.value = true
         _qqAuthState.value = AuthState.Unknown
         _qqLoggedIn.value = true
-        refreshQqSession()
+        refreshQqSession(explicit = true)
         refreshHome()
     }
 
@@ -2830,6 +2852,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _qqSmsError.value = null
         qqSmsJob = viewModelScope.launch {
             try {
+                qqSessionCheckJob?.cancel()
                 qqClient.phoneAuthorize(phone, code)
                 // 0.1.13 第 4 项：短信登录成功标志——弹窗订阅它自动关闭。
                 qqSmsSuccess.value = true
@@ -2865,6 +2888,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 歌单/新歌/排行榜的旧内容一直留在主页上（开关已关）。 */
     fun qqLogout() {
         qqSessionCheckJob?.cancel()
+        _qqLoginAccepted.value = false
+        _qqSessionDiagnostic.value = null
         qqClient.clearSession(); _qqProfile.value = null; _qqAuthState.value = AuthState.LoggedOut
         _qqLoggedIn.value = false
         _qqLibrary.value = null; qqLibraryLoaded = false

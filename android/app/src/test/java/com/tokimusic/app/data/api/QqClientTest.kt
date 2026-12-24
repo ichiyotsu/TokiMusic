@@ -124,21 +124,50 @@ class QqClientTest {
     fun sessionCheckDistinguishesAuthRejectionFromUnknownResponse() = runBlocking {
         loggedIn()
         server.enqueue(json(sessionResponse()))
-        for (response in listOf(
-            """{"code":0,"req_0":{"code":10006,"data":{}}}""",
-            """{"code":0,"req_0":{"data":{}}}""",
-            """{"code":0,"req_0":{"code":40123,"data":{}}}""",
+        for ((response, diagnostic) in listOf(
+            """{"code":0,"req_0":{"code":10006,"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 10006),
+            """{"code":0,"req_0":{"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse),
+            """{"code":0,"req_0":{"code":40123,"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 40123),
+            """{"code":2001}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 2001),
         )) {
             server.enqueue(json(response))
-            assertEquals(QqSessionCheck.Unverified, client.checkSession())
+            assertEquals(QqSessionCheck.Unverified(diagnostic), client.checkSession())
         }
         server.enqueue(MockResponse().setResponseCode(503))
-        assertEquals(QqSessionCheck.Unverified, client.checkSession())
+        assertEquals(QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.Http, 503)), client.checkSession())
         for (code in listOf(1000, 104400, 104401)) {
             server.enqueue(json("""{"code":0,"req_0":{"code":$code,"data":{}}}"""))
             assertEquals(QqSessionCheck.Expired, client.checkSession())
         }
         assertTrue(settings.qqMusicKey.isNotBlank())
+    }
+
+    @Test
+    fun successfulSmsLoginStartsFreshSessionBeforeProfileCheck() = runBlocking {
+        loggedIn()
+        settings.qqEncryptUin = "old-account-metadata"
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{"nickname":"Old"}}}"""))
+        assertTrue(client.checkSession() is QqSessionCheck.Valid)
+        server.takeRequest()
+        server.takeRequest()
+        server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{"musicid":654321,"musickey":"NEWKEY"}}}"""))
+        val accepted = client.phoneAuthorize("13800000000", "123456")
+        assertEquals("654321", accepted.musicId)
+        assertEquals("", settings.qqEncryptUin)
+        val exchange = JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("req_0")
+        assertEquals("Login", exchange.getString("method"))
+        server.enqueue(json(cgiOk("""{"session":{"uid":"NEWUID","sid":"NEWSID"}}""")))
+        server.enqueue(json("""{"code":0,"req_0":{"code":10006,"data":{}}}"""))
+        assertEquals(QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 10006)), client.checkSession())
+        assertEquals("GetSession", JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("req_0").getString("method"))
+        val profileRequest = server.takeRequest()
+        val comm = JSONObject(profileRequest.body.readUtf8()).getJSONObject("comm")
+        assertEquals("NEWUID", comm.getString("uid"))
+        assertEquals("NEWSID", comm.getString("sid"))
+        assertEquals("654321", comm.getString("qq"))
+        // An unavailable profile is not a failed credential exchange; no fake validation.
+        assertEquals("NEWKEY", settings.qqMusicKey)
     }
 
     @Test

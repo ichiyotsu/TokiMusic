@@ -227,7 +227,12 @@ sealed interface QqSessionCheck {
     data class Valid(val profile: QqProfile) : QqSessionCheck
     data object Expired : QqSessionCheck
     data object NoCredential : QqSessionCheck
-    data object Unverified : QqSessionCheck
+    data class Unverified(val diagnostic: QqSessionDiagnostic) : QqSessionCheck
+}
+
+/** Safe, actionable diagnostic: no response body, identifier or credential is exposed. */
+data class QqSessionDiagnostic(val kind: Kind, val code: Int? = null) {
+    enum class Kind { Network, Http, Provider, InvalidResponse, SessionChanged }
 }
 
 /** Anonymous Android session (GetSession) — its uid/sid ride in the QQLogin comm. */
@@ -446,7 +451,7 @@ class QqClient(
         val data = resp.optJSONObject("data") ?: resp
         val musicId = data.opt("musicid")?.toString().orEmpty()
         val musicKey = data.optString("musickey", "")
-        if (musicId.isBlank() || musicKey.isBlank()) {
+        if (musicId.isBlank() || musicId == "0" || musicId == "null" || musicKey.isBlank() || musicKey == "null") {
             throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_no_credential, "%1\$s：服务端未返回凭证", failurePrefix))
         }
         // 0147：全量字段落库。旧实现只取 musicid/musickey/str_musicid
@@ -473,6 +478,12 @@ class QqClient(
             keyExpiresInSec = num("keyExpiresIn", fallback?.keyExpiresInSec ?: 0),
             loginType = qqInferLoginType(musicKey, data.optInt("loginType", fallback?.loginType ?: 0)),
         )
+        // A successful fresh login starts a new account session. Do not reuse
+        // anonymous session or encrypted-account metadata from the old account.
+        if (fallback == null || fallback.musicId != credential.musicId) {
+            cachedSession = null
+            store.qqEncryptUin = ""
+        }
         persistCredential(credential)
         // 0.1.15 资料库同步：QQLogin 响应里若带 encryptUin（L-1124 的
         // Credential 模型同样声明了该字段），落库供资料库的 euin
@@ -575,7 +586,10 @@ class QqClient(
             ?: throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_session_no_data, "QQ GetSession 未返回 data"))
         val session = data.optJSONObject("session")
             ?: throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_session_no_session, "QQ GetSession 未返回 session"))
-        return QqSession(session.optString("uid", ""), session.optString("sid", ""))
+        val uid = session.optString("uid", "")
+        val sid = session.optString("sid", "")
+        if (uid.isBlank() || sid.isBlank()) throw ApiException(ApiErrorKind.Unknown)
+        return QqSession(uid, sid)
     }
 
     /**
@@ -605,12 +619,27 @@ class QqClient(
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (e: ApiException) {
+            val diagnostic = when {
+                e.httpCode in 100..599 -> QqSessionDiagnostic(QqSessionDiagnostic.Kind.Http, e.httpCode)
+                e.apiCode != 0 -> QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, e.apiCode)
+                else -> QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse)
+            }
+            return QqSessionCheck.Unverified(diagnostic)
+        } catch (_: java.io.IOException) {
+            return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.Network))
         } catch (_: Exception) {
-            return QqSessionCheck.Unverified
+            return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse))
         }
-        val code = resp.optInt("code", -1)
+        if (storedCredential()?.let { it.musicId == credential.musicId && it.musicKey == credential.musicKey } != true) {
+            return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionChanged))
+        }
+        val code = resp.optInt("code", Int.MIN_VALUE)
         if (qqIsAuthExpiredCode(code)) return QqSessionCheck.Expired
-        if (code != 0) return QqSessionCheck.Unverified
+        if (code != 0) return QqSessionCheck.Unverified(
+            if (code == Int.MIN_VALUE) QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse)
+            else QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, code),
+        )
         val data = resp.optJSONObject("data") ?: resp
         val nickname = firstString(data, "NickName", "nick", "nickname", "Nick", "name")
             ?: firstString(data.optJSONObject("userinfo"), "NickName", "nick", "nickname", "Nick", "name")
@@ -692,6 +721,9 @@ class QqClient(
                 credential = old,
                 attachStoredCredential = false,
             )
+            if (storedCredential()?.let { it.musicId == old.musicId && it.musicKey == old.musicKey } != true) {
+                return@withLock false
+            }
             credentialFromLoginResp(
                 resp,
                 AppStrings.getOrFallback(R.string.err_qq_phone_login_failed, "QQ 登录刷新失败"),
@@ -704,7 +736,7 @@ class QqClient(
     suspend fun credentialDead(): Boolean? = when (checkSession()) {
         is QqSessionCheck.Valid -> false
         QqSessionCheck.Expired -> true
-        QqSessionCheck.NoCredential, QqSessionCheck.Unverified -> null
+        QqSessionCheck.NoCredential, is QqSessionCheck.Unverified -> null
     }
 
     /** Cached session, fetching one (best effort) the first time. */
@@ -1783,7 +1815,7 @@ class QqClient(
             JSONObject(resp.body?.string() ?: "")
         }
         root.optJSONObject("req_0")
-            ?: throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_missing_req, "QQ 响应缺少 req_0"))
+            ?: throw ApiException(ApiErrorKind.Unknown, apiCode = root.optInt("code", 0), message = AppStrings.getOrFallback(R.string.err_qq_missing_req, "QQ 响应缺少 req_0"))
     }
 
     /** ANDROID comm (L-1124 core/versioning.py build_comm, ANDROID branch). */

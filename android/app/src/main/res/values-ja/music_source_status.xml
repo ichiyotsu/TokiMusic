@@ -7,4 +7,10 @@
     <string name="settings_source_session_unverified">ログイン状態を確認できません</string>
     <string name="settings_source_session_checking">ログイン状態を確認中</string>
     <string name="settings_source_session_retry">再確認</string>
+    <string name="settings_source_login_accepted_profile_unverified">ログインは成功しましたが、プロフィールを確認できません</string>
+    <string name="settings_source_session_network">ネットワーク接続に失敗しました。後で再試行してください</string>
+    <string name="settings_source_session_http">サービスに接続できませんでした（HTTP %1$d）</string>
+    <string name="settings_source_session_provider">QQMusic がコード %1$d を返しました。セッションを確認できません</string>
+    <string name="settings_source_session_response">応答が不完全なため、セッションを確認できません</string>
+    <string name="settings_source_session_changed">セッションが変更されました。再確認してください</string>
 </resources>

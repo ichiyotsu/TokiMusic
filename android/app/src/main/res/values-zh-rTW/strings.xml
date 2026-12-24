@@ -28,7 +28,7 @@
     <string name="common_login_to_view">登入後檢視</string>
     <string name="common_song_count">%1$d 首</string>
     <string name="common_song_count_with">%1$d 首 · %2$s</string>
-    <string name="login_expired_qr">登入已過期，請前往「音源」重新掃碼登入</string>
+    <string name="login_expired_qr">登入已過期，請前往「音源」重新登入</string>
     <string name="network_error">網路錯誤</string>
     <string name="settings_my">我的</string>
     <string name="settings_close">關閉</string>
@@ -49,7 +49,7 @@
     <string name="settings_avatar_change_failed">頭像更換失敗</string>
     <string name="settings_change_avatar">更換頭像</string>
     <string name="settings_not_logged_in">未登入</string>
-    <string name="settings_login_hint_qr">在「音源」中掃碼登入網易雲音樂</string>
+    <string name="settings_login_hint_qr">在「音源」中選擇網易雲音樂登入方式</string>
     <string name="settings_collapse">收起</string>
     <string name="settings_edit">編輯</string>
     <string name="settings_save">儲存</string>
@@ -111,6 +111,11 @@
     <string name="settings_floating_position_hint">位置：在下面預覽裡拖動，歌詞停在鬆手處（懸浮窗本身不能拖動）</string>
     <string name="settings_floating_preview">懸浮歌詞預覽</string>
     <string name="settings_login_success">登入成功</string>
+    <string name="settings_netease_login_options">登入 NeteaseMusic</string>
+    <string name="settings_netease_login_explanation">可在網易雲音樂官網選擇手機號碼登入，密碼及驗證碼僅在官網輸入。網頁登入不會自動連結 TokiMusic；若需在本應用程式存取帳號，請選擇掃碼連結。</string>
+    <string name="settings_netease_official_phone_login">前往網易雲音樂官網（手機號碼登入）</string>
+    <string name="settings_netease_link_qr">掃碼連結本應用程式</string>
+    <string name="settings_netease_website_unavailable">無法開啟網易雲音樂官網，請檢查瀏覽器。</string>
     <string name="settings_qr_login_netease">掃碼登入 NeteaseMusic</string>
     <string name="settings_qr_code">登入二維碼</string>
     <string name="settings_qr_generating">正在生成二維碼…</string>
@@ -497,7 +502,7 @@
     <string name="update_downloaded_so_far">已下載 %1$s</string>
     <string name="update_kind_test">測試版本</string>
     <string name="update_kind_new">新版本</string>
-    <string name="err_login_expired">登入已過期，請重新掃碼登入</string>
+    <string name="err_login_expired">登入已過期，請重新登入</string>
     <string name="err_qq_qr_login_failed">QQ音樂掃碼登入失敗</string>
     <string name="err_qq_missing_req">QQ 回應缺少 req_0</string>
     <string name="err_qq_session_no_data">QQ GetSession 未回傳 data</string>

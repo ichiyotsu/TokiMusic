@@ -7,4 +7,10 @@
     <string name="settings_source_session_unverified">Sign-in could not be verified</string>
     <string name="settings_source_session_checking">Verifying sign-in</string>
     <string name="settings_source_session_retry">Retry verification</string>
+    <string name="settings_source_login_accepted_profile_unverified">Sign-in succeeded; profile verification unavailable</string>
+    <string name="settings_source_session_network">Network connection failed. Try again later.</string>
+    <string name="settings_source_session_http">Service unavailable (HTTP %1$d)</string>
+    <string name="settings_source_session_provider">QQMusic returned code %1$d; session status could not be confirmed</string>
+    <string name="settings_source_session_response">Incomplete service response; session status could not be confirmed</string>
+    <string name="settings_source_session_changed">Session changed; retry verification</string>
 </resources>

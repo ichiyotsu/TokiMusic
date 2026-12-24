@@ -317,6 +317,8 @@ fun SettingsPage(
     // 0.1.13 第 4 项：QQ 是否登录只看凭证（见 AppViewModel.qqLoggedIn）。
     val qqLoggedIn by vm.qqLoggedIn.collectAsState()
     val qqAuthState by vm.qqAuthState.collectAsState()
+    val qqLoginAccepted by vm.qqLoginAccepted.collectAsState()
+    val qqSessionDiagnostic by vm.qqSessionDiagnostic.collectAsState()
     // 0.1.13 第 18 项：自定义头像 / 显示名 / ID。
     val customAvatarPath by vm.customAvatarPath.collectAsState()
     val customDisplayName by vm.customDisplayName.collectAsState()
@@ -414,6 +416,7 @@ fun SettingsPage(
                         SettingsSub.General -> generalSection(vm, { dropdownRegion }, hazeState)
                         SettingsSub.Sources -> sourceSections(
                             vm, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, qqAuthState,
+                            qqLoginAccepted, qqSessionDiagnostic,
                             onShowLogin = { showLogin = true },
                             onShowQqLogin = { showQqLogin = true },
                             onRequestConfirm = { sourceConfirm = it },
@@ -652,7 +655,7 @@ private fun LazyListScope.mainAccountSections(
                     )
                     // 0.1.21（用户追加）：头像旁不再重复显示 UID/ID——
                     // 下方编辑区已有 User/ID 两栏，头像旁只留昵称；
-                    // 未登录时保留扫码登录提示行。
+                    // 未登录时引导到音源登录选项。
                     if (profile == null) {
                         TokiText(
                             stringResource(R.string.settings_login_hint_qr),
@@ -729,7 +732,7 @@ private fun LazyListScope.mainAccountSections(
     // 0.1.16 第 2 条：过期提示是独立一组（stagger 第 2 档），上下
     // 8dp 边距删掉——组间 12dp 由 spacedBy 给。
     if (authState == AuthState.Expired) item {
-        // Open Sources to re-authenticate with the existing QR flow.
+        // Open Sources to select a sign-in option.
         Card(
             onClick = onOpenSources,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
@@ -756,6 +759,8 @@ private fun LazyListScope.sourceSections(
     qqEnabled: Boolean,
     qqLoggedIn: Boolean,
     qqAuthState: AuthState,
+    qqLoginAccepted: Boolean,
+    qqSessionDiagnostic: com.tokimusic.app.data.api.QqSessionDiagnostic?,
     onShowLogin: () -> Unit,
     onShowQqLogin: () -> Unit,
     onRequestConfirm: (SourceConfirm) -> Unit,
@@ -787,12 +792,22 @@ private fun LazyListScope.sourceSections(
             expired = qqAuthState == AuthState.Expired,
             statusOverride = when {
                 !qqLoggedIn -> null
+                qqAuthState == AuthState.Offline && qqLoginAccepted -> R.string.settings_source_login_accepted_profile_unverified
                 qqAuthState == AuthState.Offline -> R.string.settings_source_session_unverified
                 qqAuthState == AuthState.Unknown -> R.string.settings_source_session_checking
                 else -> null
             },
+            diagnosticText = if (qqAuthState == AuthState.Offline) qqSessionDiagnostic?.let { diagnostic ->
+                when (diagnostic.kind) {
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Network -> stringResource(R.string.settings_source_session_network)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Http -> stringResource(R.string.settings_source_session_http, diagnostic.code ?: 0)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Provider -> stringResource(R.string.settings_source_session_provider, diagnostic.code ?: 0)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.InvalidResponse -> stringResource(R.string.settings_source_session_response)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.SessionChanged -> stringResource(R.string.settings_source_session_changed)
+                }
+            } else null,
             onVerify = if (qqLoggedIn && (qqAuthState == AuthState.Offline || qqAuthState == AuthState.Unknown)) {
-                { vm.refreshQqSession(); Unit }
+                { vm.refreshQqSession(explicit = true); Unit }
             } else null,
             enabled = qqEnabled,
             onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
@@ -1814,6 +1829,58 @@ private fun StatusBarLyricsControls(vm: AppViewModel, onUnavailable: () -> Unit)
 
 @Composable
 fun LoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+    var showQr by remember { mutableStateOf(false) }
+    var websiteUnavailable by remember { mutableStateOf(false) }
+    if (showQr) {
+        NeteaseQrLoginDialog(vm, onDismiss)
+        return
+    }
+
+    val context = LocalContext.current
+    TokiDialog(
+        icon = Icons.AutoMirrored.Rounded.Login,
+        title = stringResource(R.string.settings_netease_login_options),
+        subtitle = stringResource(R.string.settings_netease_login_explanation),
+        onDismiss = onDismiss,
+        dismissText = stringResource(R.string.settings_close),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(
+                onClick = { showQr = true },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                TokiText(stringResource(R.string.settings_netease_link_qr))
+            }
+            OutlinedButton(
+                onClick = {
+                    websiteUnavailable = !com.tokimusic.app.data.api.NeteaseOfficialPhoneLogin.open { officialUrl ->
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(officialUrl))
+                                .addCategory(Intent.CATEGORY_BROWSABLE),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                Icon(Icons.Rounded.Sms, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                TokiText(stringResource(R.string.settings_netease_official_phone_login))
+            }
+            if (websiteUnavailable) {
+                TokiText(
+                    stringResource(R.string.settings_netease_website_unavailable),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeteaseQrLoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val qr by vm.qrState.collectAsState(); val img by vm.qrImage.collectAsState(); val qrError by vm.qrError.collectAsState()
     LaunchedEffect(Unit) { vm.startQrLogin() }
     // 0.1.13 第 4 项：登录成功自动关闭并 toast（之前只显示“登录成功”不动）。
@@ -1864,6 +1931,7 @@ private fun SourceRow(
     onLogout: () -> Unit,
     onLogin: () -> Unit,
     @StringRes statusOverride: Int? = null,
+    diagnosticText: String? = null,
     onVerify: (() -> Unit)? = null,
 ) {
     MusicSourceCard(
@@ -1891,6 +1959,7 @@ private fun SourceRow(
         if (!expired) accountText?.takeIf(String::isNotBlank)?.let {
             TokiText(it, style = MaterialTheme.typography.bodySmall)
         }
+        diagnosticText?.let { TokiText(it, style = MaterialTheme.typography.bodySmall) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onVerify != null) TextButton(onClick = onVerify) {
                 TokiText(stringResource(R.string.settings_source_session_retry))
