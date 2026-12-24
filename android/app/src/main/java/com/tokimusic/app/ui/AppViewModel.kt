@@ -169,6 +169,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     internal val lxSources = com.tokimusic.app.lx.LxSourceStore(app)
     private val container = app as TokiMusicApplication
     val api = container.api; val qqClient = container.qqClient; val store = container.store; val player = container.player
+    internal val officialQqRecommendations = com.tokimusic.app.data.qqskill.QqOfficialRecommendations(
+        keys = com.tokimusic.app.data.qqskill.AndroidQqSkillKeyStore(app),
+        api = com.tokimusic.app.data.qqskill.QqDailyMixClient(allowed = { store.qqEnabled }),
+        scope = viewModelScope,
+        sourceEnabled = { store.qqEnabled },
+        elapsedMs = { SystemClock.elapsedRealtime() },
+        day = { java.time.LocalDate.now().toEpochDay() },
+    )
     val versionName: String = BuildConfig.VERSION_NAME // real version, never hardcoded in UI
     private val _home = MutableStateFlow(HomeUiState(localMode = !store.neteaseEnabled && !store.qqEnabled)); val home: StateFlow<HomeUiState> = _home
     private val _profile = MutableStateFlow<UserProfile?>(null); val profile: StateFlow<UserProfile?> = _profile
@@ -239,6 +247,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.qqEnabled = qq
         _neteaseEnabled.value = netease
         _qqEnabled.value = qq
+        if (oldQq != qq) officialQqRecommendations.sourceChanged()
         ++homeLoadGeneration
         searchJob?.cancel()
         closeSearchResults()
@@ -1532,6 +1541,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val listenTogetherState = listenTogether.state
 
     override fun onCleared() {
+        officialQqRecommendations.cancel()
         listenTogether.release()
         super.onCleared()
     }
@@ -1779,6 +1789,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshSession() = viewModelScope.launch { loadSession() }
     /** Sixth round, batch 2, item 34: pull-to-refresh shares loadHome with cold start; a failed refresh keeps the old content and toasts (no content → the error page shows instead). */
     fun refreshHome() = viewModelScope.launch {
+        officialQqRecommendations.refresh(force = true)
         val hadContent = _home.value.let {
             it.playlists.isNotEmpty() || it.newSongs.isNotEmpty() ||
                 it.qqPlaylists.isNotEmpty() || it.qqNewSongs.isNotEmpty() ||
@@ -3184,6 +3195,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 网易云登录不受影响。大排查 S7：退出后也刷新主页，否则 QQ
      * 歌单/新歌/排行榜的旧内容一直留在主页上（开关已关）。 */
     fun qqLogout() {
+        officialQqRecommendations.clear()
         qqSessionCheckJob?.cancel()
         qqLibraryLoadJob?.cancel()
         _qqLoginAccepted.value = false

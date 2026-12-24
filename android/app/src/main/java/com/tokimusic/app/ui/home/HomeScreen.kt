@@ -185,6 +185,14 @@ fun HomeScreen(
     }
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
+    val officialQq by vm.officialQqRecommendations.state.collectAsState()
+    val officialDaily = officialQq.tracks.takeIf { qqEnabled && officialQq.configured }.orEmpty()
+    var showOfficialDaily by remember { mutableStateOf(false) }
+    LaunchedEffect(qqEnabled, officialQq.configured) {
+        if (qqEnabled && officialQq.configured) vm.officialQqRecommendations.refresh()
+        else showOfficialDaily = false
+    }
+
     // 0.1.21：算法推荐分区与开关已撤除（画像改为常开基础设施，在
     // VM 的 loadHome 里直接重排推荐流），主页不再有独立推荐区。
     val localTracks by vm.localTracks.collectAsState()
@@ -206,7 +214,7 @@ fun HomeScreen(
     val showDaily = neteaseEnabled && home.loggedIn && home.daily.isNotEmpty()
     val dailySongs = if (showDaily) home.daily else publicSongs
     val showRadar = neteaseEnabled && home.loggedIn && home.radar.isNotEmpty()
-    val showQqDaily = qqEnabled && home.qqDaily.isNotEmpty()
+    val showQqDaily = qqEnabled && (officialDaily.isNotEmpty() || home.qqDaily.isNotEmpty())
     val showQqRadar = qqEnabled && home.qqRadar.isNotEmpty()
     val visibleBlocks = HomeBlockOrder.visible(
         blockOrder, dailySongs.isNotEmpty(), showRadar, showQqDaily, showQqRadar,
@@ -404,10 +412,14 @@ fun HomeScreen(
                         )
                         HomeBlockOrder.QQ_DAILY -> RecommendCard(
                             title = "Daily 30",
-                            songs = home.qqDaily,
+                            // Official metadata has no artwork or local playable item in its schema.
+                            songs = if (officialDaily.isNotEmpty()) emptyList() else home.qqDaily,
+                            metadataSubtitle = officialDaily.takeIf { it.isNotEmpty() }?.let {
+                                stringResource(if (officialQq.loading || officialQq.problem != null) R.string.qq_official_card_stale else R.string.qq_official_card_caption, it.size)
+                            },
                             canOpen = true,
                             onLogin = onOpenLogin,
-                            onOpen = { onOpenPlaylist(-3L) },
+                            onOpen = { if (officialDaily.isNotEmpty()) showOfficialDaily = true else onOpenPlaylist(-3L) },
                             hazeState = hazeState,
                             showSourceBadge = true,
                             source = MusicSource.QQ,
@@ -454,6 +466,9 @@ fun HomeScreen(
             ),
         )
     }
+    }
+    if (showOfficialDaily && officialDaily.isNotEmpty() && qqEnabled) {
+        QqOfficialDailyDialog(officialDaily, officialQq.problem != null || officialQq.loading, onDismiss = { showOfficialDaily = false })
     }
 }
 
@@ -654,6 +669,7 @@ private fun RecommendCard(
     // 徽标与底部淡出高按窄卡等比收小，标题一行、歌手行一行省略。
     compact: Boolean = false,
     modifier: Modifier = Modifier,
+    metadataSubtitle: String? = null,
 ) {
     val hasCover = canOpen && songs.isNotEmpty()
     val coverColors = if (hasCover) com.tokimusic.app.ui.theme.rememberCoverColors(songs.first().id, songs.first().picUrl)
@@ -754,7 +770,7 @@ private fun RecommendCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     TokiText(
-                        stringResource(R.string.home_login_to_view),
+                        metadataSubtitle ?: stringResource(R.string.home_login_to_view),
                         style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                         maxLines = if (compact) 1 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis,

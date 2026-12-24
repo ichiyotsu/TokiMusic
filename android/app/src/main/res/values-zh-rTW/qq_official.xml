@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qq_official_title">QQ 官方每日推薦</string>
+    <string name="qq_official_privacy">僅供個人音樂查詢與體驗。儲存並啟用後，於 QQ 音源開啟時使用你自己的官方 Skill Key 請求每日推薦歌曲資料；金鑰僅加密保存在本機，不參與備份同步。不提交收聽報告，也不取得音訊。</string>
+    <string name="qq_official_key">QQ Skill API Key（qmk-…）</string>
+    <string name="qq_official_save">儲存並啟用</string>
+    <string name="qq_official_key_page">取得自己的 Key ↗</string>
+    <string name="qq_official_refresh">重新整理推薦</string>
+    <string name="qq_official_remove">移除 Key</string>
+    <string name="qq_official_unconfigured">尚未設定</string>
+    <string name="qq_official_source_off">QQ 音源關閉，推薦已暫停</string>
+    <string name="qq_official_loading">正在讀取官方推薦</string>
+    <string name="qq_official_ready">已讀取官方推薦 %1$d 首</string>
+    <string name="qq_official_waiting">已設定，等待推薦（請求有頻率限制）</string>
+    <string name="qq_official_key_rejected">金鑰未獲授權，請檢查自己的 Key</string>
+    <string name="qq_official_limited">請求過於頻繁，請稍後再試</string>
+    <string name="qq_official_network">網路連線失敗，保留原推薦入口</string>
+    <string name="qq_official_empty">官方暫未回傳推薦歌曲，保留原推薦入口</string>
+    <string name="qq_official_failed">官方請求失敗或回傳無效，保留原推薦入口</string>
+    <string name="qq_official_storage">金鑰安全存取失敗，請檢查或重新設定</string>
+    <string name="qq_official_card_caption">官方推薦 · %1$d 首</string>
+    <string name="qq_official_card_stale">上次官方推薦 · %1$d 首</string>
+    <string name="qq_official_daily_title">QQ 官方每日推薦</string>
+    <string name="qq_official_daily_hint">點選歌曲會開啟 QQ 官方詳情頁；此列表僅提供歌曲資料，不代表已驗證可播放。</string>
+    <string name="qq_official_stale">目前顯示上次成功讀取的官方推薦；點選開啟 QQ 官方詳情頁。</string>
+    <string name="qq_official_open_detail">開啟 QQ 官方詳情頁</string>
+</resources>

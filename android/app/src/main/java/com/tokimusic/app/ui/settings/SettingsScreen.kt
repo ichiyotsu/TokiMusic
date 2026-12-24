@@ -850,6 +850,22 @@ private fun LazyListScope.sourceSections(
             onLogin = onShowQqLogin,
         )
     }
+    item(key = "qq-official-recommendations") {
+        val official by vm.officialQqRecommendations.state.collectAsState()
+        var show by remember { mutableStateOf(false) }
+        SettingsSubCard(onClick = { show = true }) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    TokiText(stringResource(R.string.qq_official_title), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(qqOfficialStatusText(official), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (show) QqOfficialSettingsDialog(vm.officialQqRecommendations) { show = false }
+    }
     if (!localMode) {
         item(key = "lx-custom-source") { com.tokimusic.app.lx.LxSourceSettingsRow(vm.lxSources) }
     }

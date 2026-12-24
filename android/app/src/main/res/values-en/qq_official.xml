@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qq_official_title">Official QQ daily recommendations</string>
+    <string name="qq_official_privacy">Personal music discovery only. Saving enables the official daily recommendation metadata request with your own QQ Skill key while the QQ source is on. The key stays encrypted on this device and is excluded from backup/sync. No listening reports or audio requests.</string>
+    <string name="qq_official_key">QQ Skill API key (qmk-…)</string>
+    <string name="qq_official_save">Save and enable</string>
+    <string name="qq_official_key_page">Get your own key ↗</string>
+    <string name="qq_official_refresh">Refresh recommendations</string>
+    <string name="qq_official_remove">Remove key</string>
+    <string name="qq_official_unconfigured">Not configured</string>
+    <string name="qq_official_source_off">QQ source off; recommendations paused</string>
+    <string name="qq_official_loading">Reading official recommendations</string>
+    <string name="qq_official_ready">Received %1$d official tracks</string>
+    <string name="qq_official_waiting">Configured, waiting (request frequency limited)</string>
+    <string name="qq_official_key_rejected">Key not authorized; check your own key</string>
+    <string name="qq_official_limited">Rate limited; try again later</string>
+    <string name="qq_official_network">Network failed; existing recommendations remain available</string>
+    <string name="qq_official_empty">No official tracks returned; existing recommendations remain available</string>
+    <string name="qq_official_failed">Official request failed or returned invalid data; existing recommendations remain available</string>
+    <string name="qq_official_storage">Secure key storage failed; check or reconfigure</string>
+    <string name="qq_official_card_caption">Official recommendations · %1$d tracks</string>
+    <string name="qq_official_card_stale">Previous official results · %1$d tracks</string>
+    <string name="qq_official_daily_title">Official QQ daily recommendations</string>
+    <string name="qq_official_daily_hint">Tap a song to open its official QQ details. This list is metadata only and does not establish playback availability.</string>
+    <string name="qq_official_stale">Showing previously received official recommendations. Tap to open official QQ details.</string>
+    <string name="qq_official_open_detail">Open official QQ details</string>
+</resources>

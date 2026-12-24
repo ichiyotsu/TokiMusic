@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qq_official_title">QQ 公式の毎日のおすすめ</string>
+    <string name="qq_official_privacy">個人の音楽検索と体験専用です。保存して有効化すると、QQ ソースがオンのときにご自身の公式 Skill キーでおすすめの曲情報を取得します。キーは端末内の暗号化領域にのみ保存され、バックアップや同期の対象外です。再生履歴の送信や音声の取得は行いません。</string>
+    <string name="qq_official_key">QQ Skill API キー（qmk-…）</string>
+    <string name="qq_official_save">保存して有効化</string>
+    <string name="qq_official_key_page">自分のキーを取得 ↗</string>
+    <string name="qq_official_refresh">おすすめを更新</string>
+    <string name="qq_official_remove">キーを削除</string>
+    <string name="qq_official_unconfigured">未設定</string>
+    <string name="qq_official_source_off">QQ ソースがオフのため停止中</string>
+    <string name="qq_official_loading">公式おすすめを取得中</string>
+    <string name="qq_official_ready">公式おすすめ %1$d 曲を取得</string>
+    <string name="qq_official_waiting">設定済み・待機中（頻度制限あり）</string>
+    <string name="qq_official_key_rejected">キーが認証されていません。確認してください</string>
+    <string name="qq_official_limited">頻度制限中。後で再試行してください</string>
+    <string name="qq_official_network">接続に失敗しました。従来のおすすめは利用できます</string>
+    <string name="qq_official_empty">公式おすすめが空です。従来のおすすめは利用できます</string>
+    <string name="qq_official_failed">公式リクエストに失敗しました。従来のおすすめは利用できます</string>
+    <string name="qq_official_storage">キーの安全な保存に失敗しました。再設定してください</string>
+    <string name="qq_official_card_caption">公式おすすめ · %1$d 曲</string>
+    <string name="qq_official_card_stale">前回の公式おすすめ · %1$d 曲</string>
+    <string name="qq_official_daily_title">QQ 公式の毎日のおすすめ</string>
+    <string name="qq_official_daily_hint">曲をタップすると QQ の公式詳細ページを開きます。曲情報のみで、再生可能性は未確認です。</string>
+    <string name="qq_official_stale">前回取得した公式おすすめを表示中。タップして QQ の公式詳細ページを開きます。</string>
+    <string name="qq_official_open_detail">QQ 公式詳細ページを開く</string>
+</resources>
