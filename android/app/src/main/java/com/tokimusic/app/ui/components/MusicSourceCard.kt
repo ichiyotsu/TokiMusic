@@ -3,6 +3,9 @@ package com.tokimusic.app.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -87,6 +90,18 @@ internal fun MusicSourceCard(
             content()
         }
     }
+}
+
+/** The existing tonal source actions use a shared trailing, wrapping row. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SourceActionsRow(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
 }
 
 /** Decorative leading icon; the button text is the accessible label. */

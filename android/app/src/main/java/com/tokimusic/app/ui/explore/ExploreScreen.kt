@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,14 +36,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.Playlist
+import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.player.Retrospective
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.DiscoveryPlaylistRow
+import com.tokimusic.app.ui.components.DiscoveryPlaylistTwoRows
 import com.tokimusic.app.ui.components.DiscoveryRelaxMixRow
 import com.tokimusic.app.ui.components.DiscoverySectionHeader
 import com.tokimusic.app.ui.components.DiscoveryTrackRow
 import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.home.MemoryFeatureCard
+import com.tokimusic.app.ui.home.monthCoverTitle
 import com.tokimusic.app.ui.home.NewSongsGrid
 import com.tokimusic.app.ui.home.NewSongsSourceLabel
 import com.tokimusic.app.ui.home.interleavePlaylists
@@ -58,6 +64,12 @@ internal fun matchesPlaylistTheme(playlist: Playlist, keywords: List<String>): B
     val label = playlist.name + " " + playlist.description
     return keywords.any { label.contains(it, ignoreCase = true) }
 }
+
+/** Standard recommendations follow the same source partition as new songs.
+ * Never duplicate an upstream item, display a disabled provider, or relabel a foreign source. */
+internal fun recommendedPlaylistsForSource(
+    playlists: List<Playlist>, source: MusicSource, enabled: Boolean,
+): List<Playlist> = if (enabled) playlists.filter { it.source == source }.distinctBy { it.id } else emptyList()
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -83,15 +95,14 @@ fun ExploreScreen(
         if (neteaseEnabled) home.playlistsFull.ifEmpty { home.playlists } else emptyList(),
         if (qqEnabled) home.qqPlaylists else emptyList(),
     )
+    val neteaseRecommendations = recommendedPlaylistsForSource(
+        home.playlistsFull.ifEmpty { home.playlists }, MusicSource.NETEASE, neteaseEnabled,
+    )
+    val qqRecommendations = recommendedPlaylistsForSource(home.qqPlaylists, MusicSource.QQ, qqEnabled)
     val neteaseTracks = if (neteaseEnabled) home.newSongs else emptyList()
     val qqTracks = if (qqEnabled) home.qqNewSongs else emptyList()
     val quickTracks = (neteaseTracks + qqTracks).distinctBy { it.source to it.id }
-    val rewind = home.retrospectives.filter { it.second.isNotEmpty() }.map { (month, tracks) ->
-        Playlist(
-            id = Retrospective.playlistId(month), name = Retrospective.monthLabel(month),
-            coverUrl = tracks.first().picUrl, trackCount = tracks.size, creatorName = "TokiMusic",
-        )
-    }
+    val rewind = home.retrospectives.filter { it.second.isNotEmpty() }
     val seasonal = allPlaylists.filter { matchesPlaylistTheme(it, listOf("Christmas", "クリスマス", "圣诞", "聖誕")) }
     val options = buildList<Pair<String, Int>> {
         add("all" to R.string.explore_filter_all)
@@ -99,7 +110,7 @@ fun ExploreScreen(
             if (allPlaylists.any { matchesPlaylistTheme(it, mood.keywords) }) add(mood.key to mood.label)
         }
         if (quickTracks.isNotEmpty()) add("tracks" to R.string.home_recommend_songs)
-        if (allPlaylists.isNotEmpty()) add("playlists" to R.string.home_recommend_playlists)
+        if (neteaseRecommendations.isNotEmpty() || qqRecommendations.isNotEmpty()) add("playlists" to R.string.home_recommend_playlists)
         if (rewind.isNotEmpty()) add("memory" to R.string.home_music_memory)
         if (seasonal.isNotEmpty()) add("seasonal" to R.string.explore_christmas)
         if (myPlaylists.isNotEmpty()) add("recent" to R.string.library_recently_added)
@@ -134,109 +145,137 @@ fun ExploreScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(26.dp),
-            ) {
-                item(key = "explore-filters") {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        options.forEach { (key, label) ->
-                            val selected = key == selection
-                            Surface(selected = selected, onClick = { selection = key }, shape = CircleShape,
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
-                                TokiText(stringResource(label), Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                    style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.fillMaxSize().padding(top = topPadding + 8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    options.forEach { (key, label) ->
+                        val selected = key == selection
+                        Surface(selected = selected, onClick = { selection = key }, shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
+                            TokiText(stringResource(label), Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(top = 26.dp, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(26.dp),
+                ) {
+                    val hasContent = quickTracks.isNotEmpty() || allPlaylists.isNotEmpty() ||
+                        rewind.isNotEmpty() || myPlaylists.isNotEmpty()
+                    if (home.loading && !hasContent) {
+                        item { Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                    } else if (home.error && !hasContent) {
+                        item {
+                            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium)
+                                FilledTonalButton(onClick = { vm.refreshHome() }) { TokiText(stringResource(R.string.common_retry)) }
                             }
                         }
                     }
-                }
-                val hasContent = quickTracks.isNotEmpty() || allPlaylists.isNotEmpty() ||
-                    rewind.isNotEmpty() || myPlaylists.isNotEmpty()
-                if (home.loading && !hasContent) {
-                    item { Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                } else if (home.error && !hasContent) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium)
-                            FilledTonalButton(onClick = { vm.refreshHome() }) { TokiText(stringResource(R.string.common_retry)) }
-                        }
-                    }
-                }
-                if (selectedMood == ExploreMood.Relax && relaxTracks.isNotEmpty()) {
-                    item(key = "relax-quick") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DiscoverySectionHeader(stringResource(R.string.explore_quick_picks))
-                            DiscoveryTrackRow(relaxTracks, pad, showSourceBadge = bothEnabled) {
-                                vm.play(relaxTracks, it, playContext)
+                    if (selectedMood == ExploreMood.Relax && relaxTracks.isNotEmpty()) {
+                        item(key = "relax-quick") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DiscoverySectionHeader(stringResource(R.string.explore_quick_picks))
+                                DiscoveryTrackRow(relaxTracks, pad, showSourceBadge = bothEnabled) {
+                                    vm.play(relaxTracks, it, playContext)
+                                }
                             }
                         }
                     }
-                }
-                if ((selection == "all" || selection == "tracks") && quickTracks.isNotEmpty()) {
-                    item(key = "explore-quick") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DiscoverySectionHeader(stringResource(R.string.explore_quick_picks),
-                                onOpen = if (selection == "all") ({ selection = "tracks" }) else null)
-                            DiscoveryTrackRow(quickTracks, pad, showSourceBadge = bothEnabled) { vm.play(quickTracks, it, playContext) }
+                    if ((selection == "all" || selection == "tracks") && quickTracks.isNotEmpty()) {
+                        item(key = "explore-quick") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DiscoverySectionHeader(stringResource(R.string.explore_quick_picks),
+                                    onOpen = if (selection == "all") ({ selection = "tracks" }) else null)
+                                DiscoveryTrackRow(quickTracks, pad, showSourceBadge = bothEnabled) { vm.play(quickTracks, it, playContext) }
+                            }
+                        }
+                        // Full filtered view retains the existing per-source song rows and artist links.
+                        if (selection == "tracks") item(key = "explore-track-detail") {
+                            if (neteaseTracks.isNotEmpty()) {
+                                NewSongsSourceLabel("NeteaseMusic"); Spacer(Modifier.height(8.dp))
+                                NewSongsGrid(neteaseTracks, vm, onOpenArtist, onOpenQqArtist)
+                            }
+                            if (qqTracks.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp)); NewSongsSourceLabel("QQMusic"); Spacer(Modifier.height(8.dp))
+                                NewSongsGrid(qqTracks, vm, onOpenArtist, onOpenQqArtist)
+                            }
                         }
                     }
-                    // Full filtered view retains the existing per-source song rows and artist links.
-                    if (selection == "tracks") item(key = "explore-track-detail") {
-                        if (neteaseTracks.isNotEmpty()) {
-                            NewSongsSourceLabel("NeteaseMusic"); Spacer(Modifier.height(8.dp))
-                            NewSongsGrid(neteaseTracks, vm, onOpenArtist, onOpenQqArtist)
-                        }
-                        if (qqTracks.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp)); NewSongsSourceLabel("QQMusic"); Spacer(Modifier.height(8.dp))
-                            NewSongsGrid(qqTracks, vm, onOpenArtist, onOpenQqArtist)
-                        }
-                    }
-                }
-                if ((selection == "all" || selection == "playlists" || selectedMood != null) && filteredPlaylists.isNotEmpty()) {
-                    item(key = "explore-playlists") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DiscoverySectionHeader(stringResource(selectedMood?.label ?: R.string.home_recommend_playlists),
-                                onOpen = if (selection == "all") ({ selection = "playlists" }) else null)
-                            if (selectedMood == ExploreMood.Relax) {
-                                DiscoveryRelaxMixRow(filteredPlaylists, relaxDetails, pad, bothEnabled, onOpenPlaylist)
-                            } else DiscoveryPlaylistRow(filteredPlaylists, pad, record = true, showSourceBadge = bothEnabled,
-                                durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
-                        }
-                    }
-                }
-                if ((selection == "all" || selection == "seasonal") && seasonal.isNotEmpty()) {
-                    item(key = "explore-seasonal") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DiscoverySectionHeader(stringResource(R.string.explore_christmas),
-                                onOpen = if (selection == "all") ({ selection = "seasonal" }) else null)
-                            DiscoveryPlaylistRow(seasonal, pad, record = false, showSourceBadge = bothEnabled, onOpen = onOpenPlaylist)
+                    if (((selection == "all" || selection == "playlists") &&
+                        (neteaseRecommendations.isNotEmpty() || qqRecommendations.isNotEmpty())) ||
+                        (selectedMood != null && filteredPlaylists.isNotEmpty())) {
+                        item(key = "explore-playlists") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DiscoverySectionHeader(stringResource(selectedMood?.label ?: R.string.home_recommend_playlists),
+                                    onOpen = if (selection == "all") ({ selection = "playlists" }) else null)
+                                if (selectedMood == ExploreMood.Relax) {
+                                    DiscoveryRelaxMixRow(filteredPlaylists, relaxDetails, pad, bothEnabled, onOpenPlaylist)
+                                } else if (selectedMood != null) {
+                                    DiscoveryPlaylistRow(filteredPlaylists, pad, record = true, showSourceBadge = bothEnabled,
+                                        durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
+                                } else {
+                                    if (neteaseRecommendations.isNotEmpty()) {
+                                        NewSongsSourceLabel("NeteaseMusic")
+                                        DiscoveryPlaylistTwoRows(neteaseRecommendations, pad,
+                                            durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
+                                    }
+                                    if (qqRecommendations.isNotEmpty()) {
+                                        NewSongsSourceLabel("QQMusic")
+                                        DiscoveryPlaylistTwoRows(qqRecommendations, pad,
+                                            durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                if ((selection == "all" || selection == "memory") && rewind.isNotEmpty()) {
-                    item(key = "explore-rewind") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DiscoverySectionHeader(stringResource(R.string.home_music_memory),
-                                onOpen = if (selection == "all") ({ selection = "memory" }) else null)
-                            DiscoveryPlaylistRow(rewind, pad, record = false, onOpen = onOpenPlaylist)
+                    if ((selection == "all" || selection == "seasonal") && seasonal.isNotEmpty()) {
+                        item(key = "explore-seasonal") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DiscoverySectionHeader(stringResource(R.string.explore_christmas),
+                                    onOpen = if (selection == "all") ({ selection = "seasonal" }) else null)
+                                DiscoveryPlaylistRow(seasonal, pad, record = false, showSourceBadge = bothEnabled, onOpen = onOpenPlaylist)
+                            }
                         }
                     }
-                }
-                if (selection == "all" || selection == "recent") {
-                    item(key = "explore-recent") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DiscoverySectionHeader(stringResource(R.string.library_recently_added),
-                                onOpen = if (selection == "all" && myPlaylists.isNotEmpty()) ({ selection = "recent" }) else null)
-                            if (myPlaylists.isEmpty()) {
-                                TokiText(stringResource(if (profile == null) R.string.common_login_to_view else R.string.explore_no_recent),
-                                    Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else DiscoveryPlaylistRow(myPlaylists, pad, record = false, showSourceBadge = bothEnabled, onOpen = onOpenRecentPlaylist)
+                    if ((selection == "all" || selection == "memory") && rewind.isNotEmpty()) {
+                        item(key = "explore-rewind") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DiscoverySectionHeader(stringResource(R.string.home_music_memory),
+                                    onOpen = if (selection == "all") ({ selection = "memory" }) else null)
+                                LazyRow(contentPadding = PaddingValues(horizontal = 24.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    items(rewind, key = { it.first }) { (month, tracks) ->
+                                        MemoryFeatureCard(
+                                            monthCoverTitle(month),
+                                            Retrospective.coverColors(month, com.tokimusic.app.ui.theme.LocalDarkTheme.current),
+                                            tracks.size, { onOpenPlaylist(Retrospective.playlistId(month)) },
+                                            description = stringResource(R.string.msg_retrospective_name, Retrospective.monthOf(month)),
+                                            cardWidth = if (pad) 200.dp else 174.dp,
+                                            duration = tracks.takeIf { it.all { song -> song.durationMs > 0 } }?.sumOf { it.durationMs },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (selection == "all" || selection == "recent") {
+                        item(key = "explore-recent") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DiscoverySectionHeader(stringResource(R.string.library_recently_added),
+                                    onOpen = if (selection == "all" && myPlaylists.isNotEmpty()) ({ selection = "recent" }) else null)
+                                if (myPlaylists.isEmpty()) {
+                                    TokiText(stringResource(if (profile == null) R.string.common_login_to_view else R.string.explore_no_recent),
+                                        Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else DiscoveryPlaylistRow(myPlaylists, pad, record = false, showSourceBadge = bothEnabled, onOpen = onOpenRecentPlaylist)
+                            }
                         }
                     }
                 }

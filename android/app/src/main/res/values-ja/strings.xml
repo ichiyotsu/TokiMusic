@@ -13,7 +13,7 @@
     <string name="home_mix_frequent_filter">よく聴く</string>
     <string name="home_mix_liked_filter">お気に入り</string>
     <string name="home_mix_preview">デザインプレビュー</string>
-    <string name="home_music_memory">音楽の思い出</string>
+    <string name="home_music_memory">思い出</string>
     <string name="explore_no_recent">最近追加したプレイリストはありません</string>
 
     <!-- 共通 -->
@@ -183,8 +183,8 @@
 
     <!-- ホーム -->
     <string name="home_title">Home</string>
-    <string name="home_recommend_playlists">おすすめプレイリスト</string>
-    <string name="home_recommend_songs">おすすめ新曲</string>
+    <string name="home_recommend_playlists">プレイリスト</string>
+    <string name="home_recommend_songs">新曲</string>
     <string name="home_daily">デイリーおすすめ</string>
     <string name="home_radar">プライベートレーダー</string>
     <string name="home_retrospective">振り返り</string>

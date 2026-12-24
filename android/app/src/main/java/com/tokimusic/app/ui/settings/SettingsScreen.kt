@@ -24,13 +24,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -120,6 +121,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.tokimusic.app.ui.theme.TokiPlayKey
@@ -180,6 +182,7 @@ import com.tokimusic.app.ui.components.detailListRowShape
 import com.tokimusic.app.ui.components.BetaBadge
 import com.tokimusic.app.ui.components.MusicSourceCard
 import com.tokimusic.app.ui.components.SourceActionIcon
+import com.tokimusic.app.ui.components.SourceActionsRow
 import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.theme.ThemePreferences
@@ -221,6 +224,8 @@ private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.
 private fun SettingsSubCard(
     position: SegmentPosition = SegmentPosition.Single,
     onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    radioSelected: Boolean? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = detailListRowShape(position)
@@ -231,9 +236,19 @@ private fun SettingsSubCard(
         contentColor = scheme.onSurface,
     )
     val rowContent: @Composable ColumnScope.() -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+        Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
     }
-    if (onClick != null) {
+    if (radioSelected != null && onClick != null) {
+        // The whole rounded card, not the visual radio circle, is one radio target.
+        Card(
+            modifier = modifier.clip(shape).selectable(
+                selected = radioSelected, role = Role.RadioButton, onClick = onClick,
+            ),
+            shape = shape,
+            colors = colors,
+            content = rowContent,
+        )
+    } else if (onClick != null) {
         Card(onClick = onClick, modifier = modifier, shape = shape, colors = colors, content = rowContent)
     } else {
         Card(modifier = modifier, shape = shape, colors = colors, content = rowContent)
@@ -765,16 +780,18 @@ private fun LazyListScope.sourceSections(
     onShowQqLogin: () -> Unit,
     onRequestConfirm: (SourceConfirm) -> Unit,
 ) {
+    val localMode = !neteaseEnabled && !qqEnabled
     item(key = "netease-source") {
         SourceRow(
             name = "NeteaseMusic",
             iconRes = R.drawable.ic_source_netease,
             iconTint = NeteaseBadgeBackground,
             accountText = profile?.let { "UID ${it.uid}" },
-            // Offline startup may skip account lookups; keep saved credentials usable.
-            loggedIn = profile != null || (!neteaseEnabled && !qqEnabled && vm.store.cookie.isNotBlank()),
+            // The account badge describes authentication, not whether the service is enabled.
+            loggedIn = profile != null,
             expired = authState == AuthState.Expired,
             enabled = neteaseEnabled,
+            localMode = localMode,
             onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.NETEASE, it)) },
             onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.NETEASE)) },
             onLogin = onShowLogin,
@@ -810,12 +827,15 @@ private fun LazyListScope.sourceSections(
                 { vm.refreshQqSession(explicit = true); Unit }
             } else null,
             enabled = qqEnabled,
+            localMode = localMode,
             onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
             onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
             onLogin = onShowQqLogin,
         )
     }
-    item(key = "lx-custom-source") { com.tokimusic.app.lx.LxSourceSettingsRow(vm.lxSources) }
+    if (!localMode) {
+        item(key = "lx-custom-source") { com.tokimusic.app.lx.LxSourceSettingsRow(vm.lxSources) }
+    }
 }
 
 /** Settings entries in navigation order. */
@@ -1127,6 +1147,38 @@ private fun AboutInfoCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** Same Codesign 16dp inset on the text block's start, top and bottom. */
+@Composable
+private fun SettingsRadioRow(
+    label: String,
+    selected: Boolean,
+    position: SegmentPosition,
+    description: String? = null,
+    onSelect: () -> Unit,
+) {
+    SettingsSubCard(
+        position = position,
+        onClick = onSelect,
+        contentPadding = PaddingValues(16.dp),
+        radioSelected = selected,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                TokiText(label, style = MaterialTheme.typography.titleMedium)
+                description?.let {
+                    TokiText(it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            RadioButton(selected = selected, onClick = null)
+        }
+    }
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     store: SettingsStore,
     theme: ThemePreferences,
@@ -1134,26 +1186,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
 ) {
     item { DesignHeading(stringResource(R.string.design_theme_group)) }
     item {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PlayerTheme.entries.forEachIndexed { index, option ->
-                val selected = store.playerTheme == option
-                SettingsSubCard(positionOf(index, PlayerTheme.entries.size), onClick = { store.playerTheme = option }) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Column(Modifier.weight(1f)) {
-                            TokiText(option.label, style = MaterialTheme.typography.titleMedium)
-                            TokiText(
-                                stringResource(if (option.isIns) R.string.design_theme_ins_desc else R.string.design_theme_toki_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+                SettingsRadioRow(
+                    label = option.label,
+                    selected = store.playerTheme == option,
+                    position = positionOf(index, PlayerTheme.entries.size),
+                    description = stringResource(if (option.isIns) R.string.design_theme_ins_desc else R.string.design_theme_toki_desc),
+                    onSelect = { store.playerTheme = option },
+                )
             }
         }
     }
@@ -1166,7 +1207,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
             }
             val openPicker: (() -> Unit)? = if (theme.dynamicColor) null else ({ picker = true })
             SettingsSubCard(SegmentPosition.Middle, onClick = openPicker) {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(
                         stringResource(R.string.design_accent),
                         Modifier.weight(1f),
@@ -1268,7 +1309,7 @@ private fun DesignSwitchRow(
     onChange: (Boolean) -> Unit,
 ) {
     SettingsSubCard(position, onClick = { onChange(!checked) }) {
-        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             TokiText(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             TokiSwitch(checked = checked, onCheckedChange = onChange)
         }
@@ -1360,7 +1401,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
     // 0.1.15 第 21 项：音质四选项同组分段圆角（按下标算位置）。
     // 0.1.16 第 2 条：四选项是一组，组内 4dp 细缝。
     item {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             options.forEachIndexed { index, key ->
                 val label = when (key) {
                     "standard" -> stringResource(R.string.settings_quality_standard)
@@ -1370,16 +1411,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
                 }
                 // 0.1.13 第 20 项：二级页每行都有底色（SettingsSubCard）。
                 // 0.1.17 第 7 项：整卡可点——涟漪由卡片给，撑满整个栏位。
-                SettingsSubCard(positionOf(index, options.size), onClick = { onQualityChange(key) }) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = quality == key, onClick = { onQualityChange(key) })
-                        Spacer(Modifier.width(8.dp))
-                        TokiText(label, style = MaterialTheme.typography.titleMedium)
-                    }
-                }
+                SettingsRadioRow(
+                    label = label,
+                    selected = quality == key,
+                    position = positionOf(index, options.size),
+                    onSelect = { onQualityChange(key) },
+                )
             }
         }
     }
@@ -1875,6 +1912,7 @@ private fun SourceRow(
     loggedIn: Boolean,
     expired: Boolean,
     enabled: Boolean,
+    localMode: Boolean = false,
     onToggle: (Boolean) -> Unit,
     onLogout: () -> Unit,
     onLogin: () -> Unit,
@@ -1885,7 +1923,9 @@ private fun SourceRow(
     MusicSourceCard(
         title = name,
         enabled = enabled,
-        canToggle = loggedIn && !expired,
+        // Users may enable public content or disable an already enabled source
+        // independently of account authentication, including entering/leaving local mode.
+        canToggle = true,
         onToggle = onToggle,
         icon = {
             Box(
@@ -1896,29 +1936,33 @@ private fun SourceRow(
             }
         },
     ) {
-        TokiText(
-            stringResource(statusOverride ?: when {
-                expired -> R.string.settings_source_login_expired
-                loggedIn -> R.string.settings_logged_in
-                else -> R.string.settings_not_logged_in
-            }),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (!expired) accountText?.takeIf(String::isNotBlank)?.let {
-            TokiText(it, style = MaterialTheme.typography.bodySmall)
-        }
-        diagnosticText?.let { TokiText(it, style = MaterialTheme.typography.bodySmall) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onVerify != null) TextButton(onClick = onVerify) {
-                TokiText(stringResource(R.string.settings_source_session_retry))
+        // In local-only mode show the switches only. Turning on a source is an
+        // explicit action; no account check, login dialog or import runs here.
+        if (!localMode) {
+            TokiText(
+                stringResource(statusOverride ?: when {
+                    expired -> R.string.settings_source_login_expired
+                    loggedIn -> R.string.settings_logged_in
+                    else -> R.string.settings_not_logged_in
+                }),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (!expired) accountText?.takeIf(String::isNotBlank)?.let {
+                TokiText(it, style = MaterialTheme.typography.bodySmall)
             }
-            if (!loggedIn || expired) TextButton(onClick = onLogin) {
-                SourceActionIcon(Icons.AutoMirrored.Rounded.Login)
-                TokiText(stringResource(R.string.settings_login))
-            }
-            if (loggedIn) TextButton(onClick = onLogout) {
-                SourceActionIcon(Icons.AutoMirrored.Rounded.Logout)
-                TokiText(stringResource(R.string.settings_logout))
+            diagnosticText?.let { TokiText(it, style = MaterialTheme.typography.bodySmall) }
+            SourceActionsRow {
+                if (onVerify != null) FilledTonalButton(onClick = onVerify, shape = CircleShape) {
+                    TokiText(stringResource(R.string.settings_source_session_retry))
+                }
+                if (!loggedIn || expired) FilledTonalButton(onClick = onLogin, shape = CircleShape) {
+                    SourceActionIcon(Icons.AutoMirrored.Rounded.Login)
+                    TokiText(stringResource(R.string.settings_login))
+                }
+                if (loggedIn) FilledTonalButton(onClick = onLogout, shape = CircleShape) {
+                    SourceActionIcon(Icons.AutoMirrored.Rounded.Logout)
+                    TokiText(stringResource(R.string.settings_logout))
+                }
             }
         }
     }

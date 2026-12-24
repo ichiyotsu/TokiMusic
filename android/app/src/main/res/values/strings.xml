@@ -16,7 +16,7 @@
     <string name="home_mix_frequent_filter">常听</string>
     <string name="home_mix_liked_filter">喜欢</string>
     <string name="home_mix_preview">设计预览</string>
-    <string name="home_music_memory">音乐回忆</string>
+    <string name="home_music_memory">回忆</string>
     <string name="explore_no_recent">暂无最近添加的歌单</string>
 
     <!-- 通用 -->
@@ -186,8 +186,8 @@
 
     <!-- 主页 -->
     <string name="home_title">Home</string>
-    <string name="home_recommend_playlists">推荐歌单</string>
-    <string name="home_recommend_songs">推荐新歌</string>
+    <string name="home_recommend_playlists">歌单</string>
+    <string name="home_recommend_songs">新歌</string>
     <string name="home_daily">每日推荐</string>
     <string name="home_radar">私人雷达</string>
     <string name="home_retrospective">回顾</string>

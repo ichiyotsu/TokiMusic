@@ -169,6 +169,34 @@ internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, recor
     }
 }
 
+/** A single horizontal scroll surface, with at most two cards in each column.
+ * No filler playlist is created for an odd last column. */
+@Composable
+internal fun DiscoveryPlaylistTwoRows(
+    playlists: List<Playlist>, pad: Boolean,
+    durationProvider: (suspend (Playlist) -> Long?)? = null, onOpen: (Long) -> Unit,
+) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(playlists.chunked(2)) { _, column ->
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                column.forEach { playlist ->
+                    androidx.compose.runtime.key(playlist.source, playlist.id) {
+                        val totalDuration by produceState<Long?>(null, playlist.id, playlist.source, playlist.trackCount) {
+                            value = null
+                            if (durationProvider != null) {
+                                kotlinx.coroutines.delay(350)
+                                value = durationProvider(playlist)
+                            }
+                        }
+                        PlaylistCard(playlist, cardWidth = if (pad) 200.dp else 174.dp,
+                            totalDurationMs = totalDuration) { onOpen(playlist.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Actual source playlist artwork with a readable gradient caption; no fabricated Mix names. */
 @Composable
 internal fun DiscoveryRelaxMixRow(

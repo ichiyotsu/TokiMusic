@@ -8,7 +8,7 @@
     <string name="home_hero_device">Offline playback</string>
     <string name="home_hero_grant_hint">Allow TokiMusic to read audio on this device</string>
     <string name="home_hero_library_hint">Open your library to play local songs</string>
-    <string name="home_public_recommend">Recommended</string>
+    <string name="home_public_recommend">Public recommendations</string>
     <string name="home_login_cta">Sign in to\nTokiMusic\nto get started</string>
     <string name="home_featured_shortcuts">Featured shortcuts</string>
     <string name="home_your_mix">Your Mix</string>

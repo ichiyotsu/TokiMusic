@@ -39,6 +39,16 @@ class HomeBlockOrderTest {
     }
 
     @Test
+    fun visibleRestoresDailySlotAndKeepsUnavailableCardsHidden() {
+        val order = HomeBlockOrder.apply("qqforyou,daily,radar,qqdaily")
+        assertEquals(order, HomeBlockOrder.visible(order, true, true, true, true))
+        // Signed-out public daily recommendations still occupy the daily slot.
+        assertEquals(listOf("qqforyou", "daily"), HomeBlockOrder.visible(order, true, false, false, true))
+        assertEquals(listOf("qqforyou"), HomeBlockOrder.visible(order, false, false, false, true))
+        assertEquals(emptyList<String>(), HomeBlockOrder.visible(order, false, false, false, false))
+    }
+
+    @Test
     fun serializeRoundTrips() {
         val order = listOf("qqdaily", "daily", "qqforyou", "radar")
         assertEquals(order, HomeBlockOrder.apply(HomeBlockOrder.serialize(order)))

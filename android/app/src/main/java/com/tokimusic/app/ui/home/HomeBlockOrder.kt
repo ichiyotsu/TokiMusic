@@ -33,6 +33,18 @@ object HomeBlockOrder {
         return parsed + DEFAULT.filter { it !in parsed }
     }
 
+    /** Visible home recommendation slots keep their stored order; empty or disabled sources are absent. */
+    internal fun visible(order: List<String>, daily: Boolean, radar: Boolean, qqDaily: Boolean, qqRadar: Boolean): List<String> =
+        order.filter { key ->
+            when (key) {
+                DAILY -> daily
+                RADAR -> radar
+                QQ_DAILY -> qqDaily
+                QQ_RADAR -> qqRadar
+                else -> false
+            }
+        }
+
     fun serialize(order: List<String>): String = order.joinToString(",")
 
     /**

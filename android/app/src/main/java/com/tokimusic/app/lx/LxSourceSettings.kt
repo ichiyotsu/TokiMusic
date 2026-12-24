@@ -5,13 +5,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.components.MusicSourceCard
 import com.tokimusic.app.ui.components.SourceActionIcon
+import com.tokimusic.app.ui.components.SourceActionsRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -84,12 +86,12 @@ internal fun LxSourceSettingsRow(store: LxSourceStore) {
         }
         if (busy) Text(stringResource(R.string.lx_checking), style = MaterialTheme.typography.bodySmall)
         status?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = !busy, onClick = { open.launch(arrayOf("*/*")) }) {
+        SourceActionsRow {
+            FilledTonalButton(enabled = !busy, onClick = { open.launch(arrayOf("*/*")) }, shape = CircleShape) {
                 SourceActionIcon(if (source == null) Icons.Rounded.FileUpload else Icons.Rounded.SwapHoriz)
                 Text(stringResource(if (source == null) R.string.lx_import else R.string.lx_replace))
             }
-            if (source != null) TextButton(enabled = !busy, onClick = { deleting = true }) {
+            if (source != null) FilledTonalButton(enabled = !busy, onClick = { deleting = true }, shape = CircleShape) {
                 SourceActionIcon(Icons.Rounded.DeleteOutline)
                 Text(stringResource(R.string.lx_delete))
             }

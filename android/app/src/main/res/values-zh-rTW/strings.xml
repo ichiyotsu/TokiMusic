@@ -13,7 +13,7 @@
     <string name="home_mix_frequent_filter">常聽</string>
     <string name="home_mix_liked_filter">喜歡</string>
     <string name="home_mix_preview">設計預覽</string>
-    <string name="home_music_memory">音樂回憶</string>
+    <string name="home_music_memory">回憶</string>
     <string name="explore_no_recent">暫無最近添加的歌單</string>
     <string name="common_cancel">取消</string>
     <string name="common_confirm">確認</string>
@@ -157,8 +157,8 @@
     <string name="account_unbind_title">解綁 Google 賬號？</string>
     <string name="account_unbind_desc">解綁後將停止 Drive 同步；已同步到 Drive 的資料不會被刪除，App 本地資料不受影響。</string>
     <string name="home_title">Home</string>
-    <string name="home_recommend_playlists">推薦歌單</string>
-    <string name="home_recommend_songs">推薦新歌</string>
+    <string name="home_recommend_playlists">歌單</string>
+    <string name="home_recommend_songs">新歌</string>
     <string name="home_daily">每日推薦</string>
     <string name="home_radar">私人雷達</string>
     <string name="home_retrospective">回顧</string>

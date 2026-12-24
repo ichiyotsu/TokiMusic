@@ -13,7 +13,7 @@
     <string name="home_mix_frequent_filter">Frequent</string>
     <string name="home_mix_liked_filter">Liked</string>
     <string name="home_mix_preview">Design preview</string>
-    <string name="home_music_memory">Music Memories</string>
+    <string name="home_music_memory">Memories</string>
     <string name="explore_no_recent">No recently added playlists</string>
 
     <!-- Common -->
@@ -183,8 +183,8 @@
 
     <!-- Home -->
     <string name="home_title">Home</string>
-    <string name="home_recommend_playlists">Recommended playlists</string>
-    <string name="home_recommend_songs">Recommended new songs</string>
+    <string name="home_recommend_playlists">Playlists</string>
+    <string name="home_recommend_songs">New songs</string>
     <string name="home_daily">Daily recommendations</string>
     <string name="home_radar">Private radar</string>
     <string name="home_retrospective">Retrospective</string>

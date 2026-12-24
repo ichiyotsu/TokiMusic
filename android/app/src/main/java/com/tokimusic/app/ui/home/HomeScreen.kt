@@ -112,8 +112,6 @@ import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.components.TokiText
-import com.tokimusic.app.ui.components.DiscoverySectionHeader
-import com.tokimusic.app.ui.components.DiscoveryTrackRow
 import com.tokimusic.app.ui.components.DiscoveryArtwork
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailCoverThemeFor
@@ -182,13 +180,17 @@ fun HomeScreen(
     // 大改版 Phase A：推荐歌单/推荐新歌已迁探索页，主页内容判定
     // 只看主页自己的区块（四板块 / Mix / 音乐回忆 / 本地模式）。
     val publicSongs = publicRecommendationSongs(neteaseEnabled, home.loggedIn, authState, home.newSongs)
-    val featuredSongs = ((if (neteaseEnabled) home.newSongs else emptyList()) + (if (qqEnabled) home.qqNewSongs else emptyList())).distinctBy { it.source to it.id }
-    val featuredContext = stringResource(R.string.home_featured_shortcuts)
-    val hasContent = featuredSongs.isNotEmpty() || publicSongs.isNotEmpty() || home.daily.isNotEmpty() || home.radar.isNotEmpty() ||
-        home.qqDaily.isNotEmpty() || home.qqRadar.isNotEmpty() ||
-        home.favoriteMix.songs.isNotEmpty() ||
-        home.retrospectives.isNotEmpty() ||
-        home.localMode
+    val showDaily = neteaseEnabled && home.loggedIn && home.daily.isNotEmpty()
+    val dailySongs = if (showDaily) home.daily else publicSongs
+    val showRadar = neteaseEnabled && home.loggedIn && home.radar.isNotEmpty()
+    val showQqDaily = qqEnabled && home.qqDaily.isNotEmpty()
+    val showQqRadar = qqEnabled && home.qqRadar.isNotEmpty()
+    val visibleBlocks = HomeBlockOrder.visible(
+        blockOrder, dailySongs.isNotEmpty(), showRadar, showQqDaily, showQqRadar,
+    )
+    val showMix = !home.localMode && home.favoriteMix.songs.isNotEmpty()
+    val months = home.retrospectives.filter { it.second.isNotEmpty() }
+    val hasContent = home.localMode || visibleBlocks.isNotEmpty() || showMix || months.isNotEmpty()
     val pullState = rememberPullToRefreshState()
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
     // The launcher lives here (not in the section) because the local song
@@ -301,7 +303,6 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
-            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix, pad, playlistKnownDuration(home.favoriteMix.songs)) }, onOpenPlaylist, pad)
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -321,7 +322,6 @@ fun HomeScreen(
                     FilledTonalButton(onClick = { vm.refreshHome() }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
                 }
             }
-            musicMemoryItems(home.retrospectives, home.favoriteMix.songs.isNotEmpty(), { MixPlaylistCard(home.favoriteMix.songs.size, onOpenMix, pad, playlistKnownDuration(home.favoriteMix.songs)) }, onOpenPlaylist, pad)
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
@@ -377,55 +377,8 @@ fun HomeScreen(
                 }
             }
         }
-        if (!home.localMode && featuredSongs.isNotEmpty()) {
-            item(key = "home-featured-shortcuts") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DiscoverySectionHeader(stringResource(R.string.home_featured_shortcuts))
-                    DiscoveryTrackRow(featuredSongs, pad, showSourceBadge = bothEnabled) { vm.play(featuredSongs, it, featuredContext) }
-                }
-            }
-        }
-        if (!home.localMode && home.favoriteMix.songs.isNotEmpty()) {
-            item(key = "home-mix-hero") {
-                HomeMixHero(home.favoriteMix.songs, onOpenMix)
-            }
-        }
-        val showDaily = neteaseEnabled && home.loggedIn && home.daily.isNotEmpty()
-
-        val dailySongs = if (showDaily) home.daily else publicSongs
-        if (dailySongs.isNotEmpty() && !home.localMode) {
-            item(key = "home-daily-panel") {
-                val title = stringResource(if (showDaily) R.string.home_daily else R.string.home_public_recommend)
-                HomeDailyPanel(
-                    title = title, songs = dailySongs, vm = vm,
-                    onViewAll = { onOpenPlaylist(if (showDaily) -1L else PUBLIC_RECOMMEND_PLAYLIST_ID) },
-                    onOpenArtist = onOpenArtist, onOpenQqArtist = onOpenQqArtist,
-                )
-            }
-        }
-        val showRadar = neteaseEnabled && home.loggedIn && home.radar.isNotEmpty()
-        // 0.1.15 第 15 项：QQ 每日推荐 / 私人雷达（只在对应列表非空时
-        // 出现。每日需 QQ 登录，未登录时 qqDaily 为空所以不显示；雷达
-        // 匿名可用。0.1.18 第 8 项：QQ 两张卡改名 Daily 30 / For You；
-        // 点开走虚拟歌单 -3（QQ 每日）/ -4（QQ 雷达）。）
-        val showQqDaily = qqEnabled && home.qqDaily.isNotEmpty()
-        val showQqRadar = qqEnabled && home.qqRadar.isNotEmpty()
-        // 本轮（0124）第 23 项：四个推荐块（每日推荐 / 私人雷达 /
-        // Daily 30 / For You）合并成一个可重排区——长按拖动换位，
-        // 顺序存 SettingsStore（HomeBlockOrder）；隐藏的块不渲染，
-        // 存储顺序对可见块生效。其他分区（最近播放/推荐歌单/新歌/
-        // 回顾）不参与，位置不变。
-        val visibleBlocks = blockOrder.filter { key ->
-            when (key) {
-                HomeBlockOrder.DAILY -> false // The daily/public list now has its full-width content section above.
-                HomeBlockOrder.RADAR -> showRadar
-                HomeBlockOrder.QQ_DAILY -> showQqDaily
-                HomeBlockOrder.QQ_RADAR -> showQqRadar
-                else -> false
-            }
-        }
-        if (visibleBlocks.isNotEmpty()) {
-            item {
+        if (!home.localMode && visibleBlocks.isNotEmpty()) {
+            item(key = "home-recommendations") {
                 // 本轮（0130）第 2 条：Pad 下卡宽固定为「网易云 + QQ
                 // 四块一排全放下」的尺寸——内容宽（屏宽 − 48 页边距）
                 // 减 3 个 16dp 间距后四等分；块数不足时尺寸不变。
@@ -453,7 +406,17 @@ fun HomeScreen(
                     },
                 ) { key ->
                     when (key) {
-                        HomeBlockOrder.DAILY -> Unit
+                        HomeBlockOrder.DAILY -> RecommendCard(
+                            title = stringResource(if (showDaily) R.string.home_daily else R.string.home_public_recommend),
+                            songs = dailySongs,
+                            canOpen = true,
+                            onLogin = onOpenLogin,
+                            onOpen = { onOpenPlaylist(if (showDaily) -1L else PUBLIC_RECOMMEND_PLAYLIST_ID) },
+                            hazeState = hazeState,
+                            showSourceBadge = bothEnabled,
+                            compact = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         HomeBlockOrder.RADAR -> RecommendCard(
                             title = stringResource(R.string.home_radar),
                             songs = home.radar,
@@ -493,12 +456,17 @@ fun HomeScreen(
                 }
             }
         }
+        if (showMix) {
+            item(key = "home-mix-hero") {
+                HomeMixHero(home.favoriteMix.songs, onOpenMix)
+            }
+        }
         // 本轮（0127）第 17 条：主页「最近播放」区已整段删除（原 0124
         // 第 22 项的本机 PlayEventLog 横排卡）。资料库「歌曲」页的
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
         // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
         // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
-        musicMemoryItems(home.retrospectives, false, {}, onOpenPlaylist, pad)
+        musicMemoryItems(months, onOpenPlaylist, pad)
 
     }
         Box(
@@ -611,53 +579,12 @@ private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
     }
 }
 
-/** Account-only daily recommendations and signed-out public picks share one real list with a view-all action. */
-@Composable
-private fun HomeDailyPanel(
-    title: String, songs: List<Song>, vm: AppViewModel, onViewAll: () -> Unit,
-    onOpenArtist: (Long) -> Unit, onOpenQqArtist: (String) -> Unit,
-) {
-    val first = songs.first()
-    val palette = detailCoverThemeFor(rememberCoverColors(first.id, first.picUrl), lightMode = !LocalDarkTheme.current)
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp), shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        Column {
-            Row(Modifier.fillMaxWidth().background(palette.accent).padding(20.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f)) {
-                    TokiText(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = palette.accentOn)
-                    TokiText(stringResource(R.string.common_song_count, songs.size), style = MaterialTheme.typography.bodyMedium,
-                        color = palette.accentOn.copy(alpha = .8f))
-                }
-                DiscoveryArtwork(first.picUrl, Modifier.size(58.dp), palette.accentOn)
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                songs.take(3).forEachIndexed { index, song ->
-                    SongRow(
-                        song,
-                        onOpenArtistAt = { artistIndex -> resolveArtistTapAt(song, artistIndex, onOpenArtist, onOpenQqArtist) },
-                        onLongPress = { vm.openSongActions(it) },
-                        horizontalPadding = 0.dp,
-                    ) { vm.play(songs, index, title) }
-                }
-                FilledTonalButton(onClick = onViewAll, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    TokiText(stringResource(R.string.home_view_full, title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Icon(Icons.Rounded.ArrowForward, contentDescription = null)
-                }
-            }
-        }
-    }
-}
-
 private fun LazyListScope.musicMemoryItems(
     months: List<Pair<Int, List<Song>>>,
-    hasMix: Boolean,
-    mixCard: @Composable () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     pad: Boolean,
 ) {
-    if (!hasMix && months.isEmpty()) return
+    if (months.isEmpty()) return
     item(key = "music-memory") {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             TokiText(
@@ -669,7 +596,6 @@ private fun LazyListScope.musicMemoryItems(
                 contentPadding = PaddingValues(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (hasMix) item(key = "memory-mix") { mixCard() }
                 items(months, key = { it.first }) { (monthKey, tracks) ->
                     RetrospectiveCard(monthKey, tracks.size, pad, playlistKnownDuration(tracks)) {
                         onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
