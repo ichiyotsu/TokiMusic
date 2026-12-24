@@ -401,6 +401,7 @@ internal fun mergeRecommendPages(pages: List<List<Song>>, target: Int): List<Son
 class QqClient(
     private val store: QqSettings,
     private val hosts: QqHosts = QqHosts(),
+    private val networkAllowed: () -> Boolean = { true },
 ) {
     companion object {
         /** CGI user-agent (probe-android.js): "QQMusic 20090008(android 15)". */
@@ -419,7 +420,13 @@ class QqClient(
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }
 
+    internal fun cancelNetworkRequests() { http.dispatcher.cancelAll() }
+
     private val http = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            if (!networkAllowed()) throw java.io.IOException("Music source disabled")
+            chain.proceed(chain.request())
+        }
         .proxy(Proxy.NO_PROXY)
         .followRedirects(false)
         .followSslRedirects(false)
@@ -1813,6 +1820,25 @@ class QqClient(
         val root = http.newCall(reqBuilder.build()).execute().use { resp ->
             if (!resp.isSuccessful) throw ApiException(ApiErrorKind.HttpStatus, httpCode = resp.code, message = AppStrings.getOrFallback(R.string.err_qq_request_failed, "QQ 请求失败"))
             JSONObject(resp.body?.string() ?: "")
+        }
+        // Authentication responses must not treat a successful-looking nested
+        // payload as authoritative when the provider's outer envelope reports
+        // an error. Keep both the actual provider code and the previous login.
+        // Deliberately limited to credential exchange/profile validation.
+        val accountOperation =
+            (module == "music.login.LoginServer" && method == "Login") ||
+                (module == "music.UserInfo.userInfoServer" && method == "GetLoginUserInfo")
+        if (accountOperation && root.has("code")) {
+            val outerCode = root.optInt("code", Int.MIN_VALUE)
+            if (outerCode != 0) {
+                throw ApiException(
+                    ApiErrorKind.Unknown,
+                    apiCode = if (outerCode == Int.MIN_VALUE) 0 else outerCode,
+                    message = AppStrings.getOrFallback(
+                        R.string.err_qq_request_failed, "QQ 请求失败",
+                    ) + if (outerCode == Int.MIN_VALUE) "" else " ($outerCode)",
+                )
+            }
         }
         root.optJSONObject("req_0")
             ?: throw ApiException(ApiErrorKind.Unknown, apiCode = root.optInt("code", 0), message = AppStrings.getOrFallback(R.string.err_qq_missing_req, "QQ 响应缺少 req_0"))

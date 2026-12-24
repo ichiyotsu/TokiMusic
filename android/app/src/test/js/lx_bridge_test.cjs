@@ -47,3 +47,35 @@ exec("__toki.begin('{}')");
 assert.equal(poll().result, 'https://cdn.example.com/test.flac');
 
 console.log('LX bridge: passed synthetic capabilities, asynchronous HTTP callback, limits, direct response');
+
+// Simulated source import: fixture is a local file; all requests are intercepted by
+// the harness and answered with data only. The reserved .invalid domain is never opened.
+const fixture = readFileSync(join(__dirname, 'lx_synthetic_fixture.js'), 'utf8');
+for (const source of ['wy', 'tx']) {
+  ({ exec, poll } = instance());
+  exec(fixture);
+  const installed = poll();
+  assert.equal(installed.initialized, true);
+  assert.deepEqual(installed.supported, {wy:['128k'], tx:['320k']});
+  assert.deepEqual(installed.requests, []); // validation is offline
+  const payload = {source, action:'musicUrl', info:{type:source === 'wy' ? '128k' : '320k', musicInfo:{songmid:'fixture-1'}}};
+  exec(`__toki.begin(${JSON.stringify(JSON.stringify(payload))})`);
+  const request = poll().requests;
+  assert.equal(request.length, 1);
+  assert.deepEqual(request[0], {id:1,url:'https://api.example.invalid/fixture',options:{method:'POST',body:{id:'fixture-1'}}});
+  exec('__toki.reply(1, \'{"statusCode":200,"body":{"fixture":"https://api.example.invalid/metadata"}}\')');
+  assert.equal(poll().result, 'https://api.example.invalid/metadata');
+  // Reopening a source must not retain its previous result, pending requests or capabilities.
+  ({ exec, poll } = instance()); exec(fixture);
+  assert.equal(poll().result, undefined);
+  exec(`__toki.begin(${JSON.stringify(JSON.stringify(payload))})`);
+  assert.equal(poll().requests.length, 1);
+  exec("__toki.reply(1, 'null')");
+  assert.equal(poll().failure, true);
+  ({ exec, poll } = instance()); exec(fixture);
+  exec(`__toki.begin(${JSON.stringify(JSON.stringify(payload))})`);
+  poll();
+  exec('__toki.reply(1, \'{"statusCode":200,"body":{}}\')');
+  assert.equal(poll().failure, true);
+}
+console.log('LX synthetic source: passed offline import, both provider envelopes, direct dummy result, restart, network error and empty response');

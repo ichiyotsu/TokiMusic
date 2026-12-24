@@ -547,7 +547,7 @@ class PlayerController(context: Context) {
         val loader = urlLoader ?: return
         scope.launch {
             var url = runCatching { loader(id) }.getOrNull()
-            if (player.currentMediaItemIndex != idx) return@launch
+            if (urlLoader !== loader || player.currentMediaItemIndex != idx || player.currentMediaItem?.mediaId != id.toString()) return@launch
             if (url.isNullOrBlank() && autoPlay) {
                 // 0.1.18 第 24 项：懒加载取址失败先重试一次（3 秒后）——
                 // 长会话里 QQ musickey 刚刷新、网络瞬断都会让第一次取址
@@ -555,8 +555,9 @@ class PlayerController(context: Context) {
                 // 下面的跳过路径；autoPlay=false 的预取不重试（静默
                 // 语义不变）。
                 delay(3_000)
-                if (player.currentMediaItemIndex != idx) return@launch
+                if (urlLoader !== loader || player.currentMediaItemIndex != idx || player.currentMediaItem?.mediaId != id.toString()) return@launch
                 url = runCatching { loader(id) }.getOrNull()
+                if (urlLoader !== loader || player.currentMediaItemIndex != idx || player.currentMediaItem?.mediaId != id.toString()) return@launch
             }
             if (!url.isNullOrBlank()) {
                 // 补 URL 时保留原条目的元数据（歌名/歌手/封面），通知不丢信息。
@@ -644,6 +645,17 @@ class PlayerController(context: Context) {
     }
 
     // Media3 isPlaying is false during buffering even if playback is requested.
+    internal fun clearQueueForOfflineMode() {
+        urlLoader = null
+        errorRetryJob?.cancel()
+        pendingQueue = null
+        pendingRestore = null
+        unplayable.clear()
+        mediaController?.let { controller -> controller.pause(); controller.clearMediaItems() }
+        _state.value = PlayerState()
+        resetShuffleOrder(0, 0)
+    }
+
     internal fun playbackRequested(): Boolean =
         mediaController?.playWhenReady ?: pendingQueue?.autoPlay ?: false
 

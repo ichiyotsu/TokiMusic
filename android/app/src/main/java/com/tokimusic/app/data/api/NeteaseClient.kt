@@ -70,6 +70,7 @@ private data class StoredCookie(val name: String, val value: String, val expires
 class NeteaseClient(
     private val store: ApiSettings,
     private val hosts: NeteaseHosts = NeteaseHosts(),
+    private val networkAllowed: () -> Boolean = { true },
 ) : NeteaseApi {
     companion object {
         /** Login-credential cookies: they travel only as the login cookie,
@@ -120,7 +121,13 @@ class NeteaseClient(
         fun clear() = saved.clear()
     }
 
+    internal fun cancelNetworkRequests() { http.dispatcher.cancelAll() }
+
     private val http = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            if (!networkAllowed()) throw java.io.IOException("Music source disabled")
+            chain.proceed(chain.request())
+        }
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)

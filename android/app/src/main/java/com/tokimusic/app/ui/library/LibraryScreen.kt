@@ -177,6 +177,10 @@ fun LibraryScreen(
     val qqLibrary by vm.qqLibrary.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
+    if (!neteaseEnabled && !qqEnabled) {
+        LocalLibraryPage(vm, topPadding, bottomPadding, onOpenPlaylist)
+        return
+    }
     val qqLoggedIn by vm.qqLoggedIn.collectAsState()
     val localStats by vm.localStats.collectAsState()
     // 0.1.13 第 23 项：按源开关解析实际显示的统计源；两源都开时
@@ -744,7 +748,16 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
     val tracks by vm.localTracks.collectAsState()
     val playerState by vm.player.state.collectAsState()
     // 本轮（0124）第 9 项：已下载歌单登记（LazyColumn 作用域非 Composable，订阅提这里）。
-    val downloadedEntries by vm.downloadedPlaylists.collectAsState()
+    val allDownloadedEntries by vm.downloadedPlaylists.collectAsState()
+    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
+    val qqEnabled by vm.qqEnabled.collectAsState()
+    val offline = !neteaseEnabled && !qqEnabled
+    val validUris = tracks.map { it.uri }.toSet()
+    val downloadedEntries = if (!offline) allDownloadedEntries else allDownloadedEntries.mapNotNull { entry ->
+        entry.trackUris.filter { it in validUris }.takeIf { it.isNotEmpty() }?.let {
+            entry.copy(trackUris = it, coverUrl = "")
+        }
+    }
     val report by vm.localImportReport.collectAsState()
     val importing by vm.localImporting.collectAsState()
     val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -776,7 +789,7 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
     }
     fun startBucketRead(bucket: LocalBucket) {
         if (importing) return
-        if (hasAudioPermission) {
+        if (hasAudioPermission || vm.localTree(bucket).isNotBlank()) {
             vm.runLocalRead(bucket)
         } else {
             pendingBucket = bucket
@@ -802,12 +815,13 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
         val bucket = pendingTreeBucket
         pendingTreeBucket = null
         if (uri != null && bucket != null) {
-            runCatching {
+            val persisted = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
-            }
+            }.isSuccess
+            if (!persisted) { permissionDeniedHint = true; return@rememberLauncherForActivityResult }
             vm.saveLocalTree(bucket, uri.toString())
             treeVersion++
             startBucketRead(bucket)
@@ -841,7 +855,8 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
             }
         }
         // 三个导入选项（点卡扫描该桶；卡下小行管该桶的目录授权）。
-        for (bucket in listOf(LocalBucket.NETEASE, LocalBucket.QQ, LocalBucket.DOWNLOAD)) {
+        val importBuckets = if (offline) listOf(LocalBucket.DOWNLOAD) else listOf(LocalBucket.NETEASE, LocalBucket.QQ, LocalBucket.DOWNLOAD)
+        for (bucket in importBuckets) {
             item {
                 Column {
                     LocalBucketImportRow(
@@ -903,11 +918,11 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                LocalPlaylistCard(
+                if (!offline || neteaseTracks.isNotEmpty()) LocalPlaylistCard(
                     name = "NeteaseMusic", trackCount = neteaseTracks.size, creator = stringResource(R.string.library_source_netease_creator),
                     coverUrl = bucketCover(neteaseTracks), icon = Icons.Rounded.QueueMusic, modifier = Modifier.weight(1f),
                 ) { onOpenPlaylist(LOCAL_NETEASE_PLAYLIST_ID) }
-                LocalPlaylistCard(
+                if (!offline || qqTracks.isNotEmpty()) LocalPlaylistCard(
                     name = "QQMusic", trackCount = qqTracks.size, creator = stringResource(R.string.library_source_qq_creator),
                     coverUrl = bucketCover(qqTracks), icon = Icons.Rounded.MusicNote, modifier = Modifier.weight(1f),
                 ) { onOpenPlaylist(LOCAL_QQ_PLAYLIST_ID) }

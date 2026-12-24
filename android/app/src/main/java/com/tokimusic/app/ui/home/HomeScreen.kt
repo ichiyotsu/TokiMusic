@@ -273,7 +273,7 @@ fun HomeScreen(
                 in 11..16 -> R.string.home_greeting_afternoon
                 else -> R.string.home_greeting_evening
             })
-            val name = accountProfile?.nickname?.takeIf { home.loggedIn && authState == AuthState.LoggedIn && it.isNotBlank() }
+            val name = accountProfile?.nickname?.takeIf { !home.localMode && home.loggedIn && authState == AuthState.LoggedIn && it.isNotBlank() }
             TokiText(if (name == null) greet else stringResource(R.string.home_greeting_named, greet, name),
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
@@ -327,55 +327,14 @@ fun HomeScreen(
         // Sixth round, batch 2, item 20: both network sources off → only
         // the local player remains (scan + play on-device files).
         if (home.localMode) {
-            // 0.1.21 口径（覆盖 0.1.20 第 5 项）：本地模式主页只有本地
-            // 三桶歌单——NeteaseMusic / QQMusic 装各自已导入全部（虚拟
-            // 歌单 -7 / -8，0 首也显示卡片）；Device 歌单（-9）只在
-            // Device 桶有歌时出现。歌单名按全局文本规范（标题英文、
-            // 作者字段写中文，见 AppViewModel.localBucketPlaylist）。
-            // 随机歌单 / 重温回顾从本地主页撤下（普通模式主页与回顾
-            // 功能本身不动）；平铺的本地歌曲列表也不再上主页。
-            item {
-                val neteaseLocalCount = localTracks.count {
-                    com.tokimusic.app.data.local.localBucketOf(it) == com.tokimusic.app.data.local.LocalBucket.NETEASE
-                }
-                val qqLocalCount = localTracks.count {
-                    com.tokimusic.app.data.local.localBucketOf(it) == com.tokimusic.app.data.local.LocalBucket.QQ
-                }
-                val deviceLocalCount = localTracks.count {
-                    com.tokimusic.app.data.local.localBucketOf(it) == com.tokimusic.app.data.local.LocalBucket.DOWNLOAD
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    LocalGeneratedCard(
-                        title = "NeteaseMusic",
-                        caption = stringResource(R.string.home_device_song_count, neteaseLocalCount),
-                        modifier = Modifier.weight(1f),
-                    ) { onOpenPlaylist(com.tokimusic.app.ui.LOCAL_NETEASE_PLAYLIST_ID) }
-                    LocalGeneratedCard(
-                        title = "QQMusic",
-                        caption = stringResource(R.string.home_device_song_count, qqLocalCount),
-                        modifier = Modifier.weight(1f),
-                    ) { onOpenPlaylist(com.tokimusic.app.ui.LOCAL_QQ_PLAYLIST_ID) }
-                    if (pad && deviceLocalCount > 0) {
-                        LocalGeneratedCard(
-                            title = "Device", caption = stringResource(R.string.home_device_song_count, deviceLocalCount),
-                            modifier = Modifier.weight(1f),
-                        ) { onOpenPlaylist(com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID) }
-                    } else if (pad) Spacer(Modifier.weight(1f))
-                }
-                if (!pad && deviceLocalCount > 0) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        LocalGeneratedCard(
-                            title = "Device", caption = stringResource(R.string.home_device_song_count, deviceLocalCount),
-                            modifier = Modifier.weight(1f),
-                        ) { onOpenPlaylist(com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID) }
-                        Spacer(Modifier.weight(1f))
-                    }
+            // In local-only mode the feed contains actual local files, not source recommendations.
+            items(home.localSongs, key = { "offline:${it.id}" }) { song ->
+                SongRow(song) {
+                    val index = home.localSongs.indexOf(song)
+                    if (index >= 0) vm.play(home.localSongs, index)
                 }
             }
+            return@LazyColumn
         }
         if (!home.localMode && visibleBlocks.isNotEmpty()) {
             item(key = "home-recommendations") {

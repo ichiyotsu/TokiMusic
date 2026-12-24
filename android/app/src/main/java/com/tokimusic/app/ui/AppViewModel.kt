@@ -164,7 +164,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as TokiMusicApplication
     val api = container.api; val qqClient = container.qqClient; val store = container.store; val player = container.player
     val versionName: String = BuildConfig.VERSION_NAME // real version, never hardcoded in UI
-    private val _home = MutableStateFlow(HomeUiState()); val home: StateFlow<HomeUiState> = _home
+    private val _home = MutableStateFlow(HomeUiState(localMode = !store.neteaseEnabled && !store.qqEnabled)); val home: StateFlow<HomeUiState> = _home
     private val _profile = MutableStateFlow<UserProfile?>(null); val profile: StateFlow<UserProfile?> = _profile
     private val _authState = MutableStateFlow(AuthState.Unknown); val authState: StateFlow<AuthState> = _authState
     // 第六轮第 1 项：QQ 登录态（与网易云 authState 平行，各自独立）。
@@ -186,18 +186,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _qqEnabled = MutableStateFlow(store.qqEnabled); val qqEnabled: StateFlow<Boolean> = _qqEnabled
     fun setSourceEnabled(source: MusicSource, enabled: Boolean) {
         when (source) {
-            MusicSource.NETEASE -> { store.neteaseEnabled = enabled; _neteaseEnabled.value = enabled }
-            MusicSource.QQ -> { store.qqEnabled = enabled; _qqEnabled.value = enabled }
-            MusicSource.YOUTUBEMUSIC -> return // 第 18 项：YT 源已删除
-            // LOCAL is not a toggle — the local player is always there when both network sources are off.
-            MusicSource.LOCAL -> return
+            MusicSource.NETEASE -> setMusicSourcesEnabled(enabled, _qqEnabled.value)
+            MusicSource.QQ -> setMusicSourcesEnabled(_neteaseEnabled.value, enabled)
+            else -> Unit
         }
-        // The toggled source's sections must appear / vanish immediately.
-        if (enabled && source == MusicSource.NETEASE && _profile.value == null && store.cookie.isNotBlank()) {
-            refreshSession() // Also reloads Home after resolving the saved account.
+    }
+
+    /** Persist both switches before any request is resumed. Switching sources is not login/logout. */
+    fun setMusicSourcesEnabled(netease: Boolean, qq: Boolean) {
+        val previousLocal = isLocalModeNow()
+        val oldNe = _neteaseEnabled.value
+        val oldQq = _qqEnabled.value
+        if (oldNe == netease && oldQq == qq) return
+        store.neteaseEnabled = netease
+        store.qqEnabled = qq
+        _neteaseEnabled.value = netease
+        _qqEnabled.value = qq
+        ++homeLoadGeneration
+        searchJob?.cancel()
+        closeSearchResults()
+        if (!netease) {
+            api.cancelNetworkRequests()
+            qrJob?.cancel()
+            listenTogether.disconnectLocally()
+        }
+        if (!qq) {
+            qqClient.cancelNetworkRequests()
+            qqSessionCheckJob?.cancel()
+            cancelQqSmsLogin()
+        }
+        for (call in downloadHttp.dispatcher.runningCalls() + downloadHttp.dispatcher.queuedCalls()) {
+            if (call.request().tag(MusicSource::class.java)?.let(::isSourceDisabled) == true) call.cancel()
+        }
+        val local = !netease && !qq
+        if (local) {
+            autoSyncJob?.cancel()
+            container.cancelImageRequests()
+            _localCoverOverrides.value = emptyMap()
+            homeRawRecommend = null
+            _toplist.value = emptyList()
+            toplistLoaded = false
+            _lyrics.value = emptyList()
+            _playerTitleLyricDocument.value = null
+            com.tokimusic.app.player.LiveLyricsDocument.update(null, emptyList())
+            val current = player.state.value
+            restoreLocalQueue(current.queue, current.index, current.positionMs, current.isPlaying)
+        }
+        _home.update { h ->
+            h.copy(
+                localMode = local, error = false,
+                loading = false, isPullRefreshing = false,
+                loggedIn = netease && _profile.value != null,
+                daily = if (netease) h.daily else emptyList(), radar = if (netease) h.radar else emptyList(),
+                playlists = if (netease) h.playlists else emptyList(), playlistsFull = if (netease) h.playlistsFull else emptyList(),
+                newSongs = if (netease) h.newSongs else emptyList(),
+                qqDaily = if (qq) h.qqDaily else emptyList(), qqRadar = if (qq) h.qqRadar else emptyList(),
+                qqToplist = if (qq) h.qqToplist else emptyList(), qqPlaylists = if (qq) h.qqPlaylists else emptyList(),
+                qqNewSongs = if (qq) h.qqNewSongs else emptyList(),
+                retrospectives = if (local) emptyList() else h.retrospectives,
+            )
+        }
+        if (local) {
+            refreshLocalTracks()
+            refreshRetrospectives()
         } else {
-            if (enabled && source == MusicSource.QQ && _qqProfile.value == null) refreshQqSession()
+            if (previousLocal) refreshLocalTracks()
             refreshHome()
+            if (netease && !oldNe) refreshSession()
+            if (qq && !oldQq) refreshQqSession()
         }
     }
     // 算法推荐开关（0.1.18 引入、默认关；0.1.21 热修一度撤除，本轮按
@@ -448,6 +504,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 上传合并结果。manual=true 时给用户反馈；自动同步静默失败。
      */
     suspend fun syncNow(manual: Boolean): Boolean {
+        if (!manual && isLocalModeNow()) return false
         val token = driveAccessToken
         if (_tokiProfile.value == null || token == null) {
             if (manual) _userMessage.value = AppStrings.getOrFallback(R.string.msg_sync_bind_first, "请先绑定 Google 并授权 Drive 同步")
@@ -483,6 +540,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 机会性自动同步：等级/设置变化后防抖 20s 静默跑（令牌缺失时直接跳过）。 */
     fun maybeAutoSync() {
+        if (isLocalModeNow()) return
         if (_tokiProfile.value == null || !_driveGranted.value || !_autoSyncEnabled.value) return
         if (driveAccessToken == null) return
         autoSyncJob?.cancel()
@@ -530,15 +588,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 本地池 = MediaStore 扫描 ∪ 已导入登记（按 Song.id 去重，导入的排前面）。 */
     private fun mergedLocalPool(): List<Song> {
-        val imported = _localTracks.value.map { localLibraryStore.toSong(it) }
+        val imported = _localTracks.value.map { toSongWithCover(it) }
         return (imported + scannedLocalSongs).distinctBy { it.id }
     }
 
     /** 重新从登记表刷新本地池与本地页列表（导入完成/条目删除后调用）。 */
     fun refreshLocalTracks() {
-        _localTracks.value = localLibraryStore.all()
-        _localKeys.value = com.tokimusic.app.data.local.localTrackKeys(_localTracks.value)
-        _home.value = _home.value.copy(localSongs = mergedLocalPool())
+        if (isLocalModeNow()) {
+            viewModelScope.launch { verifyLocalLibrary() }
+        } else {
+            publishLocalTracks(localLibraryStore.all())
+        }
+    }
+
+    private fun publishLocalTracks(tracks: List<com.tokimusic.app.data.local.LocalTrack>) {
+        _localTracks.value = tracks
+        _localKeys.value = com.tokimusic.app.data.local.localTrackKeys(tracks)
+        _home.update { it.copy(localSongs = mergedLocalPool()) }
+    }
+
+    private suspend fun verifyLocalLibrary() {
+        val tracks = withContext(Dispatchers.IO) {
+            localLibraryStore.all().filter { localImporter.exists(it.uri) }
+        }
+        if (isLocalModeNow()) publishLocalTracks(tracks)
     }
 
     /** 某首歌是否有本地文件（置灰判断；不查文件存在性，播放以 localFirstUrl 的存在性检查为准）。 */
@@ -568,6 +641,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 登记 → Song，并套在线封面覆盖（登记本身有封面时不覆盖）。 */
     private fun toSongWithCover(track: com.tokimusic.app.data.local.LocalTrack): Song {
         val song = localLibraryStore.toSong(track)
+        if (isLocalModeNow()) return song.copy(picUrl = song.picUrl.takeIf { com.tokimusic.app.data.local.isLocalMediaUri(it) }.orEmpty())
         if (song.picUrl.isNotBlank()) return song
         return _localCoverOverrides.value[track.uri]?.let { song.copy(picUrl = it) } ?: song
     }
@@ -1046,7 +1120,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun localLyricPayload(song: Song): com.tokimusic.app.data.api.LyricPayload {
         val empty = com.tokimusic.app.data.api.LyricPayload()
-        val track = _localTracks.value.firstOrNull { it.uri == song.sourceId } ?: return empty
+        val track = _localTracks.value.firstOrNull { it.uri == song.sourceId }
+        if (track == null) {
+            val text = withContext(Dispatchers.IO) { localImporter.plainLocalLyric(song.sourceId) }
+            return empty.copy(lrc = text)
+        }
         // 本轮（0129）：App 下载落盘的 QQ 歌词（dl_qq_ 文件）是旧
         // 行级文本——非本地模式且 QQ 源开着时先在线重拉（现在是
         // QRC 逐字），拉不到再回落文件。用户旁挂/嵌入的歌词文件
@@ -1064,6 +1142,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!text.isNullOrBlank()) return empty.copy(lrc = text)
         }
+        val embedded = withContext(Dispatchers.IO) { localImporter.plainLocalLyric(song.sourceId) }
+        if (!embedded.isNullOrBlank()) return empty.copy(lrc = embedded)
         if (isLocalModeNow()) return empty
         return when (track.originSource) {
             "NETEASE" -> {
@@ -1516,7 +1596,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val st = player.state.value
             val song = st.queue.getOrNull(st.index)
             // --- 听歌上报（第 13 项）---
-            val neteaseLoggedIn = _profile.value != null
+            val neteaseLoggedIn = _neteaseEnabled.value && _profile.value != null
             if (song?.id != scrSong?.id) {
                 val prev = scrSong
                 if (prev != null && store.scrobbleEnabled && neteaseLoggedIn && prev.source == MusicSource.NETEASE) {
@@ -1542,14 +1622,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 0.1.17 第 13 项：上报静默发送（runCatching，不 toast、不重试）。 */
     private fun reportScrobble(song: Song, seconds: Int) = viewModelScope.launch {
+        if (!_neteaseEnabled.value) return@launch
         runCatching { api.scrobble(song.id, 0L, seconds) }
     }
 
     /** Sixth round, batch 2, item 2: restores the last queue on cold start WITHOUT autoplay (MiniPlayer shows the last song). Local songs already carry their content URI; network songs load lazily on tap. */
+    private suspend fun verifiedLocalQueue(songs: List<Song>): List<Pair<Int, Song>> = withContext(Dispatchers.IO) {
+        songs.mapIndexedNotNull { index, song ->
+            val local = if (song.source == MusicSource.LOCAL) song
+            else localLibraryStore.findFor(song)?.let { localLibraryStore.toSong(it) }
+            local?.takeIf { localImporter.exists(it.sourceId) }?.let {
+                index to it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty())
+            }
+        }
+    }
+
+    private fun restoreLocalQueue(songs: List<Song>, index: Int, position: Long, playing: Boolean) {
+        player.clearQueueForOfflineMode()
+        viewModelScope.launch {
+            val queue = verifiedLocalQueue(songs)
+            if (!isLocalModeNow() || player.state.value.queue.isNotEmpty() || queue.isEmpty()) return@launch
+            val selected = queue.indexOfFirst { it.first == index }
+            val playIndex = selected.coerceAtLeast(0)
+            val localSongs = queue.map { it.second }
+            player.playQueue(localSongs, playIndex, localSongs.associate { it.id to it.sourceId },
+                startPositionMs = if (selected >= 0) position else 0L,
+                autoPlay = playing && selected >= 0)
+            loadLyrics(localSongs[playIndex])
+        }
+    }
+
     private fun restoreLastQueue() {
         val songs = decodeQueue(store.lastQueueJson)
         if (songs.isEmpty()) return
         val index = store.lastQueueIndex.coerceIn(0, songs.lastIndex)
+        if (isLocalModeNow()) {
+            restoreLocalQueue(songs, index, 0, false)
+            return
+        }
         val urls = songs.filter { it.source == MusicSource.LOCAL }.associate { it.id to it.sourceId }
         player.restoreQueue(songs, index, urls) { id ->
             val song = songs.firstOrNull { it.id == id } ?: return@restoreQueue null
@@ -1588,8 +1698,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _qqAuthState.value = AuthState.LoggedOut
                 return@launch
             }
-            // Explicit login/retry is authorized even if remote browsing is off.
-            if (isLocalModeNow() && !explicit) return@launch
+            if (!_qqEnabled.value) return@launch
             _qqAuthState.value = AuthState.Unknown
             val first = qqClient.checkSession()
             val result = if (first == QqSessionCheck.Expired) {
@@ -1603,6 +1712,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } else first
             } else first
             coroutineContext.ensureActive()
+            if (!_qqEnabled.value) return@launch
             when (result) {
                 is QqSessionCheck.Valid -> {
                     _qqProfile.value = result.profile
@@ -1631,9 +1741,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun validateNeteaseSession(): UserProfile? {
+        if (!_neteaseEnabled.value) return null
         try {
             if (store.cookie.isNotBlank()) api.refreshLogin()
             val p = api.loginStatus()
+            if (!_neteaseEnabled.value) return null
             if (p == null) {
                 _profile.value = null; _authState.value = AuthState.LoggedOut
                 _mine.value = MineUiState(); _myPlaylists.value = emptyList(); playbackFavorites.setAccount(null); _subscribedPlaylistIds.value = emptySet()
@@ -1647,6 +1759,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             return p
         } catch (e: ApiException) {
+            if (!_neteaseEnabled.value) return null
             when (e.kind) {
                 ApiErrorKind.NotLoggedIn -> {
                     // Expired only if we actually had a credential; a first-run
@@ -1720,6 +1833,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refresh: Boolean = false,
         startupSession: Deferred<UserProfile?>? = null,
     ): Boolean {
+        if (isLocalModeNow()) {
+            ++homeLoadGeneration
+            _home.update { it.copy(localMode = true, loading = false, error = false, isPullRefreshing = false, loggedIn = false) }
+            verifyLocalLibrary()
+            return true
+        }
         val generation = ++homeLoadGeneration
         if (refresh) {
             // 本轮（0127）第 19 条：手动刷新推进推荐窗口（见下方 copy）。
@@ -1878,7 +1997,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sixth round, batch 2, item 20: scans on-device audio files (after the permission grant) for the local player. */
     fun scanLocalSongs() = viewModelScope.launch {
-        val songs = withContext(Dispatchers.IO) { LocalMusicScanner.scan(getApplication()) }
+        val songs = withContext(Dispatchers.IO) { runCatching { LocalMusicScanner.scan(getApplication()) }.getOrDefault(emptyList()) }
         scannedLocalSongs = songs
         // 0.1.20：本地池 = 扫描 ∪ 已导入登记。
         _home.value = _home.value.copy(localSongs = mergedLocalPool())
@@ -2016,7 +2135,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _downloadResults = MutableStateFlow<Map<String, PlaylistDownloadProgress>>(emptyMap())
     val downloadResults: StateFlow<Map<String, PlaylistDownloadProgress>> = _downloadResults
 
-    private val downloadHttp = okhttp3.OkHttpClient()
+    private val downloadHttp = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+        val source = chain.request().tag(MusicSource::class.java)
+        if (isLocalModeNow() || (source != null && isSourceDisabled(source))) throw java.io.IOException("Music source disabled")
+        chain.proceed(chain.request())
+    }.build()
 
     fun downloadProgressKey(playlist: Playlist): String = "${playlist.source.name}:${playlist.id}"
 
@@ -2032,12 +2155,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 已下载歌单的详情（虚拟 id 路由）：曲目 = 登记顺序的本地歌。 */
     fun downloadedPlaylistDetail(id: Long): Pair<Playlist, List<Song>>? {
         val entry = _downloadedPlaylists.value.firstOrNull { it.virtualId == id } ?: return null
-        val byUri = localLibraryStore.all().associateBy { it.uri }
+        val byUri = (if (isLocalModeNow()) _localTracks.value else localLibraryStore.all()).associateBy { it.uri }
         val songs = entry.trackUris.mapNotNull { uri -> byUri[uri]?.let { toSongWithCover(it) } }
         val playlist = Playlist(
             id = entry.virtualId,
             name = entry.name,
-            coverUrl = entry.coverUrl,
+            coverUrl = if (isLocalModeNow()) songs.firstOrNull()?.picUrl.orEmpty() else entry.coverUrl,
             trackCount = songs.size,
             creatorName = entry.creator,
             source = MusicSource.LOCAL,
@@ -2207,7 +2330,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val staged = runCatching { java.io.File.createTempFile("toki_audio_", ".$ext", app.cacheDir) }
                 .getOrNull() ?: return@withContext null
             val audioUri = try {
-                val request = okhttp3.Request.Builder().url(url).build()
+                val request = okhttp3.Request.Builder().url(url).tag(MusicSource::class.java, song.source).build()
                 val ok = runCatching {
                     downloadHttp.newCall(request).execute().use { resp ->
                         if (!resp.isSuccessful) return@use false
@@ -2230,7 +2353,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 coverUri = runCatching {
                     val coverDir = java.io.File(getApplication<android.app.Application>().filesDir, "local_covers").apply { mkdirs() }
                     val coverFile = java.io.File(coverDir, "dl_${song.source.name.lowercase()}_$safeId.jpg")
-                    downloadHttp.newCall(okhttp3.Request.Builder().url(song.picUrl).build()).execute().use { resp ->
+                    downloadHttp.newCall(okhttp3.Request.Builder().url(song.picUrl).tag(MusicSource::class.java, song.source).build()).execute().use { resp ->
                         if (!resp.isSuccessful) return@use ""
                         val body = resp.body ?: return@use ""
                         coverFile.outputStream().use { out -> body.byteStream().copyTo(out) }
@@ -2417,6 +2540,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startPosition: () -> Long = { 0L },
     ): Boolean {
         val first = songs.getOrNull(index) ?: return false
+        if (isLocalModeNow()) {
+            val localQueue = verifiedLocalQueue(songs)
+            val selected = localQueue.firstOrNull { it.first == index } ?: return false
+            val localSongs = localQueue.map { it.second }
+            val localIndex = localQueue.indexOf(selected)
+            if (!isLocalModeNow()) return false
+            player.playQueue(localSongs, localIndex, localSongs.associate { it.id to it.sourceId }, sourceName, sourceKey,
+                startPositionMs = startPosition(), autoPlay = autoPlay)
+            loadLyrics(selected.second)
+            return true
+        }
         // 0.1.20：队列里的歌写入歌曲缓存——回顾歌单靠它把播放
         // 事件的 id 还原成完整歌曲对象（事件只来自播放，播过的必在）。
         withContext(Dispatchers.IO) { runCatching { songCache.putAll(songs) } }
@@ -2427,7 +2561,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // NetEase via the existing multi-route client).
         val url = firstSongUrl(first)
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        if (url == null) return false
+        if (url == null || isLocalModeNow()) return false
         player.playQueue(
             songs, index, mapOf(first.id to url), sourceName, sourceKey,
             startPositionMs = startPosition(), autoPlay = autoPlay,
@@ -2459,7 +2593,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun firstSongUrl(song: Song): String? {
         // Sixth round, batch 2, item 20: a local song's sourceId IS its content URI — no network, no login.
         if (song.source == MusicSource.LOCAL) {
-            return song.sourceId.takeIf { it.isNotBlank() } ?: run {
+            return song.sourceId.takeIf { withContext(Dispatchers.IO) { localImporter.exists(it) } } ?: run {
                 _userMessage.value = AppStrings.getOrFallback(R.string.msg_local_file_unavailable, "本地文件不可用"); null
             }
         }
@@ -2569,6 +2703,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun playNext(song: Song) = viewModelScope.launch {
+        if (isLocalModeNow()) {
+            val local = verifiedLocalQueue(listOf(song)).firstOrNull()?.second ?: return@launch
+            if (!isLocalModeNow()) return@launch
+            if (player.state.value.queue.isEmpty()) play(listOf(local), 0)
+            else player.playNext(local, local.sourceId)
+            return@launch
+        }
         withContext(Dispatchers.IO) { runCatching { songCache.putAll(listOf(song)) } }
         // 0.1.21：关源且无本地文件的歌不进「下一首」（play 内部还有
         // firstSongUrl 门控兜底，这里先拦下并说明，免得静默无反应）。
@@ -2627,6 +2768,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 MusicSource.LOCAL -> parseLyricPayload(localLyricPayload(song))
             }
         }.getOrDefault(emptyList())
+        if (!currentSongMatches() || (song.source != MusicSource.LOCAL && isSourceDisabled(song.source))) return@launch
         _lyrics.value = parsedLyrics
         if (currentSongMatches()) _playerTitleLyricDocument.value = documentKey to parsedLyrics
         // Share the parsed lyrics with the playback service and floating lyrics.
@@ -2901,8 +3043,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _qqLibrary.value = null; qqLibraryLoaded = false
         // 0.1.17 第 3 项：QQ 退出时清掉已订阅集合里的 QQ key（key 是“源:id”）。
         _subscribedPlaylistIds.value = _subscribedPlaylistIds.value.filterNot { it.startsWith("QQ:") }.toSet()
-        store.qqEnabled = false; _qqEnabled.value = false
-        refreshHome()
+        setSourceEnabled(MusicSource.QQ, false)
     }
     fun logout() {
         api.clearSession(); _profile.value = null; _authState.value = AuthState.LoggedOut

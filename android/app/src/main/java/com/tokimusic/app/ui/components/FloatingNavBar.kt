@@ -114,18 +114,20 @@ fun FloatingNavBar(
     onSelect: (Dest) -> Unit,
     modifier: Modifier = Modifier,
     glass: Modifier = Modifier,
+    localOnly: Boolean = false,
 ) {
+    val activeEntries = if (localOnly) navEntries.filter { it.dest != Dest.Explore } else navEntries
     val shape = RoundedCornerShape(percent = 50)
     val inset = 8.dp
     val density = LocalDensity.current
     // 三项等分：单项名义 64dp，窄屏按可用宽收缩不溢出。
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val itemWidth = minOf(64f, (screenWidthDp - 128f) / navEntries.size).coerceAtLeast(1f).dp
+    val itemWidth = minOf(64f, (screenWidthDp - 128f) / activeEntries.size).coerceAtLeast(1f).dp
     val reduceMotion = LocalReduceMotion.current
     val itemWidthPx = with(density) { itemWidth.toPx() }
     // 搜索页不在胶囊内：selectedIndex = -1 时指示器淡出（停在上次
     // 位置），不钳制到 0 跳回主页——Phase C 乱跳根源之一。
-    val selectedIndex = navEntries.indexOfFirst { it.dest == current }
+    val selectedIndex = activeEntries.indexOfFirst { it.dest == current }
     var lastSelectedIndex by remember { mutableIntStateOf(selectedIndex.coerceAtLeast(0)) }
     LaunchedEffect(selectedIndex) {
         if (selectedIndex >= 0) lastSelectedIndex = selectedIndex
@@ -173,7 +175,7 @@ fun FloatingNavBar(
         if (reduceMotion) liftAnim.snapTo(0f)
     }
 
-    val lensGesture = Modifier.pointerInput(itemWidthPx, reduceMotion) {
+    val lensGesture = Modifier.pointerInput(itemWidthPx, reduceMotion, activeEntries) {
         try {
             awaitPointerEventScope {
                 while (true) {
@@ -213,9 +215,9 @@ fun FloatingNavBar(
                                 change.consume()
                                 // 手势协程内顺序 snap：中心 1:1 跟手，
                                 // 不 launch 新协程，无竞态。
-                                dragCenterSlot = navLensSlot(lastX, itemWidthPx, navEntries.size)
+                                dragCenterSlot = navLensSlot(lastX, itemWidthPx, activeEntries.size)
                                 val idx = dragCenterSlot.toInt()
-                                    .coerceIn(0, navEntries.lastIndex)
+                                    .coerceIn(0, activeEntries.lastIndex)
                                 if (idx != nearest) {
                                     nearest = idx
                                     currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -225,12 +227,12 @@ fun FloatingNavBar(
                     }
                     if (drag) {
                         val idx = dragCenterSlot.toInt()
-                            .coerceIn(0, navEntries.lastIndex)
+                            .coerceIn(0, activeEntries.lastIndex)
                         pendingReleaseSlot = dragCenterSlot
                         dragging = false
                         if (!canceled && idx != currentSelected) {
                             currentHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            currentOnSelect(navEntries[idx].dest)
+                            currentOnSelect(activeEntries[idx].dest)
                         }
                         // 同项松手：dragging 转 false 触发落位 effect 回中心。
                     }
@@ -300,7 +302,7 @@ fun FloatingNavBar(
                         .background(pillColor, RoundedCornerShape(percent = 50)),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    navEntries.forEachIndexed { index, entry ->
+                    activeEntries.forEachIndexed { index, entry ->
                         NavItem(
                             entry = entry,
                             selected = index == selectedIndex,

@@ -62,7 +62,7 @@ private fun guardedClient(): OkHttpClient.Builder = OkHttpClient.Builder()
 private val requestClient = guardedClient().callTimeout(3500, TimeUnit.MILLISECONDS).build()
 private val playbackClient = guardedClient().build()
 
-internal suspend fun lxRequest(entry: JSONObject): JSONObject? {
+internal fun buildLxRequest(entry: JSONObject): Request? {
     val url = lxHttpsUrl(entry.optString("url")) ?: return null
     val options = entry.optJSONObject("options") ?: JSONObject()
     val method = options.optString("method", "GET").uppercase()
@@ -92,8 +92,30 @@ internal suspend fun lxRequest(entry: JSONObject): JSONObject? {
         }
         request.post(body)
     }
+    return request.build()
+}
+
+/** Decode only the bounded response the bridge is allowed to see. */
+internal fun decodeLxResponse(response: Response): JSONObject? = runCatching {
+    response.use {
+        if (it.isRedirect) return@use null
+        val source = it.body?.source() ?: return@use null
+        if (source.request(MAX_RESPONSE + 1)) return@use null
+        val content = source.readUtf8()
+        val type = it.header("Content-Type").orEmpty()
+        val body = if (type.contains("json", ignoreCase = true))
+            runCatching { JSONTokener(content).nextValue() }.getOrDefault(content)
+        else content
+        val safeHeaders = JSONObject().put("content-type", type)
+        JSONObject().put("statusCode", it.code).put("statusMessage", it.message)
+            .put("headers", safeHeaders).put("body", body)
+    }
+}.getOrNull()
+
+internal suspend fun lxRequest(entry: JSONObject): JSONObject? {
+    val request = buildLxRequest(entry) ?: return null
     return suspendCancellableCoroutine { continuation ->
-        val call = requestClient.newCall(request.build())
+        val call = requestClient.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -101,28 +123,14 @@ internal suspend fun lxRequest(entry: JSONObject): JSONObject? {
             }
 
             override fun onResponse(call: Call, response: Response) {
-                val value = runCatching {
-                    response.use {
-                        if (it.isRedirect) return@use null
-                        val source = it.body?.source() ?: return@use null
-                        if (source.request(MAX_RESPONSE + 1)) return@use null
-                        val content = source.readUtf8()
-                        val type = it.header("Content-Type").orEmpty()
-                        val body = if (type.contains("json", ignoreCase = true))
-                            runCatching { JSONTokener(content).nextValue() }.getOrDefault(content)
-                        else content
-                        val safeHeaders = JSONObject().put("content-type", type)
-                        JSONObject().put("statusCode", it.code).put("statusMessage", it.message)
-                            .put("headers", safeHeaders).put("body", body)
-                    }
-                }.getOrNull()
+                val value = decodeLxResponse(response)
                 continuation.resumeWith(Result.success(value))
             }
         })
     }
 }
 
-private fun directUrl(raw: String): HttpUrl? = lxHttpsUrl(raw)?.takeUnless {
+internal fun directUrl(raw: String): HttpUrl? = lxHttpsUrl(raw)?.takeUnless {
     it.encodedPath.endsWith(".m3u8", ignoreCase = true) || it.encodedPath.endsWith(".mpd", ignoreCase = true)
 }
 
@@ -140,6 +148,8 @@ internal fun toLxPlaybackUri(raw: String, enabled: () -> Boolean): String? = dir
 
 @UnstableApi
 internal fun lxPlaybackFactory(context: Context): DataSource.Factory {
+    val store = com.tokimusic.app.data.SettingsStore(context)
+    fun localOnly() = !store.neteaseEnabled && !store.qqEnabled
     val standard = DefaultDataSource.Factory(context)
     val restricted = OkHttpDataSource.Factory(playbackClient)
     return DataSource.Factory {
@@ -148,6 +158,8 @@ internal fun lxPlaybackFactory(context: Context): DataSource.Factory {
             val custom = restricted.createDataSource()
             var active: DataSource? = null
             var original: Uri? = null
+            var streamEnabled: (() -> Boolean)? = null
+            var remoteStream = false
 
             override fun addTransferListener(transferListener: TransferListener) {
                 normal.addTransferListener(transferListener)
@@ -155,6 +167,8 @@ internal fun lxPlaybackFactory(context: Context): DataSource.Factory {
             }
 
             override fun open(dataSpec: DataSpec): Long {
+                remoteStream = dataSpec.uri.scheme !in setOf(null, "file", "content", "android.resource", "asset", "rawresource")
+                if (remoteStream && localOnly()) throw IOException("Local playback only")
                 if (dataSpec.uri.scheme != LX_SCHEME) {
                     active = normal
                     return normal.open(dataSpec)
@@ -163,6 +177,7 @@ internal fun lxPlaybackFactory(context: Context): DataSource.Factory {
                     ?.takeIf { it.enabled() } ?: throw IOException("Inactive LX stream")
                 // Do not forward caller auth/cookie/custom headers to an LX server.
                 original = dataSpec.uri
+                streamEnabled = stream.enabled
                 active = custom
                 val size = custom.open(DataSpec.Builder().setUri(stream.url.toString())
                     .setPosition(dataSpec.position).setLength(dataSpec.length).build())
@@ -174,12 +189,15 @@ internal fun lxPlaybackFactory(context: Context): DataSource.Factory {
                 return size
             }
 
-            override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-                requireNotNull(active).read(buffer, offset, length)
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (streamEnabled?.invoke() == false) throw IOException("Inactive LX stream")
+                if (remoteStream && localOnly()) throw IOException("Local playback only")
+                return requireNotNull(active).read(buffer, offset, length)
+            }
             override fun getUri(): Uri? = original ?: active?.uri
             override fun getResponseHeaders(): Map<String, List<String>> = active?.responseHeaders.orEmpty()
             override fun close() {
-                try { active?.close() } finally { active = null; original = null }
+                try { active?.close() } finally { active = null; original = null; streamEnabled = null; remoteStream = false }
             }
         }
     }

@@ -338,13 +338,39 @@ class LocalImporter(private val context: Context) {
         )
     }
 
-    /** 本地文件是否还在（第 8 项回落判断）：file:// 看文件存在，content:// 试开流。 */
+    /** Verify a real readable local audio file; never treat a remote URL or directory as local. */
     fun exists(uri: String): Boolean = when {
-        uri.startsWith("file://") -> runCatching { File(Uri.parse(uri).path ?: "").exists() }.getOrDefault(false)
+        !isLocalMediaUri(uri) -> false
+        uri.startsWith("file://") -> runCatching { File(Uri.parse(uri).path ?: "").let { it.isFile && it.canRead() && it.length() > 0L } }.getOrDefault(false)
         uri.startsWith("content://") -> runCatching {
-            context.contentResolver.openInputStream(Uri.parse(uri))?.use { true } ?: false
+            context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.read() >= 0 } == true
         }.getOrDefault(false)
-        else -> File(uri).exists()
+        else -> runCatching { File(uri).let { it.isFile && it.canRead() && it.length() > 0L } }.getOrDefault(false)
+    }
+
+    /** Read embedded or same-name readable LRC for ordinary local audio / MediaStore. */
+    internal fun plainLocalLyric(rawUri: String): String? {
+        if (!isLocalMediaUri(rawUri)) return null
+        val uri = if (rawUri.startsWith("/")) Uri.fromFile(File(rawUri)) else Uri.parse(rawUri)
+        val head = readHead(uri, 2 * 1024 * 1024)
+        val embedded = head?.let { AudioTags.parse(it)?.lyrics }?.takeIf { it.isNotBlank() }
+        if (embedded != null) return embedded
+        val path = when {
+            uri.scheme == "file" -> uri.path
+            uri.authority == "media" -> runCatching {
+                context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull()
+            else -> null
+        } ?: return null
+        val audio = File(path)
+        // Scoped storage can deny sibling access. The SAF directory import already
+        // persists its permitted sidecar, and we never request broad file access.
+        val sidecar = File(audio.parentFile, audio.nameWithoutExtension + ".lrc")
+        return runCatching {
+            sidecar.takeIf { it.isFile && it.canRead() && it.length() in 1L..(1024L * 1024L) }
+                ?.readText(Charsets.UTF_8)?.trimStart('\uFEFF')?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     private fun isQqEncrypted(lowerName: String): Boolean =

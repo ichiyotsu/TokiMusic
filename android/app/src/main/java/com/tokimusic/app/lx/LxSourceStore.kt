@@ -22,8 +22,22 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import org.json.JSONArray
 
 internal data class LxInstalled(val script: LxScript, val enabled: Boolean, val sources: Map<String, List<String>>)
+/** The same persistence representation used for install, toggle and reopening. */
+internal fun encodeLxInstalled(source: LxInstalled): JSONObject {
+    val capabilities = JSONObject()
+    source.sources.forEach { (name, qualities) -> capabilities.put(name, JSONArray(qualities)) }
+    return JSONObject().put("script", source.script.raw).put("name", source.script.name)
+        .put("enabled", source.enabled).put("sources", capabilities)
+}
+
+internal fun decodeLxInstalled(data: JSONObject): LxInstalled {
+    val script = LxScript.parse(data.getString("script"), data.getString("name") + ".js")
+    return LxInstalled(script, data.optBoolean("enabled"), data.getJSONObject("sources").readSources())
+}
+
 internal enum class LxInstallResult { Installed, UnsupportedDevice, UnsupportedScript, SaveFailed }
 
 internal class LxSourceStore(private val context: Context) {
@@ -39,9 +53,7 @@ internal class LxSourceStore(private val context: Context) {
         if (loaded) return@withLock
         _installed.value = withContext(Dispatchers.IO) {
             runCatching {
-                val data = JSONObject(file.readFully().toString(Charsets.UTF_8))
-                val script = LxScript.parse(data.getString("script"), data.getString("name") + ".js")
-                LxInstalled(script, data.optBoolean("enabled"), data.getJSONObject("sources").readSources())
+                decodeLxInstalled(JSONObject(file.readFully().toString(Charsets.UTF_8)))
             }.getOrNull()
         }
         loaded = true
@@ -49,8 +61,7 @@ internal class LxSourceStore(private val context: Context) {
 
     private suspend fun save(source: LxInstalled): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val data = JSONObject().put("script", source.script.raw).put("name", source.script.name)
-                .put("enabled", source.enabled).put("sources", JSONObject(source.sources))
+            val data = encodeLxInstalled(source)
             val stream = file.startWrite()
             try {
                 stream.write(data.toString().toByteArray(Charsets.UTF_8))

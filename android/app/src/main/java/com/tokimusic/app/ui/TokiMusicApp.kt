@@ -193,9 +193,12 @@ fun TokiMusicApp(
     // 从后台切回前台不重复查。有新版时弹底部弹窗（UpdatePrompt），不自动下载。
     // 第六轮第 9 项：延后到 5 秒，不与首页请求抢带宽。
     var pendingUpdate by remember { mutableStateOf<LatestRelease?>(null) }
-    LaunchedEffect(Unit) {
+    val startupNe by vm.neteaseEnabled.collectAsState()
+    val startupQq by vm.qqEnabled.collectAsState()
+    LaunchedEffect(startupNe || startupQq) {
+        if (!startupNe && !startupQq) { pendingUpdate = null; return@LaunchedEffect }
         delay(5000)
-        if (!vm.store.checkUpdateOnLaunch) return@LaunchedEffect
+        if (!vm.store.checkUpdateOnLaunch || (!vm.store.neteaseEnabled && !vm.store.qqEnabled)) return@LaunchedEffect
         when (val r = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)) {
             is UpdateCheckResult.UpdateAvailable -> pendingUpdate = r.release
             else -> Unit
@@ -402,12 +405,28 @@ fun TokiMusicApp(
         // 第六轮第 1 项：源启用开关（主页左上角下拉入口只在双源都启用时出现）。
         val neteaseEnabled by vm.neteaseEnabled.collectAsState()
         val qqEnabled by vm.qqEnabled.collectAsState()
+        val localOnly = !neteaseEnabled && !qqEnabled
+        LaunchedEffect(localOnly) {
+            if (localOnly) {
+                if (dest == Dest.Explore || dest == Dest.Search) dest = Dest.Home
+                showSearch = false
+                vm.closeSearchResults()
+                playlistId = null
+                artistId = null
+                albumId = null
+                qqArtistMid = null
+                qqAlbumMid = null
+                librarySection = null
+                mixesOpen = false
+                vm.closeSongActions()
+            }
+        }
         val hazeState = rememberHazeState()
         val nativeWordLyricKeys by vm.nativeWordLyricKeys.collectAsState()
         val verifiedDownloadKeys by vm.verifiedDownloadBadgeKeys.collectAsState(initial = emptySet())
         val openSongAlbum: (Song) -> Unit = remember(vm) {
             { selected ->
-                if (selected.hasAlbumDestination()) {
+                if (selected.hasAlbumDestination() && !vm.isSourceDisabled(selected.source)) {
                     vm.closeSongActions()
                     showPlayer = false
                     if (selected.source == MusicSource.NETEASE) {
@@ -818,13 +837,13 @@ fun TokiMusicApp(
                                         playlistId == null && artistId == null && albumId == null && librarySection == null && !statsOpen -> {
                                             {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    TokiLongPressLabel(if (profile == null) stringResource(R.string.app_login) else stringResource(R.string.settings_my), below = true) {
+                                                    TokiLongPressLabel(if (localOnly || profile != null) stringResource(R.string.settings_my) else stringResource(R.string.app_login), below = true) {
                                                         // 五页一致的头像快捷入口：切到「我的」一级区
                                                         // （清二级页状态，与底栏切 tab 同口径）。
                                                         IconButton(onClick = { showSettings = true }) {
                                                             AccountAvatar(
-                                                                url = customAvatarPath.ifBlank { profile?.avatarUrl.orEmpty() },
-                                                                signedIn = profile != null,
+                                                                url = if (localOnly) customAvatarPath.takeIf { com.tokimusic.app.data.local.isLocalMediaUri(it) }.orEmpty() else customAvatarPath.ifBlank { profile?.avatarUrl.orEmpty() },
+                                                                signedIn = !localOnly && profile != null,
                                                                 size = 48,
                                                             )
                                                         }
@@ -1409,6 +1428,7 @@ fun TokiMusicApp(
                                 coverColors = playerCoverColors,
                                 vm = vm,
                                 dest = dest,
+                                localOnly = localOnly,
                                 glass = barGlass,
                                 miniPlayerGlass = miniPlayerGlass,
                                 miniTheme = detailTheme,
@@ -1541,7 +1561,7 @@ fun TokiMusicApp(
         val likedIds by vm.likedIds.collectAsState()
         val myPlaylists by vm.myPlaylists.collectAsState()
         val myProfile by vm.profile.collectAsState()
-        if (songActions != null) {
+        if (songActions != null && !localOnly) {
             val ctx = songActions!!
             val createdPlaylists = groupPlaylists(myPlaylists, myProfile?.uid ?: 0L)[PlaylistGroup.Created] ?: emptyList()
             SongActionsSheet(
@@ -1586,8 +1606,7 @@ fun TokiMusicApp(
                 qqEnabled = vm.store.qqEnabled,
                 lightMode = theme.lightMode,
                 onSourceChange = { netease, qq ->
-                    vm.store.neteaseEnabled = netease
-                    vm.store.qqEnabled = qq
+                    vm.setMusicSourcesEnabled(netease, qq)
                 },
                 onLightModeChange = { updateTheme(theme.copy(lightMode = it)) },
                 onFinish = {
@@ -1598,7 +1617,7 @@ fun TokiMusicApp(
                 pad = pad,
             )
         }
-        if (showSearch) {
+        if (showSearch && !localOnly) {
             com.tokimusic.app.ui.search.SearchOverlay(
                 vm = vm,
                 hazeState = hazeState,
@@ -1659,6 +1678,7 @@ private fun BottomChrome(
     coverColors: com.tokimusic.app.ui.theme.CoverColors? = null,
     vm: AppViewModel,
     dest: Dest,
+    localOnly: Boolean,
     glass: Modifier,
     miniPlayerGlass: Modifier,
     miniTheme: com.tokimusic.app.ui.theme.DetailCoverTheme? = null,
@@ -1714,7 +1734,7 @@ private fun BottomChrome(
                     if (navVisible) {
                         Box(Modifier.weight(if (showMiniPlayer) 6f else 1f)) {
                             Box(Modifier.align(Alignment.CenterStart)) {
-                                NavCapsuleRow(dest, glass, onSelect)
+                                NavCapsuleRow(dest, glass, onSelect, localOnly)
                             }
                         }
                     }
@@ -1769,6 +1789,7 @@ private fun BottomChrome(
                 dest = dest,
                 glass = glass,
                 onSelect = onSelect,
+                localOnly = localOnly,
                 sheetProgress = sheetProgress,
                 onNavHeight = onNavHeight,
             )
@@ -1793,6 +1814,7 @@ private fun NavBarSlot(
     dest: Dest,
     glass: Modifier,
     onSelect: (Dest) -> Unit,
+    localOnly: Boolean,
     sheetProgress: () -> Float = { 0f },
     onNavHeight: (Dp) -> Unit = {},
 ) {
@@ -1818,7 +1840,7 @@ private fun NavBarSlot(
             exit = if (reduceMotion) ExitTransition.None else
                 slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()) + shrinkVertically(TokiMotion.exitTween()),
         ) {
-            NavCapsuleRow(dest, glass, onSelect)
+            NavCapsuleRow(dest, glass, onSelect, localOnly)
         }
     }
 }
@@ -1835,9 +1857,11 @@ private fun NavCapsuleRow(
     dest: Dest,
     glass: Modifier,
     onSelect: (Dest) -> Unit,
+    localOnly: Boolean,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FloatingNavBar(dest, onSelect, glass = glass)
+        FloatingNavBar(dest, onSelect, glass = glass, localOnly = localOnly)
+        if (!localOnly) {
         Spacer(Modifier.width(8.dp))
         com.tokimusic.app.ui.components.TokiSideActionButton(
             icon = Icons.Rounded.Search,
@@ -1846,5 +1870,6 @@ private fun NavCapsuleRow(
             glass = glass,
             selected = false,
         )
+        }
     }
 }

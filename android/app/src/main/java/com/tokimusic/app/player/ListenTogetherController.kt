@@ -176,6 +176,13 @@ class ListenTogetherController internal constructor(
         }
     }
 
+    /** A music source switch detaches locally without starting an online leave request. */
+    internal fun disconnectLocally() {
+        stopLoops()
+        _state.value = UiState()
+        guestQueue = emptyList()
+    }
+
     fun release() {
         stopLoops()
     }

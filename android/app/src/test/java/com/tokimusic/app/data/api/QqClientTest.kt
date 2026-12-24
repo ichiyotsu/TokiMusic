@@ -129,6 +129,7 @@ class QqClientTest {
             """{"code":0,"req_0":{"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse),
             """{"code":0,"req_0":{"code":40123,"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 40123),
             """{"code":2001}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 2001),
+            """{"code":10006,"req_0":{"code":0,"data":{"nickname":"Unverified"}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 10006),
         )) {
             server.enqueue(json(response))
             assertEquals(QqSessionCheck.Unverified(diagnostic), client.checkSession())
@@ -1111,6 +1112,19 @@ class QqClientTest {
         val comm = seenComms.single()
         assertEquals(3, comm.getInt("tmeLoginMethod"))
         assertEquals(0, comm.getInt("tmeLoginType"))
+    }
+
+    @Test
+    fun phoneAuthorizeDoesNotReplaceOldSessionWhenOuterEnvelopeRejected() = runBlocking {
+        loggedIn()
+        val previousId = settings.qqMusicId
+        val previousKey = settings.qqMusicKey
+        server.enqueue(json("""{"code":10006,"req_0":{"code":0,"data":{"musicid":654321,"musickey":"UNVERIFIED"}}}"""))
+        val failure = runCatching { client.phoneAuthorize("13800000000", "123456") }.exceptionOrNull()
+        assertTrue(failure is ApiException)
+        assertEquals(10006, (failure as ApiException).apiCode)
+        assertEquals(previousId, settings.qqMusicId)
+        assertEquals(previousKey, settings.qqMusicKey)
     }
 
     @Test

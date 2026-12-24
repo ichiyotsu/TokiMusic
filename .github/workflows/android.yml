@@ -47,6 +47,10 @@ jobs:
       - name: Regression test the Test-next key Base64 decoder
         run: python3 -B .github/scripts/test_decode_test_key.py
 
+      - name: Synthetic LX bridge regression (offline)
+        working-directory: android/app/src/test/js
+        run: node lx_bridge_test.cjs
+
       - name: Unit tests
         working-directory: android
         run: chmod +x ./gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
