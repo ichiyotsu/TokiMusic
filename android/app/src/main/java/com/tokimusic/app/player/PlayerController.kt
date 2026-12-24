@@ -252,7 +252,14 @@ class PlayerController(context: Context) {
     var urlLoader: (suspend (Long) -> String?)? = null
     /** Playback failures and unplayable tracks, for the UI to explain. */
     var onPlaybackError: ((String) -> Unit)? = null
-    private val unplayable = mutableSetOf<Long>()
+    // Only coarse, localized state; never expose URI, headers, account or key.
+    var onPlaybackDiagnostic: ((String, String) -> Unit)? = null
+    private fun reportMediaDiagnostic(player: Player, message: String) {
+        player.currentMediaItem?.mediaMetadata?.extras?.getString(SESSION_SONG_SOURCE)?.let {
+            onPlaybackDiagnostic?.invoke(it, message)
+        }
+    }
+    private val unplayable = PlaybackUnavailableTracks()
     /** Round 3 item 13: locally accumulated playback time (see PlaybackStatsStore). */
     val statsStore = PlaybackStatsStore(context)
     private var playStartElapsedMs: Long? = null
@@ -367,7 +374,11 @@ class PlayerController(context: Context) {
     }
 
     private fun createListener(player: Player) = object : Player.Listener {
-        override fun onIsPlayingChanged(p: Boolean) { _state.value = _state.value.copy(isPlaying = p); notePlayingChanged(p) }
+        override fun onIsPlayingChanged(p: Boolean) {
+            _state.value = _state.value.copy(isPlaying = p)
+            notePlayingChanged(p)
+            if (p) reportMediaDiagnostic(player, AppStrings.getOrFallback(R.string.settings_qq_media_started, "媒体播放器已进入播放状态"))
+        }
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
         ) {
@@ -384,7 +395,7 @@ class PlayerController(context: Context) {
             // 事件落库 / 取址全部做掉，本次回调再做一遍会把刚播完那首
             // 的事件记到错误条目上。
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && correctAutoAdvance(player)) return
-            _state.value = _state.value.copy(index = player.currentMediaItemIndex, durationMs = player.duration.coerceAtLeast(0)); notePlayingChanged(player.isPlaying); finishPlayEvent(); eventSong = _state.value.current; errorRetryJob?.cancel(); errorRetrySongId = null; errorRetryCount = 0; ensureUrlForCurrent(player, autoPlay = player.isPlaying)
+            _state.value = _state.value.copy(index = player.currentMediaItemIndex, durationMs = player.duration.coerceAtLeast(0)); notePlayingChanged(player.isPlaying); finishPlayEvent(); eventSong = _state.value.current; errorRetryJob?.cancel(); errorRetrySongId = null; errorRetryCount = 0; ensureUrlForCurrent(player, autoPlay = player.playWhenReady)
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
             // STATE_ENDED 只在时间线真正尽头出现（队列中段的自然播完是
@@ -411,7 +422,8 @@ class PlayerController(context: Context) {
             // An empty-URI item errors while its URL is being fetched lazily —
             // ensureUrlForCurrent owns that case (replace or skip + explain).
             val current = player.currentMediaItem
-            if (current?.localConfiguration?.uri.toString().isBlank() && urlLoader != null) return
+            if (current?.localConfiguration?.uri?.toString().isNullOrBlank() && urlLoader != null) return
+            reportMediaDiagnostic(player, AppStrings.getOrFallback(R.string.settings_qq_media_error, "媒体播放器错误代码 %1\$d", error.errorCode))
             // 0.1.18 第 24 项：先走恢复——长会话里一次瞬时错误（连接
             // 重置、CDN 链接中途失效、被限流）不该永久暂停。重新解析
             // 当前歌 URL（urlLoader 内部就是既有回退链）+ reprepare，
@@ -567,7 +579,7 @@ class PlayerController(context: Context) {
         if (idx < 0 || idx >= player.mediaItemCount) return
         val item = player.getMediaItemAt(idx)
         val id = item.mediaId.toLongOrNull() ?: return
-        if (item.localConfiguration?.uri.toString().isNotBlank() || id in unplayable) return
+        if (!item.localConfiguration?.uri?.toString().isNullOrBlank() || id in unplayable) return
         val loader = urlLoader ?: return
         scope.launch {
             var url = runCatching { loader(id) }.getOrNull()
@@ -598,7 +610,8 @@ class PlayerController(context: Context) {
                 // 记，之前记了就永久拉黑：之后点播放也不再取地址，
                 // onPlayerError 又把空 URI 错误吞掉，歌就静默播不出。
                 if (!autoPlay) return@launch
-                unplayable.add(id)
+                unplayable.mark(id)
+                reportMediaDiagnostic(player, AppStrings.getOrFallback(R.string.msg_qq_playback_no_address, "未返回播放地址，具体原因未确认"))
                 onPlaybackError?.invoke(AppStrings.getOrFallback(R.string.err_play_skipped_no_url, "这首歌暂无播放地址（可能无版权或需 VIP），已跳过"))
                 when (_playMode.value) {
                     PlayMode.Shuffle -> {
@@ -619,7 +632,7 @@ class PlayerController(context: Context) {
         if (nextIdx in 0 until player.mediaItemCount) {
             val next = player.getMediaItemAt(nextIdx)
             val nextId = next.mediaId.toLongOrNull()
-            if (nextId != null && next.localConfiguration?.uri.toString().isBlank() && nextId !in unplayable) {
+            if (nextId != null && next.localConfiguration?.uri?.toString().isNullOrBlank() && nextId !in unplayable) {
                 scope.launch {
                     val url = runCatching { loader(nextId) }.getOrNull()
                     if (!url.isNullOrBlank() && nextIdx < player.mediaItemCount && player.getMediaItemAt(nextIdx).mediaId == nextId.toString()) {
@@ -648,7 +661,7 @@ class PlayerController(context: Context) {
         if (controller == null) {
             // 会话还没接通：先记下来，接通后立即开播；界面状态先行更新。
             pendingQueue = PendingQueue(songs, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
-            _state.value = PlayerState(songs, startIndex, autoPlay, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
+            _state.value = PlayerState(songs, startIndex, false, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
             return
         }
         startQueue(controller, songs, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
@@ -665,7 +678,7 @@ class PlayerController(context: Context) {
         controller.setMediaItems(songs.map { mediaItemForSong(it, urls[it.id]) }, startIndex, startPositionMs)
         controller.prepare()
         if (autoPlay) controller.play()
-        _state.value = PlayerState(songs, startIndex, autoPlay, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
+        _state.value = PlayerState(songs, startIndex, controller.isPlaying, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
         ensureUrlForCurrent(controller, autoPlay = autoPlay)
     }
 
@@ -693,7 +706,8 @@ class PlayerController(context: Context) {
         if (controller.playWhenReady == playing) return
         if (!playing) {
             controller.pause()
-        } else if (controller.currentMediaItem?.localConfiguration?.uri.toString().isBlank()) {
+        } else if (controller.currentMediaItem?.localConfiguration?.uri?.toString().isNullOrBlank()) {
+            controller.currentMediaItem?.mediaId?.toLongOrNull()?.let(unplayable::allowExplicitRetry)
             ensureUrlForCurrent(controller, autoPlay = true)
         } else {
             controller.play()
@@ -711,6 +725,7 @@ class PlayerController(context: Context) {
      */
     fun restoreQueue(songs: List<Song>, startIndex: Int, urls: Map<Long, String?>, sourceName: String? = null, sourceKey: String? = null, urlLoader: (suspend (Long) -> String?)? = null) {
         this.urlLoader = urlLoader
+        unplayable.clear()
         resetShuffleOrder(songs.size, startIndex)
         val controller = mediaController
         if (controller == null) {
@@ -736,10 +751,12 @@ class PlayerController(context: Context) {
         // 还是空 URI——直接 play() 只会触发空 URI 错误又被吞掉，点播放
         // 毫无反应。先走一次取地址，取到后在里面自动播放。
         val item = controller.currentMediaItem
-        if (item != null && item.localConfiguration?.uri.toString().isBlank()) {
+        if (item != null && item.localConfiguration?.uri?.toString().isNullOrBlank()) {
+            item.mediaId.toLongOrNull()?.let(unplayable::allowExplicitRetry)
             ensureUrlForCurrent(controller, autoPlay = true)
             return
         }
+        if (controller.playbackState == Player.STATE_IDLE && controller.currentMediaItem != null) controller.prepare()
         controller.play()
     }
 

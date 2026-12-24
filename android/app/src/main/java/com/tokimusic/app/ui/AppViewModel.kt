@@ -202,6 +202,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _qqAuthState = MutableStateFlow(AuthState.Unknown); val qqAuthState: StateFlow<AuthState> = _qqAuthState
     private val _qqSessionDiagnostic = MutableStateFlow<QqSessionDiagnostic?>(null)
     val qqSessionDiagnostic: StateFlow<QqSessionDiagnostic?> = _qqSessionDiagnostic
+    private val _qqPlaybackDiagnostic = MutableStateFlow<String?>(null)
+    val qqPlaybackDiagnostic: StateFlow<String?> = _qqPlaybackDiagnostic
+    private fun reportQqPlayback(message: String, notify: Boolean = true) {
+        if (!_qqEnabled.value) return
+        _qqPlaybackDiagnostic.value = message
+        if (notify) _userMessage.value = message
+    }
     // Evidence of an actual successful Login response in this process, not a
     // fabricated current session. A later explicit auth rejection clears it.
     private val _qqLoginAccepted = MutableStateFlow(false)
@@ -242,6 +249,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             listenTogether.disconnectLocally()
         }
         if (!qq) {
+            _qqPlaybackDiagnostic.value = null
             qqClient.cancelNetworkRequests()
             qqSessionCheckJob?.cancel()
             qqLibraryLoadJob?.cancel()
@@ -1591,6 +1599,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 第二轮第 6 项 B：启动时按设置应用空间音频开关。
     init {
         player.onPlaybackError = { _userMessage.value = it }
+        player.onPlaybackDiagnostic = { source, message ->
+            if (source == MusicSource.QQ.name && _qqLoggedIn.value) reportQqPlayback(message, notify = false)
+        }
         player.setSpatialAudio(store.spatialAudioEnabled)
         restoreLastQueue()
         // Sixth round, batch 2, item 2: persist the queue + index whenever
@@ -2710,49 +2721,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         songBlockedLabel(song)?.let { _userMessage.value = it; return null }
         if (song.source == MusicSource.NETEASE) lxSources.resolve(song, store.audioQuality)?.let { return it }
         if (song.source == MusicSource.QQ) {
+            reportQqPlayback(AppStrings.getOrFallback(R.string.settings_qq_playback_requesting, "正在请求 QQ 播放授权"), notify = false)
             if (store.qqMusicId.isBlank() || store.qqMusicKey.isBlank()) {
-                _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic"); return null
+                reportQqPlayback(AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic")); return null
             }
-            lxSources.resolve(song, store.audioQuality)?.let { return it }
+            lxSources.resolve(song, store.audioQuality)?.let {
+                reportQqPlayback(AppStrings.getOrFallback(R.string.settings_qq_playback_address_received, "已收到播放地址，等待媒体播放器"), notify = false)
+                return it
+            }
             return try {
                 when (val r = qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid)) {
-                    is QqSongUrlResult.Url -> r.url
-                    QqSongUrlResult.NotLoggedIn -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic"); null }
-                    QqSongUrlResult.NoPermission -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_no_permission, "QQMusic 暂无这首歌的播放权限（可能需要登录或 VIP）"); null }
+                    is QqSongUrlResult.Url -> {
+                        reportQqPlayback(AppStrings.getOrFallback(R.string.settings_qq_playback_address_received, "已收到播放地址，等待媒体播放器"), notify = false)
+                        r.url
+                    }
+                    QqSongUrlResult.NotLoggedIn -> { reportQqPlayback(AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic")); null }
+                    QqSongUrlResult.NoPermission -> { reportQqPlayback(AppStrings.getOrFallback(R.string.msg_qq_no_permission, "QQMusic 暂无这首歌的播放权限（可能需要登录或 VIP）")); null }
                     // Playback authorization and account verification are
                     // independent; never overwrite account status from here.
                     QqSongUrlResult.CredentialExpired -> {
                         // Only the account-verification flow may change account
                         // authentication. This result rejects the playback request.
-                        _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_playback_auth_rejected, "QQ 播放授权被拒绝，请在音源设置重新验证；资料库与播放权限独立"); null
+                        reportQqPlayback(AppStrings.getOrFallback(R.string.msg_qq_playback_auth_rejected, "QQ 播放授权被拒绝，请在音源设置重新验证；资料库与播放权限独立")); null
                     }
                     QqSongUrlResult.RefreshUnverified -> {
-                        _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_playback_refresh_unverified, "QQ 播放凭证暂无法刷新，请在音源设置重新验证"); null
+                        reportQqPlayback(AppStrings.getOrFallback(R.string.msg_qq_playback_refresh_unverified, "QQ 播放凭证暂无法刷新，请在音源设置重新验证")); null
                     }
                     is QqSongUrlResult.Unavailable -> {
-                        _userMessage.value = when {
+                        val diagnostic = when {
                             r.result == 0 || r.result == -1 -> AppStrings.getOrFallback(R.string.msg_qq_playback_no_address, "QQ 未返回播放地址，具体原因未确认")
                             r.layer == QqSongUrlResult.Unavailable.Layer.Request -> AppStrings.getOrFallback(
                                 R.string.msg_qq_playback_request_code, "QQ 播放授权子请求返回代码 %1\$d，具体原因未确认", r.result)
                             else -> AppStrings.getOrFallback(R.string.msg_qq_playback_item_code,
                                 "QQ 歌曲授权结果返回代码 %1\$d，具体原因未确认", r.result)
                         }
+                        reportQqPlayback(diagnostic)
                         null
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                _userMessage.value = when {
+                val diagnostic = when {
                     e.httpCode in 100..599 -> AppStrings.getOrFallback(R.string.msg_qq_playback_http,
                         "QQ 播放请求 HTTP %1\$d，请稍后重试", e.httpCode)
                     e.apiCode != 0 -> AppStrings.getOrFallback(R.string.msg_qq_playback_envelope_code,
                         "QQ 播放请求外层返回代码 %1\$d，具体原因未确认", e.apiCode)
                     else -> AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试")
                 }
+                reportQqPlayback(diagnostic)
                 null
             } catch (e: Exception) {
-                _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试"); null
+                reportQqPlayback(AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试")); null
             }
         }
         if (song.source == MusicSource.YOUTUBEMUSIC) {
@@ -3077,6 +3097,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** Authentication does not change the source setting; the user chooses it in Mine. */
     private fun onQqLoginSuccess() {
+        _qqPlaybackDiagnostic.value = null
         qqLibraryLoadJob?.cancel()
         _qqLibrary.value = null
         qqLibraryLoaded = false
@@ -3166,6 +3187,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         qqSessionCheckJob?.cancel()
         qqLibraryLoadJob?.cancel()
         _qqLoginAccepted.value = false
+        _qqPlaybackDiagnostic.value = null
         _qqSessionDiagnostic.value = null
         qqClient.clearSession(); _qqProfile.value = null; _qqAuthState.value = AuthState.LoggedOut
         _qqLoggedIn.value = false

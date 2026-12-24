@@ -9,4 +9,8 @@
     <string name="msg_qq_playback_item_code">QQ 楽曲認証結果コード %1$d：理由不明</string>
     <string name="msg_qq_playback_http">QQ 再生要求 HTTP %1$d：後で再試行してください</string>
     <string name="msg_qq_playback_envelope_code">QQ 再生要求の応答コード %1$d：理由不明</string>
+    <string name="settings_qq_playback_requesting">QQ の再生許可を確認中</string>
+    <string name="settings_qq_playback_address_received">再生アドレスを受信しました。プレーヤーを待機中</string>
+    <string name="settings_qq_media_started">メディアプレーヤーが再生状態になりました</string>
+    <string name="settings_qq_media_error">メディアプレーヤーのエラーコード %1$d</string>
 </resources>

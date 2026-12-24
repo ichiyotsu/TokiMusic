@@ -9,4 +9,8 @@
     <string name="msg_qq_playback_item_code">QQ track authorization result code %1$d; reason unknown</string>
     <string name="msg_qq_playback_http">QQ playback request HTTP %1$d; retry later</string>
     <string name="msg_qq_playback_envelope_code">QQ playback request envelope code %1$d; reason unknown</string>
+    <string name="settings_qq_playback_requesting">Requesting QQ playback authorization</string>
+    <string name="settings_qq_playback_address_received">Playback address received; waiting for media player</string>
+    <string name="settings_qq_media_started">Media player entered playing state</string>
+    <string name="settings_qq_media_error">Media player error code %1$d</string>
 </resources>

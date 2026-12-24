@@ -333,6 +333,7 @@ fun SettingsPage(
     val qqAuthState by vm.qqAuthState.collectAsState()
     val qqLoginAccepted by vm.qqLoginAccepted.collectAsState()
     val qqSessionDiagnostic by vm.qqSessionDiagnostic.collectAsState()
+    val qqPlaybackDiagnostic by vm.qqPlaybackDiagnostic.collectAsState()
     val qqLibrary by vm.qqLibrary.collectAsState()
     // 0.1.13 第 18 项：自定义头像 / 显示名 / ID。
     val customAvatarPath by vm.customAvatarPath.collectAsState()
@@ -431,7 +432,7 @@ fun SettingsPage(
                         SettingsSub.General -> generalSection(vm, { dropdownRegion }, hazeState)
                         SettingsSub.Sources -> sourceSections(
                             vm, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, qqAuthState,
-                            qqLoginAccepted, qqSessionDiagnostic, qqLibrary?.received?.isNotEmpty() == true,
+                            qqLoginAccepted, qqSessionDiagnostic, qqPlaybackDiagnostic, qqLibrary?.received?.isNotEmpty() == true,
                             onShowLogin = { showLogin = true },
                             onShowQqLogin = { showQqLogin = true },
                             onRequestConfirm = { sourceConfirm = it },
@@ -782,6 +783,7 @@ private fun LazyListScope.sourceSections(
     qqAuthState: AuthState,
     qqLoginAccepted: Boolean,
     qqSessionDiagnostic: com.tokimusic.app.data.api.QqSessionDiagnostic?,
+    qqPlaybackDiagnostic: String?,
     qqLibraryReceived: Boolean,
     onShowLogin: () -> Unit,
     onShowQqLogin: () -> Unit,
@@ -823,6 +825,7 @@ private fun LazyListScope.sourceSections(
                 else -> null
             },
             diagnosticText = listOfNotNull(
+                if (qqEnabled && qqLoggedIn) qqPlaybackDiagnostic else null,
                 if (qqLibraryReceived) stringResource(R.string.settings_source_qq_library_received) else null,
                 if (qqAuthState == AuthState.Offline) qqSessionDiagnostic?.let { diagnostic ->
                 when (diagnostic.kind) {

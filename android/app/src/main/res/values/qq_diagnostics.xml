@@ -9,4 +9,8 @@
     <string name="msg_qq_playback_item_code">QQ 歌曲授权结果返回代码 %1$d，具体原因未确认</string>
     <string name="msg_qq_playback_http">QQ 播放请求 HTTP %1$d，请稍后重试</string>
     <string name="msg_qq_playback_envelope_code">QQ 播放请求外层返回代码 %1$d，具体原因未确认</string>
+    <string name="settings_qq_playback_requesting">正在请求 QQ 播放授权</string>
+    <string name="settings_qq_playback_address_received">已收到播放地址，等待媒体播放器</string>
+    <string name="settings_qq_media_started">媒体播放器已进入播放状态</string>
+    <string name="settings_qq_media_error">媒体播放器错误代码 %1$d</string>
 </resources>
