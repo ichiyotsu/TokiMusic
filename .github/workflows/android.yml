@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       release_test:
-        description: 'Publish the verified Android Test.31 prerelease (Test branch only)'
+        description: 'Publish the verified Android Test.32 prerelease (Test branch only)'
         required: true
         type: boolean
         default: false
@@ -97,21 +97,21 @@ jobs:
           if-no-files-found: error
 
   release_test:
-    name: Verify and publish Android Test.31
-    # Release only on the manual input or the explicit one-time Test.31 publication commit.
-    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && ((github.event_name == 'workflow_dispatch' && inputs.release_test) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish verified Test.31 once'))
+    name: Verify and publish Android Test.32
+    # Release only on the manual input or the explicit one-time Test.32 publication commit.
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && ((github.event_name == 'workflow_dispatch' && inputs.release_test) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish verified Test.32 once'))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     env:
-      TAG: preview-Test.31
-      ASSET: TokiMusicTest.31.apk
+      TAG: preview-Test.32
+      ASSET: TokiMusicTest.32.apk
       PACKAGE_ID: com.tokimusic.test.next
       EXPECTED_CERT_SHA256: 35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d
-      EXPECTED_VERSION_NAME: Test.31
-      EXPECTED_VERSION_CODE: "261233"
+      EXPECTED_VERSION_NAME: Test.32
+      EXPECTED_VERSION_CODE: "261234"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -134,25 +134,25 @@ jobs:
           name: tokimusic-test-unsigned
           path: incoming
 
-      - name: Check prior Test.30 identity and published artifact
+      - name: Check prior Test.31 identity and published artifact
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release download preview-Test.30 --pattern TokiMusicTest.30.apk --dir prior
-          printf '%s\n' 'c67797a2c789952edc38f7848b04248ea147e5c5d03b5c7060b4c620cff77999  prior/TokiMusicTest.30.apk' | sha256sum -c -
+          gh release download preview-Test.31 --pattern TokiMusicTest.31.apk --dir prior
+          printf '%s\n' 'a7f80aa34dc4d4463e7bef5ced2ccfa06d9f723d48741a8c03f6d65ed23d73dd  prior/TokiMusicTest.31.apk' | sha256sum -c -
           tools_dir="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.30.apk | tee prior/cert.txt
+          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.31.apk | tee prior/cert.txt
           awk -v expected="$EXPECTED_CERT_SHA256" -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
-          "$tools_dir/aapt" dump badging prior/TokiMusicTest.30.apk > prior/badging.txt
+          "$tools_dir/aapt" dump badging prior/TokiMusicTest.31.apk > prior/badging.txt
           package_line="$(grep '^package:' prior/badging.txt)"
           printf '%s\n' "$package_line"
           test "$(grep -c '^package:' prior/badging.txt)" = "1"
           grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
-          grep -F " versionCode='261232'" <<< "$package_line"
-          grep -F " versionName='Test.30'" <<< "$package_line"
+          grep -F " versionCode='261233'" <<< "$package_line"
+          grep -F " versionName='Test.31'" <<< "$package_line"
           gh release view 0.2.1 --json tagName,isPrerelease --jq 'select(.tagName=="0.2.1" and (.isPrerelease|not)).tagName' | grep -Fx 0.2.1
 
       - name: Sign and verify the Android APK with the existing Test-next key
@@ -195,11 +195,11 @@ jobs:
           grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" release/permissions.txt
           sha256sum "release/$ASSET"
 
-      - name: Upload signed Test.31 APK (verified artifact)
+      - name: Upload signed Test.32 APK (verified artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: tokimusic-Test.31-signed
-          path: release/TokiMusicTest.31.apk
+          name: tokimusic-Test.32-signed
+          path: release/TokiMusicTest.32.apk
           if-no-files-found: error
 
       - name: Create draft release and verify downloaded bytes before publishing
@@ -219,7 +219,7 @@ jobs:
           gh release create "$TAG" "release/$ASSET" \
             --target "$GITHUB_SHA" --title "$EXPECTED_VERSION_NAME" \
             --draft --prerelease --latest=false \
-            --notes $'独立本地、QQ、网易云及自定义音源适配器，避免音源错误互相影响；修复播放失败后不能重试、缓冲状态判断和播放状态显示。QQ 最近一次失败诊断区分会话核验、播放地址未返回及播放器加载错误。官方 Skill 接口内置但关闭入口，不发送请求。\n\n自动化测试与原签名核验通过后发布；QQ 实际账号授权和播放仍需实机测试。常规版不变；仅在新 Test 发布并回下载校验成功后清理旧 Test 发布记录，保留源码标签。'
+            --notes $'基于 Test.31 已验证的源码重新构建，更新版本号；本次不额外修改 QQ 或 LX 音源。自动化测试与原签名通过后发布；常规版不变，新包重新下载验证后清理上一测试版发布记录，保留源码标签。'
           gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets \
             | jq -e --arg name "$EXPECTED_VERSION_NAME" --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" \
             '.isDraft and .isPrerelease and .name == $name and .tagName == $tag and (.assets | length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'
@@ -234,14 +234,14 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
           printf '%s  %s\n' "$digest" public.apk | sha256sum -c -
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
-          gh release view preview-Test.30 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.30" and .isPrerelease).tagName' | grep -Fx preview-Test.30
+          gh release view preview-Test.31 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.31" and .isPrerelease).tagName' | grep -Fx preview-Test.31
           echo "Published and re-downloaded: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
-          prior_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.30" --jq 'select(.prerelease and (.draft|not) and .tag_name=="preview-Test.30").id')"
-          test "$prior_id" = "495737707"
-          prior_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.30" --jq .object.sha)"
-          test "$prior_tag_sha" = "be57846da73ab8ee726014aaa731ebaa3c74a6b6"
+          prior_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.31" --jq 'select(.prerelease and (.draft|not) and .tag_name=="preview-Test.31").id')"
+          [[ "$prior_id" =~ ^[0-9]+$ ]]
+          prior_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.31" --jq .object.sha)"
+          test "$prior_tag_sha" = "9673c522a2adc6a753753b2cc17e59f0feaffde9"
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$prior_id"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.30" --jq .object.sha)" = "$prior_tag_sha"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.31" --jq .object.sha)" = "$prior_tag_sha"
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --slurp | jq -e --arg tag "$TAG" '[.[][] | select(.prerelease and (.tag_name|startswith("preview-Test."))) | .tag_name] == [$tag]'
           echo 'Previous Test prerelease removed; source tag and stable release preserved.'

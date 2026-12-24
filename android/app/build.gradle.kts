@@ -52,8 +52,8 @@ android {
         minSdk = 36
         targetSdk = 36
         // Independent Android identity for the new Test signing lineage.
-        versionCode = 261233
-        versionName = "Test.31"
+        versionCode = 261234
+        versionName = "Test.32"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
