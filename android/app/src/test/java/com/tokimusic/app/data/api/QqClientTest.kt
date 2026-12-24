@@ -87,14 +87,22 @@ class QqClientTest {
         val base = server.url("/").toString().trimEnd('/')
         settings.qqMusicId = "123456"
         settings.qqMusicKey = "TESTKEY"
-        var enabled = false
-        val gated = QqClient(settings, QqHosts(base, base, base), networkAllowed = { enabled })
-        runCatching { gated.getLoginUserInfo() }
+        val enabled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val gated = QqClient(settings, QqHosts(base, base, base), networkAllowed = enabled::get)
+        assertNull(gated.getLoginUserInfo())
         assertEquals(0, server.requestCount)
-        enabled = true
-        server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{"NickName":"Test","Avatar":""}}}"""))
-        gated.getLoginUserInfo()
-        assertEquals(1, server.requestCount)
+        enabled.set(true)
+        // Authenticated CGI performs GetSession first, then GetLoginUserInfo.
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json(cgiOk("""{"NickName":"Test","Avatar":""}""")))
+        assertEquals("Test", gated.getLoginUserInfo()?.nickname)
+        assertEquals(2, server.requestCount)
+        assertEquals("GetSession", JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("req_0").getString("method"))
+        assertEquals("GetLoginUserInfo", JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("req_0").getString("method"))
+        enabled.set(false)
+        // Even a successfully cached session must not bypass the source switch.
+        assertNull(gated.getLoginUserInfo())
+        assertEquals(2, server.requestCount)
     }
 
     @Test
