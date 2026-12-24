@@ -59,6 +59,9 @@ import com.tokimusic.app.ui.home.NewSongsGrid
 import com.tokimusic.app.ui.home.NewSongsSourceLabel
 import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.tokimusic.app.ui.theme.tokiPillColor
 
 internal enum class ExploreMood(val key: String, val label: Int, val keywords: List<String>) {
@@ -92,7 +95,6 @@ fun ExploreScreen(
     onOpenArtist: (Long) -> Unit = {},
     onOpenQqArtist: (String) -> Unit = {},
     pad: Boolean = false,
-    filterGlass: Modifier = Modifier,
 ) {
     val home by vm.home.collectAsState()
     val profile by vm.profile.collectAsState()
@@ -187,8 +189,11 @@ fun ExploreScreen(
             // content is allowed to travel beneath the individual Codesign glass capsules.
             val density = LocalDensity.current
             var filterHeight by remember { mutableStateOf(48.dp) }
+            // Sample only the sibling scrolling list: the root's hazeSource also
+            // contains this filter row and therefore cannot frost its own descendants.
+            val filterHaze = rememberHazeState()
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().hazeSource(filterHaze).background(tokiPageColor()),
                 contentPadding = PaddingValues(top = topPadding + 8.dp + filterHeight + 26.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
             ) {
@@ -346,12 +351,18 @@ fun ExploreScreen(
                         Box(
                             Modifier.heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .then(filterGlass)
-                                .then(if (selected) Modifier.background(tokiPillColor(), CircleShape) else Modifier)
                                 .clickable(role = Role.Tab) { selection = key }
                                 .semantics { this.selected = selected },
                             contentAlignment = Alignment.Center,
                         ) {
+                            // Same backdrop, 32dp blur, 45% tint and shaped edge as OverlayTitleHeader.
+                            TokiScrollChipBackdrop(
+                                shape = CircleShape,
+                                hazeState = filterHaze,
+                                strong = true,
+                                modifier = Modifier.matchParentSize(),
+                                overrideColor = if (selected) tokiPillColor() else null,
+                            )
                             TokiText(
                                 stringResource(label),
                                 Modifier.padding(horizontal = 18.dp, vertical = 12.dp),

@@ -188,11 +188,17 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 启动教程已展示的 versionCode（第 9 项；同版本只弹一次）。 */
     var onboardingShownVersion: Int get() = prefs.getInt("onboarding_shown_version", 0)
         set(value) { prefs.edit().putInt("onboarding_shown_version", value).apply() }
+    /** An interrupted first setup remains eligible even if it already saved an account. */
+    var onboardingStartedVersion: Int get() = prefs.getInt("onboarding_started_version", 0)
+        set(value) { prefs.edit().putInt("onboarding_started_version", value).apply() }
     /** 首次登录时间戳（毫秒，第五轮第 24 项：TokiMusic 加入天数从它起算；
      * 0 = 未记录。已登录用户从装上本轮版本的首次启动开始算，之前无法回补；
      * 退出登录不清除——“第一次登录”只记一次）。 */
     var firstLoginMs: Long get() = prefs.getLong("first_login_ms", 0L)
         set(v) { prefs.edit().putLong("first_login_ms", v).apply() }
+    // Once a source has truly been used, the home onboarding prompt is unnecessary.
+    var homeSourceUsed: Boolean get() = prefs.getBoolean("home_source_used", false)
+        set(v) { prefs.edit().putBoolean("home_source_used", v).apply() }
     /** QQ 音乐登录凭证（第六轮第 1 项）：musicid / musickey，与网易云 cookie
      * 一样明文存 SharedPreferences（P1 同款，见类注释）。空 = 未登录 QQ。 */
     override var qqMusicId: String get() = prefs.getString("qq_music_id", "") ?: ""

@@ -828,7 +828,10 @@ private fun LazyListScope.sourceSections(
                 when (diagnostic.kind) {
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Network -> stringResource(R.string.settings_source_session_network)
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Http -> stringResource(R.string.settings_source_session_http, diagnostic.code ?: 0)
-                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Provider -> stringResource(R.string.settings_source_session_provider, diagnostic.code ?: 0)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Provider -> stringResource(R.string.settings_qq_profile_request_code, diagnostic.code ?: 0)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.ProviderEnvelope -> stringResource(R.string.settings_qq_profile_envelope_code, diagnostic.code ?: 0)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.SessionEnvelope -> stringResource(R.string.settings_qq_handshake_envelope_code, diagnostic.code ?: 0)
+                    com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.SessionRequest -> stringResource(R.string.settings_qq_handshake_request_code, diagnostic.code ?: 0)
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.InvalidResponse -> stringResource(R.string.settings_source_session_response)
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.SessionChanged -> stringResource(R.string.settings_source_session_changed)
                 }
@@ -855,22 +858,15 @@ private fun LazyListScope.mainEntrySections(
     onOpenSub: (SettingsSub) -> Unit,
 ) {
     // Codesign: browsing/listening settings first, then app management.
-    item(key = "settings-listening-entries") {
+    item(key = "settings-main-entries") {
         Column(
-            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-listening", 3, shownGroups)),
+            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-entries", 3, shownGroups)),
             verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing),
         ) {
             SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.First, icon = Icons.Rounded.PlayCircleOutline)
             SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Palette)
-            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Last, icon = Icons.Rounded.GraphicEq)
-        }
-    }
-    item(key = "settings-management-entries") {
-        Column(
-            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-management", 4, shownGroups)),
-            verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing),
-        ) {
-            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, icon = Icons.Rounded.Settings)
+            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Middle, icon = Icons.Rounded.GraphicEq)
+            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Settings)
             SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Storage)
             SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta", icon = Icons.Rounded.PersonOutline)
             SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) }, position = SegmentPosition.Last, icon = Icons.Rounded.Info)
@@ -2026,7 +2022,7 @@ private fun SourceConfirmDialog(confirm: SourceConfirm, onDismiss: () -> Unit, o
 /** 0.1.12：手机号短信登录弹窗——手机号 + 发送验证码 + 验证码输入；
  * CAPTCHA 事件时弹 WebView 打开 securityURL 做人机验证，验证完返回重新发送。 */
 @Composable
-private fun QqSmsLoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+internal fun QqSmsLoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val phone by vm.qqSmsPhone.collectAsState()
     val code by vm.qqSmsCode.collectAsState()
     val sent by vm.qqSmsSent.collectAsState()

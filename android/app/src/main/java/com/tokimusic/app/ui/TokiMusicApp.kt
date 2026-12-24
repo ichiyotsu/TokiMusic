@@ -1334,7 +1334,6 @@ fun TokiMusicApp(
                                         // 推荐新歌/最近添加）。
                                         key == Dest.Explore -> com.tokimusic.app.ui.explore.ExploreScreen(
                                             vm, topPadding, bottomPadding,
-                                            filterGlass = barGlass,
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
                                             heroSharedScope = if (pad || !sharedPageMotion) null else this@SharedTransitionLayout,
@@ -1585,28 +1584,35 @@ fun TokiMusicApp(
             )
         }
         // 第三轮第 15 项：启动自动检查发现的新版提醒（与设置页手动检查共用 UpdatePrompt）。
-        // Package timestamps suppress onboarding even on upgrades from builds
-        // that had not yet saved onboarding/launch markers.
-        var showOnboarding by remember {
+        // Separate first-install setup and one-time version tour. Keep the initial
+        // decision stable while current launch/version preferences change.
+        val initialOnboardingKind = remember {
             val installInfo = runCatching {
                 context.packageManager.getPackageInfo(
                     context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0L),
                 )
             }.getOrNull()
-            mutableStateOf(
-                shouldShowOnboarding(
-                    hasExistingData = vm.store.firstLoginMs > 0L ||
-                        vm.store.cookie.isNotBlank() || vm.store.qqMusicId.isNotBlank(),
-                    shownVersion = vm.store.onboardingShownVersion,
-                    lastLaunchedVersion = previousLaunchVersion,
-                    currentVersion = BuildConfig.VERSION_CODE,
-                    firstInstallTime = installInfo?.firstInstallTime ?: 0L,
-                    lastUpdateTime = installInfo?.lastUpdateTime ?: 0L,
-                ),
+            onboardingKind(
+                hasExistingData = vm.store.firstLoginMs > 0L ||
+                    vm.store.cookie.isNotBlank() || vm.store.qqMusicId.isNotBlank(),
+                shownVersion = vm.store.onboardingShownVersion,
+                lastLaunchedVersion = previousLaunchVersion,
+                currentVersion = BuildConfig.VERSION_CODE,
+                firstInstallTime = installInfo?.firstInstallTime ?: 0L,
+                lastUpdateTime = installInfo?.lastUpdateTime ?: 0L,
+                startedVersion = vm.store.onboardingStartedVersion,
             )
         }
+        LaunchedEffect(initialOnboardingKind) {
+            if (initialOnboardingKind == OnboardingKind.FirstInstall) {
+                vm.store.onboardingStartedVersion = BuildConfig.VERSION_CODE
+            }
+        }
+        var showOnboarding by remember { mutableStateOf(initialOnboardingKind != OnboardingKind.None) }
         if (showOnboarding) {
             OnboardingOverlay(
+                vm = vm,
+                kind = initialOnboardingKind,
                 neteaseEnabled = vm.store.neteaseEnabled,
                 qqEnabled = vm.store.qqEnabled,
                 lightMode = theme.lightMode,
@@ -1616,6 +1622,7 @@ fun TokiMusicApp(
                 onLightModeChange = { updateTheme(theme.copy(lightMode = it)) },
                 onFinish = {
                     vm.store.onboardingShownVersion = BuildConfig.VERSION_CODE
+                    vm.store.onboardingStartedVersion = 0
                     showOnboarding = false
                 },
                 // 批次 D Pad 1：Pad 欢迎页全屏适配。
@@ -1666,7 +1673,7 @@ fun TokiMusicApp(
                 } else null,
             )
         }
-        if (pendingUpdate != null) UpdatePrompt(pendingUpdate!!, currentVersion = vm.versionName, hazeState = hazeState) { pendingUpdate = null }
+        if (pendingUpdate != null && !showOnboarding) UpdatePrompt(pendingUpdate!!, currentVersion = vm.versionName, hazeState = hazeState) { pendingUpdate = null }
         } // LocalPopupBackdrop
     }
 }

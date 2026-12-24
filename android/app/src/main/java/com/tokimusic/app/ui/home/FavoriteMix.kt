@@ -13,8 +13,11 @@ data class FavoriteMix(
 
 /** No metadata inference from source, country, title or artist name. */
 internal fun buildFavoriteMix(history: List<Pair<Song, Retrospective.PlayCount>>): FavoriteMix {
-    val entries = history.filter { it.second.plays > 0 }.distinctBy { it.first.source to it.first.id }
-    if (entries.isEmpty()) return FavoriteMix()
+    val entries = history.filter { (song, count) ->
+        count.plays > 0 && count.seconds > 0 && count.songId == song.id && count.source == song.source.name
+    }.distinctBy { it.first.source to it.first.id }
+    // Unlock only after real distinct played songs, never repeated plays or fillers.
+    if (entries.size < Retrospective.MIN_DISTINCT_SONGS) return FavoriteMix()
     val totalPlays = entries.sumOf { it.second.plays.toLong() }
     val tagged = entries.mapNotNull { entry ->
         val genre = entry.first.genre.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
@@ -30,7 +33,7 @@ internal fun buildFavoriteMix(history: List<Pair<Song, Retrospective.PlayCount>>
                 it.value.sumOf { entry -> entry.second.second.plays.toLong() }
             }.thenBy { it.value.sumOf { entry -> entry.second.second.seconds } }.thenByDescending { it.key },
         )?.value
-        if (!dominant.isNullOrEmpty()) {
+        if (dominant != null && dominant.size >= Retrospective.MIN_DISTINCT_SONGS) {
             return FavoriteMix(
                 dominant.map { it.second }.sortedWith(byPlays).take(30).map { it.first },
                 FavoriteMixBasis.Genre,

@@ -233,11 +233,13 @@ sealed interface QqSessionCheck {
 
 /** Safe, actionable diagnostic: no response body, identifier or credential is exposed. */
 data class QqSessionDiagnostic(val kind: Kind, val code: Int? = null) {
-    enum class Kind { Network, Http, Provider, InvalidResponse, SessionChanged }
+    enum class Kind { Network, Http, Provider, ProviderEnvelope, SessionEnvelope, SessionRequest, InvalidResponse, SessionChanged }
 }
 
 /** Anonymous Android session (GetSession) — its uid/sid ride in the QQLogin comm. */
 private data class QqSession(val uid: String, val sid: String)
+private class QqSessionRequestRejected(val providerCode: Int) : IllegalStateException()
+
 
 /** 手机号短信验证码发送结果（L-1124 PhoneLoginEvents：SEND=0 / CAPTCHA=20276 / FREQUENCY=100001）。 */
 sealed interface QqPhoneAuthResult {
@@ -331,7 +333,9 @@ sealed interface QqSongUrlResult {
      * This is not an authoritative rejection of the account. */
     data object RefreshUnverified : QqSongUrlResult
     /** Any other failure to produce a URL (empty purl, other result codes). */
-    data class Unavailable(val result: Int) : QqSongUrlResult
+    data class Unavailable(val result: Int, val layer: Layer = Layer.Item) : QqSongUrlResult {
+        enum class Layer { Request, Item }
+    }
 }
 
 /**
@@ -590,13 +594,18 @@ class QqClient(
             method = "GetSession",
             param = JSONObject().put("uid", "").put("vkey", 0).put("caller", 2),
         )
+        // No session may be accepted or cached when its own response explicitly rejects it.
+        val code = resp.optInt("code", Int.MIN_VALUE)
+        if (code == Int.MIN_VALUE) throw ApiException(ApiErrorKind.Unknown)
+        if (code != 0) throw QqSessionRequestRejected(code)
         val data = resp.optJSONObject("data")
             ?: throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_session_no_data, "QQ GetSession 未返回 data"))
         val session = data.optJSONObject("session")
             ?: throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_session_no_session, "QQ GetSession 未返回 session"))
         val uid = session.optString("uid", "")
         val sid = session.optString("sid", "")
-        if (uid.isBlank() || sid.isBlank()) throw ApiException(ApiErrorKind.Unknown)
+        if (session.isNull("uid") || session.isNull("sid") || uid.isBlank() || sid.isBlank() ||
+            uid.equals("null", true) || sid.equals("null", true)) throw ApiException(ApiErrorKind.Unknown)
         return QqSession(uid, sid)
     }
 
@@ -618,19 +627,39 @@ class QqClient(
     suspend fun checkSession(): QqSessionCheck {
         val credential = storedCredential() ?: return QqSessionCheck.NoCredential
         val musicId = credential.musicId
+        // Separate the optional session handshake from the profile request.
+        // An explicit rejection is diagnostic, not an excuse to retry with
+        // fabricated/stale identifiers or to mark the account as expired.
+        val session = try {
+            cachedSession ?: getSession()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: QqSessionRequestRejected) {
+            return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionRequest, e.providerCode))
+        } catch (e: ApiException) {
+            if (e.apiCode != 0) return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionEnvelope, e.apiCode))
+            null // Existing optional handshake remains best effort on transport failure.
+        } catch (_: Exception) {
+            null
+        }
+        if (storedCredential()?.let { it.musicId == credential.musicId && it.musicKey == credential.musicKey } != true) {
+            return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionChanged))
+        }
+        if (session != null) cachedSession = session
         val resp = try {
-            cgi(
+            cgiRaw(
                 module = "music.UserInfo.userInfoServer",
                 method = "GetLoginUserInfo",
                 param = null,
                 credential = credential,
+                session = session,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: ApiException) {
             val diagnostic = when {
                 e.httpCode in 100..599 -> QqSessionDiagnostic(QqSessionDiagnostic.Kind.Http, e.httpCode)
-                e.apiCode != 0 -> QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, e.apiCode)
+                e.apiCode != 0 -> QqSessionDiagnostic(QqSessionDiagnostic.Kind.ProviderEnvelope, e.apiCode)
                 else -> QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse)
             }
             return QqSessionCheck.Unverified(diagnostic)
@@ -830,6 +859,7 @@ class QqClient(
     ): QqSongUrlResult {
         var sawNoPermission = false
         var lastResult = -1
+        var lastLayer = QqSongUrlResult.Unavailable.Layer.Item
         for ((prefix, ext) in qqFileTiersForQuality(quality)) {
             val filename = qqFilenameFor(prefix, ext, songmid, mediaMid)
             val resp = cgi(
@@ -848,7 +878,11 @@ class QqClient(
                 val code = resp.optInt("code", -1)
                 // 鉴权过期码 = 凭证死了，换档位重试没有意义。
                 if (qqIsAuthExpiredCode(code)) return QqSongUrlResult.CredentialExpired
+                // Provider has not documented 10006 here. Do not reinterpret
+                // it as a quality fallback or keep retrying that rejection.
+                if (code == 10006) return QqSongUrlResult.Unavailable(code, QqSongUrlResult.Unavailable.Layer.Request)
                 lastResult = code
+                lastLayer = QqSongUrlResult.Unavailable.Layer.Request
                 continue
             }
             val data = resp.optJSONObject("data") ?: continue
@@ -862,10 +896,12 @@ class QqClient(
                 val cdn = sip.firstOrNull() ?: cdnDispatch().firstOrNull() ?: FALLBACK_CDN
                 return QqSongUrlResult.Url(joinUrl(cdn, purl))
             }
+            if (result == 10006) return QqSongUrlResult.Unavailable(result)
             if (result == 104003) sawNoPermission = true
             lastResult = result
+            lastLayer = QqSongUrlResult.Unavailable.Layer.Item
         }
-        return if (sawNoPermission) QqSongUrlResult.NoPermission else QqSongUrlResult.Unavailable(lastResult)
+        return if (sawNoPermission) QqSongUrlResult.NoPermission else QqSongUrlResult.Unavailable(lastResult, lastLayer)
     }
 
     /**
@@ -1857,7 +1893,8 @@ class QqClient(
         // Apply the same fail-closed envelope check to account metadata and
         // playback: a nested success must not override a provider rejection.
         val guardedOperation =
-            (module == "music.login.LoginServer" && method == "Login") ||
+            (module == "music.getSession.session" && method == "GetSession") ||
+                (module == "music.login.LoginServer" && method == "Login") ||
                 (module == "music.UserInfo.userInfoServer" && method == "GetLoginUserInfo") ||
                 (module == "music.vkey.GetVkey" && method == "UrlGetVkey") ||
                 method in setOf("GetPlaylistByUin", "CgiGetPlaylistFavInfo", "CgiGetDiss", "GetFollowSingerList")

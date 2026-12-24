@@ -19,18 +19,19 @@ class MixPlaylistDataTest {
             Retrospective.PlayCount(id, source.name, count, count * 15L)
 
     @Test fun dominantGenreUsesAllPlayCountsNotJustTheSingleMostPlayedSong() {
-        val mix = buildFavoriteMix(listOf(play(1, 9, "Rock"), play(2, 8, "JAZZ"), play(3, 7, "jazz")))
+        val mix = buildFavoriteMix(listOf(play(1, 9, "Rock"), play(2, 8, "JAZZ"), play(3, 7, "jazz")) +
+            (4L..11L).map { play(it, 1, "jazz") })
         assertEquals(FavoriteMixBasis.Genre, mix.basis)
         assertEquals("JAZZ", mix.genre)
-        assertEquals(listOf(2L, 3L), mix.songs.map { it.id })
+        assertEquals((2L..11L).toList(), mix.songs.map { it.id })
     }
 
     @Test fun missingGenreUsesArtistHistoryInsteadOfPretendingSourceIsGenre() {
         val mix = buildFavoriteMix(listOf(
             play(1, 10, artist = "A"), play(2, 2, "Rock", "B"), play(3, 9, artist = "C"), play(4, 8, artist = "c"),
-        ))
+        ) + (5L..10L).map { play(it, 1, artist = "D$it") })
         assertEquals(FavoriteMixBasis.Artist, mix.basis)
-        assertEquals(listOf(3L, 4L, 1L, 2L), mix.songs.map { it.id })
+        assertEquals(listOf(3L, 4L, 1L, 2L) + (5L..10L).toList(), mix.songs.map { it.id })
     }
 
     @Test fun capIsThirtyAndSameTrackIdInSeparateSourcesIsNotADuplicate() {
@@ -41,6 +42,20 @@ class MixPlaylistDataTest {
         assertEquals(listOf(sameNetease.first, sameQq.first), mix.songs.take(2))
         assertTrue(buildFavoriteMix(emptyList()).songs.isEmpty())
     }
+    @Test fun unlocksOnlyAtTenDistinctActuallyPlayedTracks() {
+        val nine = (1L..9L).map { play(it, 20, source = MusicSource.LOCAL) }
+        assertTrue(buildFavoriteMix(nine + listOf(nine.first(), nine.first(), play(10, 0))).songs.isEmpty())
+        val ten = nine + play(10, 1, source = MusicSource.LOCAL)
+        assertEquals(10, buildFavoriteMix(ten).songs.size)
+    }
+
+    @Test fun narrowDominantGenreDoesNotReduceUnlockedMixBelowTen() {
+        val history = listOf(play(1, 100, "Rock")) + (2L..10L).map { play(it, 1, "") }
+        val mix = buildFavoriteMix(history)
+        assertEquals(10, mix.songs.size)
+        assertEquals(FavoriteMixBasis.Artist, mix.basis)
+    }
+
     @Test fun catalogGenreMustBeAnExplicitHumanReadableLabel() {
         assertEquals("Indie Pop", explicitGenre(JSONObject().put("genreName", " Indie Pop ")))
         assertEquals("爵士", explicitGenre(JSONObject().put("genreName", 13).put("genre_name", "爵士")))

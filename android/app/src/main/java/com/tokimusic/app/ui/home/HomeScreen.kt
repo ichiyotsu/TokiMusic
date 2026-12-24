@@ -8,8 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector2D
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,11 +33,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
@@ -64,6 +65,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +85,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.data.AppStrings
@@ -160,6 +169,20 @@ fun HomeScreen(
     val home by vm.home.collectAsState()
     val authState by vm.authState.collectAsState()
     val accountProfile by vm.profile.collectAsState()
+    val qqAuthState by vm.qqAuthState.collectAsState()
+    val qqLoginAccepted by vm.qqLoginAccepted.collectAsState()
+    val playLogGeneration by vm.player.playEventLog.changeCount.collectAsState()
+    var hasUsedSource by remember { mutableStateOf(vm.store.homeSourceUsed || vm.store.firstLoginMs > 0L) }
+    val hasPlaybackHistory by produceState<Boolean?>(initialValue = null, key1 = playLogGeneration) {
+        value = withContext(Dispatchers.IO) { runCatching { vm.player.playEventLog.hasPlaybackHistory() }.getOrNull() }
+    }
+    LaunchedEffect(hasPlaybackHistory, authState, qqAuthState, qqLoginAccepted) {
+        if (hasPlaybackHistory == true || authState == AuthState.LoggedIn ||
+            qqAuthState == AuthState.LoggedIn || qqLoginAccepted) {
+            hasUsedSource = true
+            vm.store.homeSourceUsed = true
+        }
+    }
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
     val qqEnabled by vm.qqEnabled.collectAsState()
     // 0.1.21：算法推荐分区与开关已撤除（画像改为常开基础设施，在
@@ -188,7 +211,7 @@ fun HomeScreen(
     val visibleBlocks = HomeBlockOrder.visible(
         blockOrder, dailySongs.isNotEmpty(), showRadar, showQqDaily, showQqRadar,
     )
-    val showMix = !home.localMode && home.favoriteMix.songs.isNotEmpty()
+    val showMix = home.favoriteMix.songs.isNotEmpty()
     val months = home.retrospectives.filter { it.second.isNotEmpty() }
     val hasContent = home.localMode || visibleBlocks.isNotEmpty() || showMix || months.isNotEmpty()
     val pullState = rememberPullToRefreshState()
@@ -281,8 +304,13 @@ fun HomeScreen(
         }
         val localHeroMode = home.localMode || (!neteaseEnabled && !qqEnabled)
         val primaryMode = homeHeroMode(localHeroMode, hasLocalPermission, home.localSongs.isNotEmpty(), hasContent)
-        val showSourceLogin = neteaseEnabled && !localHeroMode && !home.loggedIn &&
-            (authState == AuthState.LoggedOut || authState == AuthState.Expired)
+        val showSourceLogin = shouldShowHomeSourceLogin(
+            neteaseEnabled = neteaseEnabled,
+            localMode = localHeroMode,
+            loginRequired = !home.loggedIn && (authState == AuthState.LoggedOut || authState == AuthState.Expired),
+            usedSource = hasUsedSource || qqLoginAccepted || qqAuthState == AuthState.LoggedIn,
+            playbackHistory = hasPlaybackHistory,
+        )
         if (primaryMode != HomeHeroMode.None || showSourceLogin) {
             item(key = "home-primary-hero") {
                 HomePrimaryArea(
@@ -327,6 +355,10 @@ fun HomeScreen(
         // Sixth round, batch 2, item 20: both network sources off → only
         // the local player remains (scan + play on-device files).
         if (home.localMode) {
+            // A local-only Mix uses the same filtered local listening history.
+            if (showMix) {
+                item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
+            }
             // In local-only mode the feed contains actual local files, not source recommendations.
             items(home.localSongs, key = { "offline:${it.id}" }) { song ->
                 SongRow(song) {
@@ -338,26 +370,9 @@ fun HomeScreen(
         }
         if (!home.localMode && visibleBlocks.isNotEmpty()) {
             item(key = "home-recommendations") {
-                // 本轮（0130）第 2 条：Pad 下卡宽固定为「网易云 + QQ
-                // 四块一排全放下」的尺寸——内容宽（屏宽 − 48 页边距）
-                // 减 3 个 16dp 间距后四等分；块数不足时尺寸不变。
-                // 2026-12-12 第 3 项：手机四块一行后每日推荐太小，
-                // 按用户要求放大回之前的大小——手机恢复 2×2 大卡
-                // （列宽约 164dp、200/260 版式、非紧凑内边距/字号，
-                // 与改版前逐值一致），私人雷达/Daily 30/For You 同
-                // 尺寸协调排布；长按拖动重排保留。Pad 仍四块一行、
-                // 卡宽封顶 200dp、整行居左（批次 D Pad 3）。
-                val recommendContentWidthDp = LocalConfiguration.current.screenWidthDp - 48
-                ReorderableBlockGrid(
+                ReorderableRecommendationRow(
                     keys = visibleBlocks,
-                    columns = if (pad) PAD_RECOMMEND_COLUMNS else 2,
-                    spacing = 16.dp,
-                    fixedCellWidth = if (pad) {
-                        recommendCardWidthDp(recommendContentWidthDp.toFloat(), PAD_RECOMMEND_COLUMNS)
-                            .coerceAtMost(200f).dp
-                    } else {
-                        null
-                    },
+                    pad = pad,
                     onOrderCommitted = { newVisibleOrder ->
                         val merged = HomeBlockOrder.mergeVisible(blockOrder, newVisibleOrder)
                         blockOrder = merged
@@ -840,166 +855,150 @@ internal fun interleavePlaylists(first: List<Playlist>, second: List<Playlist>):
     return out
 }
 
-/**
- * 本轮（0130）第 2 条：Pad 下推荐块一排的列数——网易云 2 块 + QQ
- * 2 块共四块一排放下，卡宽按这个列数定死（见 [recommendCardWidthDp]）。
- */
+/** Existing Pad width cap and phone two-column card width are retained in one scrollable row. */
 internal const val PAD_RECOMMEND_COLUMNS = 4
 
-/**
- * 本轮（0130）第 2 条：推荐卡定宽（纯函数，JVM 单测覆盖）——内容宽
- * 减去列间间距后按列数等分。Pad 传 4 列（四块全放下时的单卡宽），
- * 块数不足时卡宽不变；手机 2 列权重格不走这个函数（仅作口径对照：
- * 400dp 屏 2 列 = 168dp、4 列 = 76dp——手机 4 列太小，所以手机不改）。
- */
 internal fun recommendCardWidthDp(contentWidthDp: Float, columns: Int, spacingDp: Float = 16f): Float {
     if (columns <= 0) return contentWidthDp
     return (contentWidthDp - (columns - 1) * spacingDp) / columns
 }
 
-/**
- * 主页推荐块可重排网格（本轮 0124 第 23 项）：两列排布，长按任意块
- * 拾起（放大 + 阴影 + 跟手位移），拖过相邻块中心即换位，松手落位
- * 并回调提交顺序（父级持久化）。普通点按/块内滚动不受影响（长按
- * 才进拖动态；拖动事件被消费，外层 LazyColumn 不跟着滚）。
- * 本轮（0125）第 5 项：被换位的块不再瞬移——四块同处一个
- * LazyColumn item 内，Lazy 的 animateItemPlacement 用不上，改走
- * FLIP 式动画：换位瞬间按各块新旧槽位差给它补一个起始偏移
- * （视觉位置与换位前完全一致），再用弹簧把偏移收回 0，块便平滑
- * 滑到新槽位。槽位坐标按统一格尺寸推算（与拖动换位的步进同
- * 口径）。拖动块本身不走此动画，继续 1:1 跟手。
- */
+internal fun homeRecommendationRowCardWidthDp(viewportWidthDp: Float, pad: Boolean): Float {
+    val contentWidth = (viewportWidthDp - 48f).coerceAtLeast(1f)
+    val width = recommendCardWidthDp(contentWidth, if (pad) PAD_RECOMMEND_COLUMNS else 2)
+        .coerceAtLeast(1f)
+    return if (pad) width.coerceAtMost(200f) else width
+}
+
+/** While history is still being checked, don't briefly flash a login prompt. */
+internal fun shouldShowHomeSourceLogin(
+    neteaseEnabled: Boolean, localMode: Boolean, loginRequired: Boolean,
+    usedSource: Boolean, playbackHistory: Boolean?,
+): Boolean = neteaseEnabled && !localMode && loginRequired && !usedSource && playbackHistory == false
+
+/** Horizontally scrollable recommendations, with the existing long-press/persisted ordering. */
 @Composable
-private fun ReorderableBlockGrid(
+private fun ReorderableRecommendationRow(
     keys: List<String>,
+    pad: Boolean,
     onOrderCommitted: (List<String>) -> Unit,
-    // 本轮（0130）第 2 条：列数与格宽参数化——手机 2 列 + weight 撑满
-    // （原行为）；Pad 4 列 + fixedCellWidth 定宽左对齐。拖拽槽位数学
-    // 按 columns 泛化，columns = 2 时与原写死 2 列逐值一致。
-    columns: Int = 2,
-    fixedCellWidth: androidx.compose.ui.unit.Dp? = null,
-    spacing: androidx.compose.ui.unit.Dp = 16.dp,
     cellContent: @Composable (String) -> Unit,
 ) {
-    var order by remember { mutableStateOf(keys) }
-    LaunchedEffect(keys) {
-        if (order.toSet() != keys.toSet()) order = keys
-    }
-    var draggingKey by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var cellSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val spacingPx = with(androidx.compose.ui.platform.LocalDensity.current) { spacing.toPx() }
-    val scope = rememberCoroutineScope()
-    // 每块一个 FLIP 偏移动画（仅非拖动块用；拖动块走 dragOffset 跟手）。
-    val shifts = remember { mutableStateMapOf<String, Animatable<androidx.compose.ui.geometry.Offset, AnimationVector2D>>() }
-    fun shiftFor(key: String) = shifts.getOrPut(key) {
-        Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter)
-    }
-    // 槽位左上角坐标（统一格尺寸推算，与拖动步进同口径）。
-    fun slotOffset(index: Int, stepX: Float, stepY: Float) =
-        androidx.compose.ui.geometry.Offset((index % columns) * stepX, (index / columns) * stepY)
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(spacing),
-    ) {
-        for (rowKeys in order.chunked(columns)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                // 批次 D Pad 3：定宽（Pad）时整行居左——每日推荐/
-                // 私人雷达等推荐块从左页边距起排（旧口径整行居中，
-                // 卡宽封顶后块组悬在中间）；权重格（手机）靠 spacer
-                // 占位保持单卡等宽，手机原状本就是满宽居左。
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-            ) {
-                for (key in rowKeys) {
-                    val isDragging = draggingKey == key
-                    val shift = shiftFor(key)
-                    Box(
-                        (if (fixedCellWidth != null) Modifier.width(fixedCellWidth) else Modifier.weight(1f))
-                            .onSizeChanged { if (it.width > 0) cellSize = it }
-                            .zIndex(if (isDragging) 1f else 0f)
-                            .graphicsLayer {
-                                if (isDragging) {
-                                    translationX = dragOffset.x
-                                    translationY = dragOffset.y
-                                    scaleX = 1.03f
-                                    scaleY = 1.03f
-                                    shadowElevation = 16.dp.toPx()
-                                } else {
-                                    translationX = shift.value.x
-                                    translationY = shift.value.y
-                                }
-                            }
-                            .pointerInput(key) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        draggingKey = key
-                                        dragOffset = androidx.compose.ui.geometry.Offset.Zero
-                                    },
-                                    onDragEnd = {
-                                        onOrderCommitted(order)
-                                        draggingKey = null
-                                        dragOffset = androidx.compose.ui.geometry.Offset.Zero
-                                    },
-                                    onDragCancel = {
-                                        onOrderCommitted(order)
-                                        draggingKey = null
-                                        dragOffset = androidx.compose.ui.geometry.Offset.Zero
-                                    },
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        dragOffset += amount
-                                        if (cellSize != androidx.compose.ui.unit.IntSize.Zero) {
-                                            val idx = order.indexOf(key)
-                                            if (idx >= 0) {
-                                                val col = idx % columns
-                                                val row = idx / columns
-                                                val stepX = cellSize.width + spacingPx
-                                                val stepY = cellSize.height + spacingPx
-                                                val targetCol = (col + (dragOffset.x / stepX).roundToInt()).coerceIn(0, columns - 1)
-                                                val targetRow = (row + (dragOffset.y / stepY).roundToInt())
-                                                    .coerceIn(0, (order.size - 1) / columns)
-                                                val target = (targetRow * columns + targetCol).coerceAtMost(order.size - 1)
-                                                if (target != idx) {
-                                                    val oldOrder = order
-                                                    val newOrder = HomeBlockOrder.move(order, idx, target)
-                                                    // FLIP 让位动画：被挤开的块先补上
-                                                    // 新旧槽位差（视觉位置不变），再滑回 0。
-                                                    for (k in newOrder) {
-                                                        if (k == key) continue
-                                                        val oldIdx = oldOrder.indexOf(k)
-                                                        val newIdx = newOrder.indexOf(k)
-                                                        if (oldIdx >= 0 && newIdx >= 0 && oldIdx != newIdx) {
-                                                            val anim = shiftFor(k)
-                                                            val delta = slotOffset(oldIdx, stepX, stepY) - slotOffset(newIdx, stepX, stepY)
-                                                            scope.launch {
-                                                                anim.snapTo(anim.value + delta)
-                                                                anim.animateTo(
-                                                                    androidx.compose.ui.geometry.Offset.Zero,
-                                                                    // FLIP 让位：临界阻尼
-                                                                    // 314/0（原 NoBouncy +
-                                                                    // StiffnessMediumLow 等值）。
-                                                                    TokiMotion.cirroSpring(314, 0f),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    order = newOrder
-                                                    dragOffset -= androidx.compose.ui.geometry.Offset(
-                                                        (targetCol - col) * stepX,
-                                                        (targetRow - row) * stepY,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                                )
-                            },
-                    ) {
-                        cellContent(key)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cellWidth = homeRecommendationRowCardWidthDp(maxWidth.value, pad).dp
+        val spacing = 16.dp
+        val density = LocalDensity.current
+        val stepPx = with(density) { (cellWidth + spacing).toPx() }.coerceAtLeast(1f)
+        val edgePx = with(density) { cellWidth.toPx() * 0.5f }
+        val stepScrollPx = with(density) { 12.dp.toPx() }
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+        val state = rememberLazyListState()
+        val reduceMotion = LocalReduceMotion.current
+        val latestCommit by rememberUpdatedState(onOrderCommitted)
+        var order by remember { mutableStateOf(keys) }
+        var draggingKey by remember { mutableStateOf<String?>(null) }
+        var dragOffset by remember { mutableStateOf(0f) }
+        LaunchedEffect(keys) {
+            if (draggingKey == null) order = keys
+            else if (order.toSet() != keys.toSet()) {
+                draggingKey = null
+                dragOffset = 0f
+                order = keys
+            }
+        }
+        val scope = rememberCoroutineScope()
+        val shifts = remember { mutableStateMapOf<String, Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>() }
+        fun shiftFor(key: String) = shifts.getOrPut(key) { Animatable(0f) }
+        fun moveIfNeeded(key: String, delta: Float) {
+            if (draggingKey != key) return
+            dragOffset += delta
+            val index = order.indexOf(key)
+            if (index < 0) return
+            val target = (index + (dragOffset / stepPx).roundToInt()).coerceIn(0, order.lastIndex)
+            if (target == index) return
+            val oldOrder = order
+            val newOrder = HomeBlockOrder.move(order, index, target)
+            for (other in newOrder) {
+                if (other == key || reduceMotion) continue
+                val oldIndex = oldOrder.indexOf(other)
+                val newIndex = newOrder.indexOf(other)
+                if (oldIndex >= 0 && oldIndex != newIndex) {
+                    val shift = shiftFor(other)
+                    scope.launch {
+                        shift.snapTo(shift.value + (oldIndex - newIndex) * stepPx)
+                        shift.animateTo(0f, TokiMotion.cirroSpring(314, 0f))
                     }
                 }
-                if (rowKeys.size < columns && fixedCellWidth == null) Spacer(Modifier.weight((columns - rowKeys.size).toFloat()))
+            }
+            order = newOrder
+            dragOffset -= (target - index) * stepPx
+        }
+        // Scroll the row during a held drag at either viewport edge, so even
+        // the offscreen recommendations remain reachable for reordering.
+        LaunchedEffect(draggingKey, state, stepPx) {
+            val key = draggingKey ?: return@LaunchedEffect
+            while (draggingKey == key) {
+                withFrameNanos { }
+                val layout = state.layoutInfo
+                val item = layout.visibleItemsInfo.firstOrNull { it.key == key } ?: continue
+                val center = item.offset + item.size / 2f + dragOffset
+                val backwards = center < layout.viewportStartOffset + edgePx
+                val forwards = center > layout.viewportEndOffset - edgePx
+                val delta = when {
+                    backwards -> -stepScrollPx
+                    forwards -> stepScrollPx
+                    else -> 0f
+                }
+                if (delta != 0f) {
+                    val used = state.scrollBy(delta)
+                    if (draggingKey == key) moveIfNeeded(key, used)
+                }
+            }
+        }
+        LazyRow(
+            state = state,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            userScrollEnabled = draggingKey == null,
+        ) {
+            items(order, key = { it }) { key ->
+                val shift = shiftFor(key)
+                val isDragging = draggingKey == key
+                Box(
+                    Modifier.width(cellWidth)
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .graphicsLayer {
+                            translationX = direction * if (isDragging) dragOffset else shift.value
+                            if (isDragging && !reduceMotion) {
+                                scaleX = 1.03f
+                                scaleY = 1.03f
+                                shadowElevation = 16.dp.toPx()
+                            }
+                        }
+                        .pointerInput(key, stepPx, direction) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggingKey = key
+                                    dragOffset = 0f
+                                },
+                                onDragEnd = {
+                                    if (draggingKey == key) latestCommit(order)
+                                    draggingKey = null
+                                    dragOffset = 0f
+                                },
+                                onDragCancel = {
+                                    if (draggingKey == key) latestCommit(order)
+                                    draggingKey = null
+                                    dragOffset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    moveIfNeeded(key, amount.x * direction)
+                                },
+                            )
+                        },
+                ) { cellContent(key) }
             }
         }
     }

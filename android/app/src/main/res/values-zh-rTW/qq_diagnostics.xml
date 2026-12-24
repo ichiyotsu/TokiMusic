@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_qq_profile_request_code">QQ 帳戶驗證子請求回傳代碼 %1$d，原因未確認</string>
+    <string name="settings_qq_profile_envelope_code">QQ 帳戶驗證外層回傳代碼 %1$d，原因未確認</string>
+    <string name="settings_qq_handshake_request_code">QQ 工作階段建立子請求回傳代碼 %1$d，原因未確認</string>
+    <string name="settings_qq_handshake_envelope_code">QQ 工作階段建立外層回傳代碼 %1$d，原因未確認</string>
+    <string name="msg_qq_playback_no_address">QQ 未回傳播放位址，具體原因未確認</string>
+    <string name="msg_qq_playback_request_code">QQ 播放授權子請求回傳代碼 %1$d，具體原因未確認</string>
+    <string name="msg_qq_playback_item_code">QQ 歌曲授權結果回傳代碼 %1$d，具體原因未確認</string>
+    <string name="msg_qq_playback_http">QQ 播放請求 HTTP %1$d，請稍後重試</string>
+    <string name="msg_qq_playback_envelope_code">QQ 播放請求外層回傳代碼 %1$d，具體原因未確認</string>
+</resources>

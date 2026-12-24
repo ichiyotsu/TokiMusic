@@ -152,8 +152,8 @@ class QqClientTest {
             """{"code":0,"req_0":{"code":10006,"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 10006),
             """{"code":0,"req_0":{"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse),
             """{"code":0,"req_0":{"code":40123,"data":{}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 40123),
-            """{"code":2001}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 2001),
-            """{"code":10006,"req_0":{"code":0,"data":{"nickname":"Unverified"}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 10006),
+            """{"code":2001}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.ProviderEnvelope, 2001),
+            """{"code":10006,"req_0":{"code":0,"data":{"nickname":"Unverified"}}}""" to QqSessionDiagnostic(QqSessionDiagnostic.Kind.ProviderEnvelope, 10006),
         )) {
             server.enqueue(json(response))
             assertEquals(QqSessionCheck.Unverified(diagnostic), client.checkSession())
@@ -165,6 +165,42 @@ class QqClientTest {
             assertEquals(QqSessionCheck.Expired, client.checkSession())
         }
         assertTrue(settings.qqMusicKey.isNotBlank())
+    }
+
+    @Test
+    fun explicitHandshakeRejectionCannotCacheSuccessfulLookingIdentifiers() = runBlocking {
+        loggedIn()
+        // Outer failure despite nested identifiers.
+        server.enqueue(json("""{"code":10006,"req_0":{"code":0,"data":{"session":{"uid":"STALE","sid":"STALE"}}}}"""))
+        assertEquals(QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionEnvelope, 10006)), client.checkSession())
+        assertEquals(1, server.requestCount)
+        // Inner failure must also stop before the profile request.
+        server.enqueue(json("""{"code":0,"req_0":{"code":10006,"data":{"session":{"uid":"STALE","sid":"STALE"}}}}"""))
+        assertEquals(QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionRequest, 10006)), client.checkSession())
+        assertEquals(2, server.requestCount)
+        // A subsequent successful handshake may recover normally, without
+        // retaining either rejected session or discarding the saved credential.
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json(cgiOk("""{"nickname":"Mock"}""")))
+        assertTrue(client.checkSession() is QqSessionCheck.Valid)
+        repeat(3) { server.takeRequest() }
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("UID123", body.getJSONObject("comm").getString("uid"))
+        assertEquals("KEY123", settings.qqMusicKey)
+    }
+
+    @Test
+    fun playbackUnknown10006StopsFurtherQualityRequests() = runBlocking {
+        loggedIn()
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json("""{"code":0,"req_0":{"code":10006,"data":{}}}"""))
+        assertEquals(QqSongUrlResult.Unavailable(10006, QqSongUrlResult.Unavailable.Layer.Request),
+            client.songUrl("synthetic-track", "lossless"))
+        assertEquals(2, server.requestCount)
+        server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{"midurlinfo":[{"result":10006,"purl":""}]}}}"""))
+        assertEquals(QqSongUrlResult.Unavailable(10006), client.songUrl("synthetic-track", "lossless"))
+        assertEquals(3, server.requestCount)
+        assertEquals("KEY123", settings.qqMusicKey)
     }
 
     @Test

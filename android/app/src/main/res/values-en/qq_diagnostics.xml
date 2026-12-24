@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_qq_profile_request_code">QQ account verification request code %1$d; reason unknown</string>
+    <string name="settings_qq_profile_envelope_code">QQ account verification envelope code %1$d; reason unknown</string>
+    <string name="settings_qq_handshake_request_code">QQ session setup request code %1$d; reason unknown</string>
+    <string name="settings_qq_handshake_envelope_code">QQ session setup envelope code %1$d; reason unknown</string>
+    <string name="msg_qq_playback_no_address">QQ returned no playback address; reason unknown</string>
+    <string name="msg_qq_playback_request_code">QQ playback authorization request code %1$d; reason unknown</string>
+    <string name="msg_qq_playback_item_code">QQ track authorization result code %1$d; reason unknown</string>
+    <string name="msg_qq_playback_http">QQ playback request HTTP %1$d; retry later</string>
+    <string name="msg_qq_playback_envelope_code">QQ playback request envelope code %1$d; reason unknown</string>
+</resources>

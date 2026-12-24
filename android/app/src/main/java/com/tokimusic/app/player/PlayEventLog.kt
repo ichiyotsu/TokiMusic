@@ -137,6 +137,13 @@ class PlayEventLog(context: Context) : SQLiteOpenHelper(
         _changeCount.value += 1
     }
 
+    /** A real past play survives raw-event compaction; no song or account data needs loading. */
+    fun hasPlaybackHistory(): Boolean = readableDatabase.rawQuery(
+        "SELECT EXISTS(SELECT 1 FROM play_events WHERE played_seconds > 0) OR " +
+            "EXISTS(SELECT 1 FROM monthly_song_counts WHERE plays > 0 AND seconds > 0)",
+        null,
+    ).use { cursor -> cursor.moveToFirst() && cursor.getInt(0) != 0 }
+
     /** 最近 [limit] 条事件（画像构建用；按时间倒序取，构建不依赖顺序）。 */
     fun recentEvents(limit: Int = 5000): List<PlayEvent> {
         val out = ArrayList<PlayEvent>()

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_qq_profile_request_code">QQ アカウント確認の個別要求コード %1$d：理由不明</string>
+    <string name="settings_qq_profile_envelope_code">QQ アカウント確認の応答コード %1$d：理由不明</string>
+    <string name="settings_qq_handshake_request_code">QQ セッション作成の個別要求コード %1$d：理由不明</string>
+    <string name="settings_qq_handshake_envelope_code">QQ セッション作成の応答コード %1$d：理由不明</string>
+    <string name="msg_qq_playback_no_address">QQ 再生アドレスが返されませんでした。理由不明。</string>
+    <string name="msg_qq_playback_request_code">QQ 再生認証の個別要求コード %1$d：理由不明</string>
+    <string name="msg_qq_playback_item_code">QQ 楽曲認証結果コード %1$d：理由不明</string>
+    <string name="msg_qq_playback_http">QQ 再生要求 HTTP %1$d：後で再試行してください</string>
+    <string name="msg_qq_playback_envelope_code">QQ 再生要求の応答コード %1$d：理由不明</string>
+</resources>

@@ -279,12 +279,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 qqDaily = if (qq) h.qqDaily else emptyList(), qqRadar = if (qq) h.qqRadar else emptyList(),
                 qqToplist = if (qq) h.qqToplist else emptyList(), qqPlaylists = if (qq) h.qqPlaylists else emptyList(),
                 qqNewSongs = if (qq) h.qqNewSongs else emptyList(),
-                retrospectives = if (local) emptyList() else h.retrospectives,
+                retrospectives = emptyList(),
+                retrospectiveCounts = emptyMap(),
+                favoriteMix = com.tokimusic.app.ui.home.FavoriteMix(),
             )
         }
+        refreshRetrospectives()
+        refreshMixes()
         if (local) {
             refreshLocalTracks()
-            refreshRetrospectives()
         } else {
             if (previousLocal) refreshLocalTracks()
             refreshHome()
@@ -642,9 +645,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publishLocalTracks(tracks: List<com.tokimusic.app.data.local.LocalTrack>) {
+        val changed = _localTracks.value != tracks
         _localTracks.value = tracks
         _localKeys.value = com.tokimusic.app.data.local.localTrackKeys(tracks)
         _home.update { it.copy(localSongs = mergedLocalPool()) }
+        if (changed && isLocalModeNow()) {
+            refreshRetrospectives()
+            refreshMixes()
+        }
     }
 
     private suspend fun verifyLocalLibrary() {
@@ -942,8 +950,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var retrospectiveJob: Job? = null
 
-    /** Rank actual local playback records, including this month and months
-     * with fewer than 30 songs. Never fill a month with recommendation data. */
+    private fun historySourceEnabled(source: String): Boolean =
+        MusicSource.entries.firstOrNull { it.name == source }?.let { !isSourceDisabled(it) } == true
+
+    /** On IO dispatcher; local histories need a current, readable file. */
+    private fun eligibleHistorySong(song: Song): Song? {
+        if (isSourceDisabled(song.source)) return null
+        if (song.source != MusicSource.LOCAL) return song
+        if (!com.tokimusic.app.data.local.isLocalMediaUri(song.sourceId) || !localImporter.exists(song.sourceId)) return null
+        return song.copy(picUrl = song.picUrl.takeIf { com.tokimusic.app.data.local.isLocalMediaUri(it) }.orEmpty())
+    }
+
+    /** Rank actual playback records, including this month, after ten
+     * distinct available songs. Never fill a month with recommendations. */
     fun refreshRetrospectives() {
         retrospectiveJob?.cancel()
         retrospectiveJob = viewModelScope.launch {
@@ -951,8 +970,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 player.playEventLog.monthlyMemorySnapshot()
             }
             val monthly = com.tokimusic.app.player.Retrospective.monthlyTopMerged(
-                events, aggregates, System.currentTimeMillis(),
-                limit = 30, includeCurrent = true, minimumDistinct = 1,
+                events.filter { it.playedSeconds > 0 && historySourceEnabled(it.source) },
+                aggregates.filter { it.plays > 0 && it.seconds > 0 && historySourceEnabled(it.source) },
+                System.currentTimeMillis(), limit = 30, includeCurrent = true,
+                minimumDistinct = com.tokimusic.app.player.Retrospective.MIN_DISTINCT_SONGS,
             )
             if (monthly.isEmpty()) {
                 _home.update { it.copy(retrospectives = emptyList(), retrospectiveCounts = emptyMap()) }
@@ -982,20 +1003,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val localById = _localTracks.value.associateBy {
                 com.tokimusic.app.data.model.localSongId(it.uri)
             }
-            val resolved = monthly.map { (monthKey, counts) ->
-                monthKey to counts.mapNotNull { count ->
+            val resolved = withContext(Dispatchers.IO) { monthly.mapNotNull { (monthKey, counts) ->
+                val songs = counts.mapNotNull { count ->
                     val source = runCatching { MusicSource.valueOf(count.source) }.getOrNull()
                         ?: return@mapNotNull null
-                    byKey[source to count.songId]
+                    val song = byKey[source to count.songId]
                         ?: fetchedById[count.songId].takeIf { source == MusicSource.NETEASE }
                         ?: if (source == MusicSource.LOCAL) {
                             localById[count.songId]?.let { localLibraryStore.toSong(it) }
                         } else {
                             null
                         }
-                }
-            }
-            val playbackCounts = monthly.associate { (monthKey, counts) ->
+                    song?.let(::eligibleHistorySong)
+                }.distinctBy { it.source to it.id }
+                if (songs.size < com.tokimusic.app.player.Retrospective.MIN_DISTINCT_SONGS) null
+                else monthKey to songs
+            } }
+            val visibleMonths = resolved.map { it.first }.toSet()
+            val playbackCounts = monthly.filter { it.first in visibleMonths }.associate { (monthKey, counts) ->
                 monthKey to counts.mapNotNull { count ->
                     val source = MusicSource.entries.firstOrNull { it.name == count.source }
                         ?: return@mapNotNull null
@@ -1022,7 +1047,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // is temporarily unavailable.
                 return@launch
             }
-            val mix = withContext(Dispatchers.Default) { com.tokimusic.app.ui.home.buildFavoriteMix(history) }
+            val available = withContext(Dispatchers.IO) {
+                history.mapNotNull { (song, count) -> eligibleHistorySong(song)?.let { it to count } }
+            }
+            val mix = withContext(Dispatchers.Default) { com.tokimusic.app.ui.home.buildFavoriteMix(available) }
             ensureActive()
             _home.update { it.copy(favoriteMix = mix) }
         }
@@ -2156,7 +2184,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 本轮（0124）第 9 项：已下载歌单的虚拟 id 详情（本地镜像）。
         downloadedPlaylistDetail(id)?.let { return it }
         com.tokimusic.app.player.Retrospective.monthKeyOfPlaylist(id)?.let { key ->
-            retrospectiveDetail(key)?.let { return it }
+            return retrospectiveDetail(key) ?: (Playlist(
+                id = id,
+                name = AppStrings.getOrFallback(R.string.msg_retrospective_name, "音乐回忆 · %1\$d月",
+                    com.tokimusic.app.player.Retrospective.monthOf(key)),
+                source = MusicSource.LOCAL,
+            ) to emptyList())
         }
         val dissid = QqPlaylistIds.dissidOf(id)
         val topId = QqPlaylistIds.topIdOf(id)
@@ -2696,12 +2729,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     QqSongUrlResult.RefreshUnverified -> {
                         _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_playback_refresh_unverified, "QQ 播放凭证暂无法刷新，请在音源设置重新验证"); null
                     }
-                    is QqSongUrlResult.Unavailable -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url, "这首歌暂无播放地址（可能无版权或需 VIP）"); null }
+                    is QqSongUrlResult.Unavailable -> {
+                        _userMessage.value = when {
+                            r.result == 0 || r.result == -1 -> AppStrings.getOrFallback(R.string.msg_qq_playback_no_address, "QQ 未返回播放地址，具体原因未确认")
+                            r.layer == QqSongUrlResult.Unavailable.Layer.Request -> AppStrings.getOrFallback(
+                                R.string.msg_qq_playback_request_code, "QQ 播放授权子请求返回代码 %1\$d，具体原因未确认", r.result)
+                            else -> AppStrings.getOrFallback(R.string.msg_qq_playback_item_code,
+                                "QQ 歌曲授权结果返回代码 %1\$d，具体原因未确认", r.result)
+                        }
+                        null
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                _userMessage.value = apiErrorText(e); null
+                _userMessage.value = when {
+                    e.httpCode in 100..599 -> AppStrings.getOrFallback(R.string.msg_qq_playback_http,
+                        "QQ 播放请求 HTTP %1\$d，请稍后重试", e.httpCode)
+                    e.apiCode != 0 -> AppStrings.getOrFallback(R.string.msg_qq_playback_envelope_code,
+                        "QQ 播放请求外层返回代码 %1\$d，具体原因未确认", e.apiCode)
+                    else -> AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试")
+                }
+                null
             } catch (e: Exception) {
                 _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试"); null
             }

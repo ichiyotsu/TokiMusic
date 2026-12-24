@@ -142,6 +142,27 @@ class RetrospectiveTest {
     }
 
     @Test
+    fun currentMonthAppearsOnlyAtTenDistinctIncludingCompactedHistory() {
+        val now = ms(2026, 12, 20)
+        val month = Retrospective.monthKey(now)
+        val nine = (1L..9L).map { event(it, "LOCAL", ms(2026, 12, 3)) } +
+            List(30) { event(1L, "LOCAL", ms(2026, 12, 10)) }
+        assertTrue(Retrospective.monthlyTopMerged(nine, emptyList(), now, includeCurrent = true).isEmpty())
+        // A song already present in the raw log is not an additional distinct song.
+        val duplicate = MonthlySongAgg(month, 1L, "LOCAL", 50, 250)
+        assertTrue(Retrospective.monthlyTopMerged(nine, listOf(duplicate), now, includeCurrent = true).isEmpty())
+        val unlock = MonthlySongAgg(month, 10L, "LOCAL", 1, 15)
+        val unlocked = Retrospective.monthlyTopMerged(nine, listOf(duplicate, unlock), now, includeCurrent = true)
+        assertEquals(1, unlocked.size)
+        assertEquals(month, unlocked.single().first)
+        assertEquals(10, unlocked.single().second.size)
+        // Ten lifetime songs do not unlock another month with only one song.
+        val priorMonth = event(100L, "LOCAL", ms(2026, 11, 20))
+        assertEquals(listOf(month), Retrospective.monthlyTopMerged(nine + priorMonth,
+            listOf(unlock), now, includeCurrent = true).map { it.first })
+    }
+
+    @Test
     fun pastMonthIsFrozenAgainstLaterEvents() {
         // 本轮（0127）第 18 条：过去月份的回顾从事件日志派生——之后
         // 再多新事件（哪怕同歌在本月狂播）也改不动已冻结月份的榜单；
