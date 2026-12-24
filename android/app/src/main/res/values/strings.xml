@@ -16,6 +16,7 @@
     <string name="home_mix_frequent_filter">常听</string>
     <string name="home_mix_liked_filter">喜欢</string>
     <string name="home_mix_preview">设计预览</string>
+    <string name="home_mix_preparing">播放更多歌曲后生成专属推荐</string>
     <string name="home_music_memory">回忆</string>
     <string name="explore_no_recent">暂无最近添加的歌单</string>
 
@@ -98,6 +99,10 @@
     <string name="settings_no_crash_records">暂无崩溃记录</string>
 
     <!-- 设置 · 设计 -->
+    <string name="settings_appearance_mode">外观模式</string>
+    <string name="settings_appearance_light">浅色</string>
+    <string name="settings_appearance_dark">深色</string>
+    <string name="settings_appearance_system">跟随系统</string>
     <string name="settings_light_mode">浅色模式</string>
     <string name="settings_reduce_motion">减少动效</string>
     <string name="settings_language">语言</string>

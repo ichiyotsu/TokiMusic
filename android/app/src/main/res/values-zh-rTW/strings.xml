@@ -13,6 +13,7 @@
     <string name="home_mix_frequent_filter">常聽</string>
     <string name="home_mix_liked_filter">喜歡</string>
     <string name="home_mix_preview">設計預覽</string>
+    <string name="home_mix_preparing">播放更多歌曲後產生專屬推薦</string>
     <string name="home_music_memory">回憶</string>
     <string name="explore_no_recent">暫無最近添加的歌單</string>
     <string name="common_cancel">取消</string>
@@ -85,6 +86,10 @@
     <string name="settings_export_crash_log">匯出崩潰日誌</string>
     <string name="settings_crash_count">已有 %1$d 份崩潰記錄</string>
     <string name="settings_no_crash_records">暫無崩潰記錄</string>
+    <string name="settings_appearance_mode">外觀模式</string>
+    <string name="settings_appearance_light">淺色</string>
+    <string name="settings_appearance_dark">深色</string>
+    <string name="settings_appearance_system">跟隨系統</string>
     <string name="settings_light_mode">淺色模式</string>
     <string name="settings_reduce_motion">減少動效</string>
     <string name="settings_language">語言</string>

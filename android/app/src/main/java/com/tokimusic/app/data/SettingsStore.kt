@@ -32,6 +32,15 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 浅色模式（0.1.21 第 7 项）：默认 false = 深色（原外观）。 */
     var lightMode: Boolean get() = prefs.getBoolean("light_mode", false)
         set(v) { prefs.edit().putBoolean("light_mode", v).apply() }
+    var appearanceMode: AppearanceMode
+        get() = AppearanceMode.fromStored(prefs.getString("appearance_mode", null), lightMode)
+        set(value) {
+            prefs.edit().apply {
+                putString("appearance_mode", value.storageKey)
+                // Keep explicit choices backward-compatible; system is independent of this legacy key.
+                if (value != AppearanceMode.System) putBoolean("light_mode", value == AppearanceMode.Light)
+            }.apply()
+        }
     var designAccentArgb: Int?
         get() = if (prefs.contains("design_accent_argb")) prefs.getInt("design_accent_argb", 0) else null
         set(value) { prefs.edit().apply { if (value == null) remove("design_accent_argb") else putInt("design_accent_argb", value) }.apply() }

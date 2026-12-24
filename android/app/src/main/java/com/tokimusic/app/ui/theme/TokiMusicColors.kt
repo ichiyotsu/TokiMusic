@@ -6,6 +6,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.palettes.TonalPalette
 
 /**
@@ -142,5 +144,22 @@ internal fun ColorScheme.withSeedAccent(argb: Int, dark: Boolean): ColorScheme {
         inversePrimary = tone(if (dark) 40 else 80), surfaceTint = tone(if (dark) 80 else 40),
         primaryFixed = tone(90), primaryFixedDim = tone(80),
         onPrimaryFixed = tone(10), onPrimaryFixedVariant = tone(30),
+    )
+}
+
+/** Local to the settings destination: stronger controls, without changing player/artwork accents. */
+internal fun ColorScheme.withSettingsLightAccent(): ColorScheme {
+    val palette = TonalPalette.fromInt(primary.toArgb())
+    val tonal = TonalPalette.fromInt(secondaryContainer.toArgb())
+    fun tone(value: Int) = Color(palette.tone(value))
+    // The default Toki cream is considerably lighter than a custom M3 seed accent.
+    val paleAccent = primary.luminance() > 0.5f
+    return copy(
+        primary = tone(if (paleAccent) 60 else 35),
+        onPrimary = tone(if (paleAccent) 10 else 100),
+        primaryContainer = tone(80),
+        onPrimaryContainer = tone(10),
+        secondaryContainer = Color(tonal.tone(80)),
+        onSecondaryContainer = Color(tonal.tone(10)),
     )
 }

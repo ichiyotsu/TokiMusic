@@ -52,6 +52,7 @@ import com.tokimusic.app.ui.components.DiscoveryPlaylistTwoRows
 import com.tokimusic.app.ui.components.DiscoveryRelaxMixRow
 import com.tokimusic.app.ui.components.DiscoverySectionHeader
 import com.tokimusic.app.ui.components.DiscoveryTrackRow
+import com.tokimusic.app.ui.components.DiscoveryTrackTwoRows
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.home.MemoryFeatureCard
 import com.tokimusic.app.ui.home.monthCoverTitle
@@ -215,7 +216,7 @@ fun ExploreScreen(
                                 val label = stringResource(R.string.explore_recent_songs)
                                 DiscoverySectionHeader(label)
                                 if (recentSongs.isEmpty()) RecentEmpty()
-                                else DiscoveryTrackRow(recentSongs, pad, showSourceBadge = bothEnabled) {
+                                else DiscoveryTrackTwoRows(recentSongs, pad, showSourceBadge = bothEnabled) {
                                     vm.play(recentSongs, it, label)
                                 }
                             }
@@ -224,7 +225,7 @@ fun ExploreScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 DiscoverySectionHeader(stringResource(R.string.explore_recent_playlists))
                                 if (recentPlaylists.isEmpty()) RecentEmpty()
-                                else DiscoveryPlaylistRow(recentPlaylists, pad, record = false, showSourceBadge = bothEnabled, onOpen = onOpenRecentPlaylist)
+                                else DiscoveryPlaylistTwoRows(recentPlaylists, pad, showSourceBadge = bothEnabled, onOpen = onOpenRecentPlaylist)
                             }
                         }
                         item(key = "recent-added-tracks") {

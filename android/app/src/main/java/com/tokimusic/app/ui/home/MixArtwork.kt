@@ -316,7 +316,7 @@ internal fun MixPlaylistScreen(
                 if (songs.isEmpty()) {
                     item {
                         TokiText(
-                            stringResource(R.string.common_no_songs),
+                            stringResource(R.string.home_mix_preparing),
                             Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = controls.titleDim,

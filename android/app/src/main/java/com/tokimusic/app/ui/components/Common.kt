@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -165,11 +166,12 @@ fun TokiSettingsCard(
     glassVeilStrength: Float = 0f,
     animatePressScale: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+    shapeOverride: Shape? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val cardInteraction = remember { MutableInteractionSource() }
     val sheetGlass = LocalTokiSheetGlass.current
-    val cardShape = segmentedCorners(position, SettingsCardCornerRadius)
+    val cardShape = shapeOverride ?: segmentedCorners(position, SettingsCardCornerRadius)
     val cardModifier = Modifier.fillMaxWidth().padding(horizontal = horizontalMargin)
         .let { if (onClick != null && animatePressScale) it.pressCard(cardInteraction) else it }
         .then(

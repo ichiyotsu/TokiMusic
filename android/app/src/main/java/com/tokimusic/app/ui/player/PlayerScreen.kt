@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -203,6 +204,8 @@ import com.tokimusic.app.player.queueRowState
 import com.tokimusic.app.player.QueueRowState
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.SegmentPosition
+import com.tokimusic.app.ui.components.SegmentedRowSpacing
+import com.tokimusic.app.ui.components.detailListRowShape
 import com.tokimusic.app.ui.components.SettingsCardCornerRadius
 import com.tokimusic.app.ui.components.SheetGripHeight
 import com.tokimusic.app.ui.components.SheetGripThickness
@@ -2087,6 +2090,11 @@ private fun PlayerControlCluster(
         Modifier.clickable(interactionSource = shield, indication = null) {},
         verticalArrangement = Arrangement.spacedBy(clusterGap),
     ) {
+    // Ins adds its two timed lyric lines above the unchanged Toki metadata row.
+    // They must not change the placement of the cover, queue arrow or More action.
+    if (insTransport) {
+        InsPlayerInlineLyrics(vm, song, state.isPlaying, titleColor, titleDimColor)
+    }
     // 0.1.13 第 13 项：标题行（迷你条 / 大标题）用 AnimatedContent
     // 切换——迷你条淡入 + 从 0.94 放大（封面“缩到左下”的落点），
     // 大标题反向淡出 + 缩小；共享元素已删。
@@ -2130,17 +2138,10 @@ private fun PlayerControlCluster(
                             Modifier
                         },
                     )
-            if (insTransport) {
-                InsSongTitleBlock(
-                    vm, song, state.isPlaying, titleModifier, titleColor, titleDimColor,
-                    openPlayerArtist, onShowQueue, queueOpen, clusterGap,
-                )
-            } else {
-                SongTitleBlock(
-                    song, titleModifier, textColor = titleColor, dimColor = titleDimColor,
-                    onOpenArtist = openPlayerArtist, onOpenQueue = onShowQueue, queueOpen = queueOpen,
-                )
-            }
+            SongTitleBlock(
+                song, titleModifier, textColor = titleColor, dimColor = titleDimColor,
+                onOpenArtist = openPlayerArtist, onOpenQueue = onShowQueue, queueOpen = queueOpen,
+            )
             TitleActions(
                 liked, { vm.toggleLike(song.id) },
                 buttonTint = keyTheme?.onContainer ?: onCover,
@@ -2503,40 +2504,30 @@ internal fun marqueeWrappedOffset(offsetPx: Float, cyclePx: Float): Float {
 internal fun playerTitleMetadata(song: Song): Pair<String, String> = song.name to song.artistText
 
 @Composable
-private fun InsSongTitleBlock(
+private fun InsPlayerInlineLyrics(
     vm: AppViewModel,
     song: Song,
     isPlaying: Boolean,
-    modifier: Modifier,
     textColor: Color,
     dimColor: Color,
-    onOpenArtist: (Long) -> Unit,
-    onOpenQueue: () -> Unit,
-    queueOpen: Boolean,
-    metadataGap: Dp,
 ) {
     val lyricDocument by vm.playerTitleLyricDocument.collectAsState()
     val lyrics = lyricDocument.takeIf { it?.first == lyricDocumentKey(song) }?.second.orEmpty()
-    Column(modifier) {
-        if (lyrics.isNotEmpty()) {
-            // Match full-page lyric polling and use the same timed word/focus renderer.
-            val position = rememberPlaybackPosition(
-                vm, lyricDocumentKey(song), isPlaying, playingIntervalMs = 50L, pausedIntervalMs = 1_000L,
-            )
-            val offsetMs = vm.store.lyricTimingOffsetMs
-            val effectivePosition = remember(position, offsetMs) {
-                derivedStateOf { position.longValue + offsetMs }
-            }
-            InsInlineLyrics(
-                lyrics, effectivePosition, textColor, dimColor,
-                distanceBlurEnabled = vm.store.lyricDistanceBlur,
-                karaokeHighlight = vm.store.karaokeHighlight,
-                metadataGap = metadataGap,
-            )
-        }
-        SongTitleBlock(song, textColor = textColor, dimColor = dimColor,
-            onOpenArtist = onOpenArtist, onOpenQueue = onOpenQueue, queueOpen = queueOpen)
+    if (lyrics.isEmpty()) return
+    // Match full-page lyric polling and use the same timed word/focus renderer.
+    val position = rememberPlaybackPosition(
+        vm, lyricDocumentKey(song), isPlaying, playingIntervalMs = 50L, pausedIntervalMs = 1_000L,
+    )
+    val offsetMs = vm.store.lyricTimingOffsetMs
+    val effectivePosition = remember(position, offsetMs) {
+        derivedStateOf { position.longValue + offsetMs }
     }
+    InsInlineLyrics(
+        lyrics, effectivePosition, textColor, dimColor,
+        distanceBlurEnabled = vm.store.lyricDistanceBlur,
+        karaokeHighlight = vm.store.karaokeHighlight,
+        metadataGap = 0.dp, // The player cluster owns the shared metadata/progress gap.
+    )
 }
 
 @Composable
@@ -3230,7 +3221,7 @@ private fun MoreSheetPanelContent(
     onOpenLyrics: (() -> Unit)?,
 ) {
     // The centered grip already supplies half its free height below the visible bar.
-    // Include that space in the same inset used at the sides, between groups, and below.
+    // Include that space in the same inset used at the sides and below; Mine provides the group rhythm.
     val panelInset = PopupEdgeInset
     val gripBottomGap = (SheetGripHeight - SheetGripThickness) / 2f
     val topInset = (panelInset - gripBottomGap).coerceAtLeast(0.dp)
@@ -3260,7 +3251,7 @@ private fun MoreSheetPanelContent(
             val currentSong = checkNotNull(song)
             val openLyrics = checkNotNull(onOpenLyrics)
             val liked = currentSong.id in likedIds
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(SegmentedRowSpacing))
             MoreSheetCard(SegmentPosition.Single) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     MoreSheetActionCell(
@@ -3285,8 +3276,8 @@ private fun MoreSheetPanelContent(
         // 歌词设定组：翻译 / 罗马音 / 逐字高亮 / 歌词模糊四个开关
         // + 逐字时序（行 + 滑杆 + 说明同属末项）。与设置里的歌词
         // 开关同一批 store 值，改完立即生效。
-        Spacer(Modifier.height(panelInset))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
                 MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
             }
@@ -3308,9 +3299,9 @@ private fun MoreSheetPanelContent(
                 // 整行，不进两列网格；第 7 项：行高由 56dp 统一
                 // 到面板/「我的」页的行高标准 64dp。
                 Row(
-                    Modifier.fillMaxWidth().height(64.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(24.dp))
                     TokiText(stringResource(R.string.player_lyric_timing), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -3375,6 +3366,8 @@ private fun MoreSheetCard(
         position = position,
         onClick = onClick,
         horizontalMargin = 0.dp,
+        contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        shapeOverride = detailListRowShape(position),
         glassVeilStrength = if (LocalDarkTheme.current) 0.21f else 0.29f,
         // Keep the glass outline fixed: Card already clips its own ripple to cardShape.
         animatePressScale = false,
@@ -3390,7 +3383,7 @@ private fun MoreSheetCard(
 @Composable
 private fun MoreSheetActionCell(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.height(64.dp)
+        modifier.heightIn(min = 48.dp)
             // Child clicks need their own clip; the parent clips only the shared capsule.
             .clip(RoundedCornerShape(20.dp))
             .clickable(role = Role.Button, onClick = onClick),
@@ -3414,9 +3407,9 @@ private fun MoreSheetActionCell(icon: ImageVector, label: String, onClick: () ->
 @Composable
 private fun MoreSheetSwitchRow(icon: ImageVector, label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(64.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
         TokiText(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

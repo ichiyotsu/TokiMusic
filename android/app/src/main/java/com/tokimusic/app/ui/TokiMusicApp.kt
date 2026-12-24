@@ -101,6 +101,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tokimusic.app.R
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.tokimusic.app.data.AppearanceMode
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
@@ -220,21 +222,24 @@ fun TokiMusicApp(
             vm.store.lastLaunchedVersionCode = BuildConfig.VERSION_CODE
         }
     }
-    var theme by remember {
+    var storedTheme by remember(vm) {
         mutableStateOf(
             ThemePreferences(
                 reduceMotion = vm.store.reduceMotion,
                 lightMode = vm.store.lightMode,
+                appearanceMode = vm.store.appearanceMode,
                 accentArgb = vm.store.designAccentArgb,
                 dynamicColor = vm.store.designDynamicColor,
                 sharedPageMotion = vm.store.designSharedMotion,
             ),
         )
     }
+    val systemDark = isSystemInDarkTheme()
+    val theme = storedTheme.copy(lightMode = storedTheme.appearanceMode.resolveLightMode(systemDark))
     val updateTheme: (ThemePreferences) -> Unit = { next ->
-        theme = next
+        storedTheme = next
         vm.store.reduceMotion = next.reduceMotion
-        vm.store.lightMode = next.lightMode
+        vm.store.appearanceMode = next.appearanceMode
         vm.store.designAccentArgb = next.accentArgb
         vm.store.designDynamicColor = next.dynamicColor
         vm.store.designSharedMotion = next.sharedPageMotion
@@ -1686,7 +1691,7 @@ fun TokiMusicApp(
                 onSourceChange = { netease, qq ->
                     vm.setMusicSourcesEnabled(netease, qq)
                 },
-                onLightModeChange = { updateTheme(theme.copy(lightMode = it)) },
+                onLightModeChange = { updateTheme(theme.copy(lightMode = it, appearanceMode = if (it) AppearanceMode.Light else AppearanceMode.Dark)) },
                 onFinish = {
                     vm.store.onboardingShownVersion = BuildConfig.VERSION_CODE
                     vm.store.onboardingStartedVersion = 0

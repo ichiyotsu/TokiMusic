@@ -13,6 +13,7 @@
     <string name="home_mix_frequent_filter">よく聴く</string>
     <string name="home_mix_liked_filter">お気に入り</string>
     <string name="home_mix_preview">デザインプレビュー</string>
+    <string name="home_mix_preparing">もっと曲を聴くと、あなた専用の Mix が作成されます</string>
     <string name="home_music_memory">思い出</string>
     <string name="explore_no_recent">最近追加したプレイリストはありません</string>
 
@@ -95,6 +96,10 @@
     <string name="settings_no_crash_records">クラッシュ記録はありません</string>
 
     <!-- 設定 · デザイン -->
+    <string name="settings_appearance_mode">表示モード</string>
+    <string name="settings_appearance_light">ライト</string>
+    <string name="settings_appearance_dark">ダーク</string>
+    <string name="settings_appearance_system">システムに従う</string>
     <string name="settings_light_mode">ライトモード</string>
     <string name="settings_reduce_motion">モーションを減らす</string>
     <string name="settings_language">言語</string>

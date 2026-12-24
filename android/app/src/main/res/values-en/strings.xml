@@ -13,6 +13,7 @@
     <string name="home_mix_frequent_filter">Frequent</string>
     <string name="home_mix_liked_filter">Liked</string>
     <string name="home_mix_preview">Design preview</string>
+    <string name="home_mix_preparing">Play more songs to create your personal Mix</string>
     <string name="home_music_memory">Memories</string>
     <string name="explore_no_recent">No recently added playlists</string>
 
@@ -95,6 +96,10 @@
     <string name="settings_no_crash_records">No crash records</string>
 
     <!-- Settings · Design -->
+    <string name="settings_appearance_mode">Appearance</string>
+    <string name="settings_appearance_light">Light</string>
+    <string name="settings_appearance_dark">Dark</string>
+    <string name="settings_appearance_system">System</string>
     <string name="settings_light_mode">Light mode</string>
     <string name="settings_reduce_motion">Reduce motion</string>
     <string name="settings_language">Language</string>

@@ -156,6 +156,7 @@ import com.tokimusic.app.player.clampFloatingHorizontalFraction
 import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.data.AppearanceMode
 import com.tokimusic.app.data.PlayerTheme
 import com.tokimusic.app.data.SettingsStore
 import com.tokimusic.app.ui.AuthState
@@ -174,6 +175,7 @@ import com.tokimusic.app.ui.components.positionOf
 import com.tokimusic.app.ui.components.segmentedCorners
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.withSettingsLightAccent
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import dev.chrisbanes.haze.HazeState
@@ -298,6 +300,24 @@ private fun settingsGroupEnterModifier(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsPage(
+    vm: AppViewModel,
+    theme: ThemePreferences,
+    onTheme: (ThemePreferences) -> Unit,
+    onClose: () -> Unit,
+    pad: Boolean,
+    active: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalDarkTheme.current
+    val settingsScheme = remember(scheme, dark) { if (dark) scheme else scheme.withSettingsLightAccent() }
+    MaterialTheme(colorScheme = settingsScheme) {
+        SettingsPageContent(vm, theme, onTheme, onClose, pad, active)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsPageContent(
     vm: AppViewModel,
     theme: ThemePreferences,
     onTheme: (ThemePreferences) -> Unit,
@@ -438,7 +458,7 @@ fun SettingsPage(
                             onRequestConfirm = { sourceConfirm = it },
                         )
                         SettingsSub.Storage -> storageSection(vm)
-                        SettingsSub.Personalize -> personalizeSection(vm.store, theme, onTheme)
+                        SettingsSub.Personalize -> personalizeSection(vm.store, theme, onTheme, { dropdownRegion }, hazeState)
                         SettingsSub.Playback -> {
                             item { DesignHeading(stringResource(R.string.settings_audio)) }
                             audioSection(vm, audioQuality) { audioQuality = it; vm.store.audioQuality = it }
@@ -1205,6 +1225,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     store: SettingsStore,
     theme: ThemePreferences,
     onTheme: (ThemePreferences) -> Unit,
+    dropdownRegion: () -> IntRect?,
+    hazeState: HazeState,
 ) {
     item { DesignHeading(stringResource(R.string.design_theme_group)) }
     item {
@@ -1224,8 +1246,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item {
         var picker by remember { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
-            DesignSwitchRow(stringResource(R.string.settings_light_mode), theme.lightMode, SegmentPosition.First) {
-                onTheme(theme.copy(lightMode = it))
+            AppearanceModeRow(theme.appearanceMode, dropdownRegion, hazeState) {
+                onTheme(theme.copy(appearanceMode = it))
             }
             val openPicker: (() -> Unit)? = if (theme.dynamicColor) null else ({ picker = true })
             SettingsSubCard(SegmentPosition.Middle, onClick = openPicker) {
@@ -1264,6 +1286,46 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
         }
     }
     item { DesignHint(stringResource(R.string.design_shared_transition_hint)) }
+}
+
+@Composable
+private fun AppearanceModeRow(
+    selected: AppearanceMode,
+    dropdownRegion: () -> IntRect?,
+    hazeState: HazeState,
+    onSelect: (AppearanceMode) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val labels = mapOf(
+        AppearanceMode.Light to stringResource(R.string.settings_appearance_light),
+        AppearanceMode.Dark to stringResource(R.string.settings_appearance_dark),
+        AppearanceMode.System to stringResource(R.string.settings_appearance_system),
+    )
+    SettingsSubCard(SegmentPosition.First) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).clickable { menuOpen = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TokiText(stringResource(R.string.settings_appearance_mode), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Box {
+                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TokiText(labels.getValue(selected), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TokiGlassDropdown(
+                    expanded = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    options = AppearanceMode.entries.toList(),
+                    selected = selected,
+                    optionLabel = { labels.getValue(it) },
+                    region = dropdownRegion(),
+                    hazeState = hazeState,
+                    expandFromValue = true,
+                    onSelect = onSelect,
+                )
+            }
+        }
+    }
 }
 
 private fun LazyListScope.languageSettingsItem(dropdownRegion: () -> IntRect?, hazeState: HazeState) {

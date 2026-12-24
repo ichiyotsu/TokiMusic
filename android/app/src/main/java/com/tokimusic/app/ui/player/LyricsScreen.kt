@@ -588,7 +588,7 @@ private fun LyricLineRow(
                 fontWeight = FontWeight.Bold,
                 fontFamily = fontFamily,
                 color = if (romaji == null) mainColor else smallColor,
-                maxLines = if (compactInline) 2 else Int.MAX_VALUE,
+                maxLines = if (compactInline) 1 else Int.MAX_VALUE,
                 overflow = if (compactInline) TextOverflow.Ellipsis else TextOverflow.Clip,
                 modifier = Modifier.fillMaxWidth(),
                 onTextLayout = if (romaji == null && !compactInline) measurePrimary else null,

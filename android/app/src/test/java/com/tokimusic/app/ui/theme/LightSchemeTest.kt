@@ -29,6 +29,28 @@ class LightSchemeTest {
         assertEquals(TokiPlayKeyIcon, light.onPrimary)
     }
 
+    @Test fun settingsAccentStrengthensLightControlsWithoutTouchingSurfaces() {
+        val base = tokiMusicLightColorScheme()
+        val settings = base.withSettingsLightAccent()
+        assertEquals(base.background, settings.background)
+        assertEquals(base.surfaceContainer, settings.surfaceContainer)
+        assertEquals(TokiPlayKey, base.primary)
+        assertTrue(settings.primary.luminance() < base.primary.luminance())
+        assertTrue(settings.secondaryContainer.luminance() < base.secondaryContainer.luminance())
+        assertTrue(contrast(settings.primary, settings.onPrimary) >= 4.5f)
+        assertTrue(contrast(settings.primaryContainer, settings.onPrimaryContainer) >= 4.5f)
+        assertTrue(contrast(settings.secondaryContainer, settings.onSecondaryContainer) >= 4.5f)
+
+        val custom = base.withSeedAccent(0xFF3366EE.toInt(), false)
+        val localCustom = custom.withSettingsLightAccent()
+        assertTrue(localCustom.primary.luminance() < custom.primary.luminance())
+        assertTrue(contrast(localCustom.primary, localCustom.onPrimary) >= 4.5f)
+    }
+
+    private fun contrast(a: Color, b: Color): Float =
+        (maxOf(a.luminance(), b.luminance()) + 0.05f) /
+            (minOf(a.luminance(), b.luminance()) + 0.05f)
+
     @Test fun darkSchemeUnchanged() {
         val dark = tokiMusicColorScheme()
         assertEquals(TokiBlack, dark.background)

@@ -72,6 +72,21 @@ internal fun DiscoveryTrackRow(songs: List<Song>, pad: Boolean, showSourceBadge:
     }
 }
 
+/** Two rows sharing a horizontal scroll; preserve the original playback queue index. */
+@Composable
+internal fun DiscoveryTrackTwoRows(songs: List<Song>, pad: Boolean, showSourceBadge: Boolean = false, onPlay: (Int) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(songs.chunked(2)) { columnIndex, column ->
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                column.forEachIndexed { offset, song ->
+                    val index = columnIndex * 2 + offset
+                    DiscoveryTrackCard(song, if (pad) 190.dp else 160.dp, showSourceBadge, onPlay = { onPlay(index) })
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DiscoveryTrackCard(song: Song, width: Dp, showSourceBadge: Boolean, onPlay: () -> Unit) {
     val palette = detailCoverThemeFor(rememberCoverColors(song.id, song.picUrl), lightMode = !LocalDarkTheme.current)
@@ -173,7 +188,7 @@ internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, recor
  * No filler playlist is created for an odd last column. */
 @Composable
 internal fun DiscoveryPlaylistTwoRows(
-    playlists: List<Playlist>, pad: Boolean,
+    playlists: List<Playlist>, pad: Boolean, showSourceBadge: Boolean = false,
     durationProvider: (suspend (Playlist) -> Long?)? = null, onOpen: (Long) -> Unit,
 ) {
     LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -188,7 +203,7 @@ internal fun DiscoveryPlaylistTwoRows(
                                 value = durationProvider(playlist)
                             }
                         }
-                        PlaylistCard(playlist, cardWidth = if (pad) 200.dp else 174.dp,
+                        PlaylistCard(playlist, showSourceBadge = showSourceBadge, cardWidth = if (pad) 200.dp else 174.dp,
                             totalDurationMs = totalDuration) { onOpen(playlist.id) }
                     }
                 }

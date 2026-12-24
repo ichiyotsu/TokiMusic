@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.theme
 
+import com.tokimusic.app.data.AppearanceMode
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -51,6 +52,7 @@ data class ThemePreferences(
     val accentArgb: Int? = null,
     val dynamicColor: Boolean = false,
     val sharedPageMotion: Boolean = true,
+    val appearanceMode: AppearanceMode = if (lightMode) AppearanceMode.Light else AppearanceMode.Dark,
     // 0.1.21 第 4 项：backdropBlur 字段已删——玻璃模糊开关与实色
     // 预设一并删除，外观固定玻璃，TokiMusicApp 统一传固定值 true。
 )

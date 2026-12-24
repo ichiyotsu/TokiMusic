@@ -219,9 +219,9 @@ fun HomeScreen(
     val visibleBlocks = HomeBlockOrder.visible(
         blockOrder, dailySongs.isNotEmpty(), showRadar, showQqDaily, showQqRadar,
     )
-    val showMix = home.favoriteMix.songs.isNotEmpty()
+    val mixHasSongs = home.favoriteMix.songs.isNotEmpty()
     val months = home.retrospectives.filter { it.second.isNotEmpty() }
-    val hasContent = home.localMode || visibleBlocks.isNotEmpty() || showMix || months.isNotEmpty()
+    val hasContent = home.localMode || visibleBlocks.isNotEmpty() || mixHasSongs || months.isNotEmpty()
     val pullState = rememberPullToRefreshState()
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
     // The launcher lives here (not in the section) because the local song
@@ -339,6 +339,7 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
+            item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
             return@LazyColumn
         }
         if (home.error && !hasContent) {
@@ -358,15 +359,14 @@ fun HomeScreen(
                     FilledTonalButton(onClick = { vm.refreshHome() }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
                 }
             }
+            item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
             return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
         // the local player remains (scan + play on-device files).
         if (home.localMode) {
             // A local-only Mix uses the same filtered local listening history.
-            if (showMix) {
-                item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
-            }
+            item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
             // In local-only mode the feed contains actual local files, not source recommendations.
             items(home.localSongs, key = { "offline:${it.id}" }) { song ->
                 SongRow(song) {
@@ -442,10 +442,8 @@ fun HomeScreen(
                 }
             }
         }
-        if (showMix) {
-            item(key = "home-mix-hero") {
-                HomeMixHero(home.favoriteMix.songs, onOpenMix)
-            }
+        item(key = "home-mix-hero") {
+            HomeMixHero(home.favoriteMix.songs, onOpenMix)
         }
         // 本轮（0127）第 17 条：主页「最近播放」区已整段删除（原 0124
         // 第 22 项的本机 PlayEventLog 横排卡）。资料库「歌曲」页的
@@ -539,8 +537,8 @@ private fun HomeLoginCard(onLogin: () -> Unit) {
 /** The existing locally generated Mix opens its existing frequent/liked content, not a new fake feed. */
 @Composable
 private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
-    val song = songs.first()
-    val palette = detailCoverThemeFor(rememberCoverColors(song.id, song.picUrl), lightMode = !LocalDarkTheme.current)
+    val song = songs.firstOrNull()
+    val palette = detailCoverThemeFor(rememberCoverColors(song?.id ?: 0L, song?.picUrl.orEmpty()), lightMode = !LocalDarkTheme.current)
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         shape = RoundedCornerShape(30.dp),
         colors = CardDefaults.cardColors(containerColor = palette.containerStrong, contentColor = palette.onContainer)) {
@@ -550,7 +548,7 @@ private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     TokiText(stringResource(R.string.home_your_mix), style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold, color = palette.onContainer)
-                    TokiText(stringResource(R.string.common_song_count, songs.size), style = MaterialTheme.typography.bodyMedium,
+                    TokiText(if (songs.isEmpty()) stringResource(R.string.home_mix_preparing) else stringResource(R.string.common_song_count, songs.size), style = MaterialTheme.typography.bodyMedium,
                         color = palette.onContainer.copy(alpha = .78f))
                 }
                 Box(Modifier.size(68.dp).clip(RoundedCornerShape(percent = 50)).background(palette.accent),
@@ -559,9 +557,11 @@ private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
                 }
             }
             // Real artwork from this Mix; no placeholder recommendations or synthetic songs.
-            Row(Modifier.fillMaxWidth().height(126.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                songs.take(3).forEach { track ->
-                    DiscoveryArtwork(track.picUrl, Modifier.weight(1f).fillMaxSize(), palette.onContainer)
+            if (songs.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().height(126.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    songs.take(3).forEach { track ->
+                        DiscoveryArtwork(track.picUrl, Modifier.weight(1f).fillMaxSize(), palette.onContainer)
+                    }
                 }
             }
         }

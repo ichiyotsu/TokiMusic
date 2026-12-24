@@ -450,6 +450,18 @@ internal fun LazyListScope.librarySideItems(
     onOpenSection: (LibrarySection) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    // Keep music level and listening time at the top of the library.
+    item {
+        StatsPair(
+            level = "Lv.${localStats.level}",
+            minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
+            onMinutesClick = onOpenListeningStats,
+            onLevelClick = onOpenLevelDetail,
+            levelBadge = "beta",
+            // 批次 A 第 11 项：音乐等级块去掉 icon，只留 Lv 数值
+            // 与标签排版（与右侧听歌时长块同构对齐）。
+        )
+    }
     // 0.1.21：分区卡照常显示（不再按本地模式整组隐藏）；本地模式
     // 下也可进入（展示用既有本地状态数据，播放受门控）。
     item {
@@ -510,19 +522,7 @@ internal fun LazyListScope.librarySideItems(
             listPosition = SegmentPosition.Last,
         ) { onOpenSection(LibrarySection.Local) }
     }
-    // CodesignⅠ: collections are the primary task; keep listening statistics below them.
-    item { Spacer(Modifier.height(16.dp)) }
-    item {
-        StatsPair(
-            level = "Lv.${localStats.level}",
-            minutes = localStats.minutes?.let { formatHours(it) } ?: "—",
-            onMinutesClick = onOpenListeningStats,
-            onLevelClick = onOpenLevelDetail,
-            levelBadge = "beta",
-            // 批次 A 第 11 项：音乐等级块去掉 icon，只留 Lv 数值
-            // 与标签排版（与右侧听歌时长块同构对齐）。
-        )
-    }
+
 }
 
 private fun LazyListScope.librarySongItems(
