@@ -25,13 +25,28 @@ class QqOfficialRecommendationsTest {
         override fun cancel() = Unit
     }
 
+    @Test fun dormantFeatureIgnoresStoredKeyAndExplicitRefresh() = runBlocking {
+        val keys = Keys().apply { stored = "qmk-synthetic" }
+        val api = Api()
+        val c = QqOfficialRecommendations(keys, api, this, { true }, { 1_000L }, { 1L })
+        assertFalse(c.featureEnabled)
+        assertFalse(c.state.value.configured)
+        c.refresh(force = true)
+        c.sourceChanged()
+        assertFalse(c.configure("qmk-other-synthetic"))
+        assertEquals(0, api.calls)
+        assertEquals("qmk-synthetic", keys.stored)
+        assertTrue(c.state.value.tracks.isEmpty())
+        assertFalse(c.state.value.loading)
+    }
+
     @Test fun optInDailyCacheFailureFallbackAndClear() = runBlocking {
         val keys = Keys()
         val api = Api()
         var sourceOn = true
         var now = 1_000L
         var day = 1L
-        val c = QqOfficialRecommendations(keys, api, this, { sourceOn }, { now }, { day })
+        val c = QqOfficialRecommendations(keys, api, this, { sourceOn }, { now }, { day }, featureEnabled = true)
         c.refresh()
         assertEquals(0, api.calls)
         assertFalse(c.configure("invalid"))
@@ -74,7 +89,7 @@ class QqOfficialRecommendationsTest {
             }
             override fun cancel() = Unit
         }
-        val c = QqOfficialRecommendations(keys, api, this, { allowed }, { 1000L }, { 1L })
+        val c = QqOfficialRecommendations(keys, api, this, { allowed }, { 1000L }, { 1L }, featureEnabled = true)
         assertTrue(c.configure("qmk-synthetic"))
         withTimeout(3_000) { entered.await() }
         allowed = false

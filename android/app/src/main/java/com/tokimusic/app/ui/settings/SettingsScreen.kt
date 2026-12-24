@@ -850,7 +850,7 @@ private fun LazyListScope.sourceSections(
             onLogin = onShowQqLogin,
         )
     }
-    item(key = "qq-official-recommendations") {
+    if (vm.officialQqRecommendations.featureEnabled) item(key = "qq-official-recommendations") {
         val official by vm.officialQqRecommendations.state.collectAsState()
         var show by remember { mutableStateOf(false) }
         SettingsSubCard(onClick = { show = true }) {

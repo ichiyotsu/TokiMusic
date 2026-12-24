@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
+// Deliberately dormant until the optional API-key connection is ready for users.
+internal const val QQ_OFFICIAL_SKILL_ENABLED = false
+
 internal data class QqOfficialState(
     val configured: Boolean = false,
     val sourceOff: Boolean = false,
@@ -25,9 +28,10 @@ internal class QqOfficialRecommendations(
     private val sourceEnabled: () -> Boolean,
     private val elapsedMs: () -> Long,
     private val day: () -> Long,
+    val featureEnabled: Boolean = QQ_OFFICIAL_SKILL_ENABLED,
 ) {
     private val _state = MutableStateFlow(QqOfficialState(
-        configured = keys.exists(), sourceOff = !sourceEnabled(),
+        configured = featureEnabled && keys.exists(), sourceOff = !featureEnabled || !sourceEnabled(),
     ))
     val state: StateFlow<QqOfficialState> = _state
     private var request: Job? = null
@@ -38,7 +42,7 @@ internal class QqOfficialRecommendations(
 
     /** Called only on explicit Save; the credential is never placed in UI state. */
     fun configure(value: String): Boolean {
-        if (!validQqSkillKey(value)) return false
+        if (!featureEnabled || !validQqSkillKey(value)) return false
         cancel()
         val saved = runCatching { keys.save(value) }.isSuccess
         if (!saved) {
@@ -55,12 +59,12 @@ internal class QqOfficialRecommendations(
         cancel()
         val cleared = runCatching { keys.clear() }.isSuccess
         lastSuccessDay = null
-        _state.value = QqOfficialState(sourceOff = !sourceEnabled(),
+        _state.value = QqOfficialState(sourceOff = !featureEnabled || !sourceEnabled(),
             problem = if (cleared) null else QqDailyProblem.Storage)
     }
 
     fun sourceChanged() {
-        if (!sourceEnabled()) {
+        if (!featureEnabled || !sourceEnabled()) {
             cancel()
             lastSuccessDay = null
             _state.value = _state.value.copy(sourceOff = true, loading = false, tracks = emptyList(), problem = null)
@@ -79,7 +83,7 @@ internal class QqOfficialRecommendations(
 
     /** No periodic jobs, no automatic retry; at most one request per minute per process. */
     fun refresh(force: Boolean = false) {
-        if (!sourceEnabled() || !_state.value.configured || request?.isActive == true) return
+        if (!featureEnabled || !sourceEnabled() || !_state.value.configured || request?.isActive == true) return
         if (!force && lastSuccessDay == day()) return
         val now = elapsedMs()
         val wait = if (lastAttemptWasRateLimited) 300_000L else 60_000L
