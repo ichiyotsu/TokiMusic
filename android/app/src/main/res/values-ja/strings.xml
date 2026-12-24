@@ -53,7 +53,7 @@
     <string name="settings_avatar_change_failed">アバターの変更に失敗しました</string>
     <string name="settings_change_avatar">アバターを変更</string>
     <string name="settings_not_logged_in">未ログイン</string>
-    <string name="settings_login_hint_qr">「音楽ソース」でNeteaseMusicのログイン方法を選択</string>
+    <string name="settings_login_hint_qr">「音楽ソース」でQRコードを使ってNeteaseMusicにログイン</string>
     <string name="settings_collapse">折りたたむ</string>
     <string name="settings_edit">編集</string>
     <string name="settings_save">保存</string>
@@ -129,11 +129,6 @@
 
     <!-- 設定 · QRログイン -->
     <string name="settings_login_success">ログインしました</string>
-    <string name="settings_netease_login_options">NeteaseMusicにログイン</string>
-    <string name="settings_netease_login_explanation">公式サイトで携帯電話番号によるログインを選択できます。パスワードや認証コードは公式サイトでのみ入力してください。ウェブでのログインはTokiMusicに自動連携されません。このアプリで利用するにはQRコードで連携してください。</string>
-    <string name="settings_netease_official_phone_login">公式サイトを開く（携帯電話番号でログイン）</string>
-    <string name="settings_netease_link_qr">QRコードでアプリを連携</string>
-    <string name="settings_netease_website_unavailable">公式サイトを開けません。ブラウザーを確認してください。</string>
     <string name="settings_qr_login_netease">QRコードでNeteaseMusicにログイン</string>
     <string name="settings_qr_code">ログインQRコード</string>
     <string name="settings_qr_generating">QRコードを生成中…</string>

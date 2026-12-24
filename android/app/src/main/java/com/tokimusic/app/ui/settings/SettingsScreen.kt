@@ -655,7 +655,7 @@ private fun LazyListScope.mainAccountSections(
                     )
                     // 0.1.21（用户追加）：头像旁不再重复显示 UID/ID——
                     // 下方编辑区已有 User/ID 两栏，头像旁只留昵称；
-                    // 未登录时引导到音源登录选项。
+                    // 未登录时保留扫码登录提示行。
                     if (profile == null) {
                         TokiText(
                             stringResource(R.string.settings_login_hint_qr),
@@ -732,7 +732,7 @@ private fun LazyListScope.mainAccountSections(
     // 0.1.16 第 2 条：过期提示是独立一组（stagger 第 2 档），上下
     // 8dp 边距删掉——组间 12dp 由 spacedBy 给。
     if (authState == AuthState.Expired) item {
-        // Open Sources to select a sign-in option.
+        // Open Sources to re-authenticate with the existing QR flow.
         Card(
             onClick = onOpenSources,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
@@ -1829,58 +1829,6 @@ private fun StatusBarLyricsControls(vm: AppViewModel, onUnavailable: () -> Unit)
 
 @Composable
 fun LoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
-    var showQr by remember { mutableStateOf(false) }
-    var websiteUnavailable by remember { mutableStateOf(false) }
-    if (showQr) {
-        NeteaseQrLoginDialog(vm, onDismiss)
-        return
-    }
-
-    val context = LocalContext.current
-    TokiDialog(
-        icon = Icons.AutoMirrored.Rounded.Login,
-        title = stringResource(R.string.settings_netease_login_options),
-        subtitle = stringResource(R.string.settings_netease_login_explanation),
-        onDismiss = onDismiss,
-        dismissText = stringResource(R.string.settings_close),
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
-                onClick = { showQr = true },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-            ) {
-                Icon(Icons.Rounded.QrCode2, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                TokiText(stringResource(R.string.settings_netease_link_qr))
-            }
-            OutlinedButton(
-                onClick = {
-                    websiteUnavailable = !com.tokimusic.app.data.api.NeteaseOfficialPhoneLogin.open { officialUrl ->
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(officialUrl))
-                                .addCategory(Intent.CATEGORY_BROWSABLE),
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-            ) {
-                Icon(Icons.Rounded.Sms, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                TokiText(stringResource(R.string.settings_netease_official_phone_login))
-            }
-            if (websiteUnavailable) {
-                TokiText(
-                    stringResource(R.string.settings_netease_website_unavailable),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NeteaseQrLoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val qr by vm.qrState.collectAsState(); val img by vm.qrImage.collectAsState(); val qrError by vm.qrError.collectAsState()
     LaunchedEffect(Unit) { vm.startQrLogin() }
     // 0.1.13 第 4 项：登录成功自动关闭并 toast（之前只显示“登录成功”不动）。

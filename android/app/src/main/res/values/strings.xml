@@ -33,7 +33,7 @@
     <string name="common_login_to_view">登录后查看</string>
     <string name="common_song_count">%1$d 首</string>
     <string name="common_song_count_with">%1$d 首 · %2$s</string>
-    <string name="login_expired_qr">登录已过期，请前往「音源」重新登录</string>
+    <string name="login_expired_qr">登录已过期，请前往「音源」重新扫码登录</string>
     <string name="network_error">网络错误</string>
 
     <!-- 设置主框架 -->
@@ -56,7 +56,7 @@
     <string name="settings_avatar_change_failed">头像更换失败</string>
     <string name="settings_change_avatar">更换头像</string>
     <string name="settings_not_logged_in">未登录</string>
-    <string name="settings_login_hint_qr">在「音源」中选择网易云音乐登录方式</string>
+    <string name="settings_login_hint_qr">在「音源」里扫码登录网易云音乐</string>
     <string name="settings_collapse">收起</string>
     <string name="settings_edit">编辑</string>
     <string name="settings_save">保存</string>
@@ -132,11 +132,6 @@
 
     <!-- 设置 · 扫码登录 -->
     <string name="settings_login_success">登录成功</string>
-    <string name="settings_netease_login_options">登录 NeteaseMusic</string>
-    <string name="settings_netease_login_explanation">可在网易云音乐官网选择手机号登录，密码及验证码仅在官网输入。网页登录不会自动绑定 TokiMusic；若需在本应用访问账号，请选择扫码绑定。</string>
-    <string name="settings_netease_official_phone_login">前往网易云官网（手机号登录）</string>
-    <string name="settings_netease_link_qr">扫码绑定本应用</string>
-    <string name="settings_netease_website_unavailable">无法打开网易云音乐官网，请检查浏览器。</string>
     <string name="settings_qr_login_netease">扫码登录 NeteaseMusic</string>
     <string name="settings_qr_code">登录二维码</string>
     <string name="settings_qr_generating">正在生成二维码…</string>
@@ -557,7 +552,7 @@
     <string name="update_downloaded_so_far">已下载 %1$s</string>
     <string name="update_kind_test">测试版本</string>
     <string name="update_kind_new">新版本</string>
-    <string name="err_login_expired">登录已过期，请重新登录</string>
+    <string name="err_login_expired">登录已过期，请重新扫码登录</string>
     <string name="err_qq_qr_login_failed">QQ音乐扫码登录失败</string>
     <string name="err_qq_missing_req">QQ 响应缺少 req_0</string>
     <string name="err_qq_session_no_data">QQ GetSession 未返回 data</string>

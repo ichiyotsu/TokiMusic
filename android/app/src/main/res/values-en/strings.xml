@@ -30,7 +30,7 @@
     <string name="common_login_to_view">Log in to view</string>
     <string name="common_song_count">%1$d songs</string>
     <string name="common_song_count_with">%1$d songs · %2$s</string>
-    <string name="login_expired_qr">Login expired. Open Music sources to sign in again</string>
+    <string name="login_expired_qr">Login expired. Open Music sources to sign in again by QR code</string>
     <string name="network_error">Network error</string>
 
     <!-- Settings framework -->
@@ -53,7 +53,7 @@
     <string name="settings_avatar_change_failed">Failed to change avatar</string>
     <string name="settings_change_avatar">Change avatar</string>
     <string name="settings_not_logged_in">Not logged in</string>
-    <string name="settings_login_hint_qr">Choose a NeteaseMusic login option in Music sources</string>
+    <string name="settings_login_hint_qr">Sign in to NeteaseMusic by QR code in Music sources</string>
     <string name="settings_collapse">Collapse</string>
     <string name="settings_edit">Edit</string>
     <string name="settings_save">Save</string>
@@ -129,11 +129,6 @@
 
     <!-- Settings · QR login -->
     <string name="settings_login_success">Logged in</string>
-    <string name="settings_netease_login_options">Sign in to NeteaseMusic</string>
-    <string name="settings_netease_login_explanation">Choose phone sign-in on NetEase Cloud Music’s official website. Enter passwords and verification codes only there. Website sign-in does not automatically link TokiMusic; use QR linking to access your account in this app.</string>
-    <string name="settings_netease_official_phone_login">Open NetEase website (phone sign-in)</string>
-    <string name="settings_netease_link_qr">Link this app by QR code</string>
-    <string name="settings_netease_website_unavailable">Unable to open the official NetEase Cloud Music website. Check your browser.</string>
     <string name="settings_qr_login_netease">Log in to NeteaseMusic by QR code</string>
     <string name="settings_qr_code">Login QR code</string>
     <string name="settings_qr_generating">Generating QR code…</string>
