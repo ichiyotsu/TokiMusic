@@ -2579,6 +2579,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadSearchResults(clean)
     }
 
+    /** Restore the independent search page without duplicating search history. */
+    internal fun ensureSearchResults(request: SearchHistoryEntry) {
+        if (request.query.isBlank() || isLocalModeNow() || activeSearch == request) return
+        activeSearch = request
+        loadSearchResults(request)
+    }
+
     internal fun closeSearchResults() {
         activeSearch = null
         searchJob?.cancel()

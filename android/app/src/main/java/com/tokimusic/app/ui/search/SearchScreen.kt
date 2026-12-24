@@ -72,8 +72,8 @@ internal fun SearchFilter.icon(): ImageVector = when (this) {
 }
 
 /**
- * Only submitted queries enter this second-level page. The editing surface and
- * its keyboard remain in a separate window over the existing destination.
+ * Submitted results live inside the independent search route.
+ * Its editor and keyboard share the root page and player chrome.
  */
 @Composable
 fun SearchResultsPage(

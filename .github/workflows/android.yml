@@ -219,7 +219,7 @@ jobs:
           gh release create "$TAG" "release/$ASSET" \
             --target "$GITHUB_SHA" --title "$EXPECTED_VERSION_NAME" \
             --draft --prerelease --latest=false \
-            --notes $'基于 Test.31 已验证的源码重新构建，更新版本号；本次不额外修改 QQ 或 LX 音源。自动化测试与原签名通过后发布；常规版不变，新包重新下载验证后清理上一测试版发布记录，保留源码标签。'
+            --notes $'播放列表歌曲更多与长按改为同款行内操作（收藏、关于、添加、下载），播放模式简称为顺序／单曲／随机。关于页移除重复标题，歌手和专辑按有效 ID 跳转，复用播放器更多页玻璃样式。网易云写入歌单按来源、所有权及登录状态校验；QQ 歌单写入暂不可用。搜索改为独立 Codesign 页面，键盘优先、保留共享迷你播放器和返回搜索结果；缺少作者信息的歌单卡片收紧高度。\n\n本次未并入外部 QQ 音频取链补丁，也未改变 LX 音源接入。自动化构建、原签名及公开 APK 回下载核验通过后发布，常规版不变；仅在新包验证成功后清理 Test.31 发布。'
           gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets \
             | jq -e --arg name "$EXPECTED_VERSION_NAME" --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" \
             '.isDraft and .isPrerelease and .name == $name and .tagName == $tag and (.assets | length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'

@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +48,7 @@ import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -73,6 +76,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +95,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -249,6 +254,14 @@ fun TokiMusicApp(
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
         var showSearch by rememberSaveable { mutableStateOf(false) }
+        val searchPageState = rememberSaveableStateHolder()
+        val searchKeyboard = LocalSoftwareKeyboardController.current
+        val closeSearch: () -> Unit = {
+            searchKeyboard?.hide()
+            showSearch = false
+            vm.closeSearchResults()
+            searchPageState.removeState("search")
+        }
         var mixesOpen by rememberSaveable { mutableStateOf(false) }
         var mixHeaderVisible by remember { mutableStateOf(false) }
         var playlistId by remember { mutableStateOf<Long?>(null) }
@@ -413,8 +426,7 @@ fun TokiMusicApp(
         LaunchedEffect(localOnly) {
             if (localOnly) {
                 if (dest == Dest.Explore || dest == Dest.Search) dest = Dest.Home
-                showSearch = false
-                vm.closeSearchResults()
+                closeSearch()
                 playlistId = null
                 artistId = null
                 albumId = null
@@ -532,6 +544,12 @@ fun TokiMusicApp(
             else -> tokiPageColor()
         }
         AdaptiveStatusBarIcons(statusBarFallback)
+        // The root search destination remains below any opened result detail.
+        val searchPageActive = showSearch && !localOnly && currentDetailKey == null &&
+            !statsOpen && !levelOpen && librarySection == null && !showSettings && !(pad && showPlayer)
+        val searchTyping = searchPageActive && com.tokimusic.app.ui.search.searchImeVisible(
+            WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density),
+        )
         val pageTitle = when {
             showPlayer && pad -> stringResource(R.string.app_now_playing)
             albumId != null -> albumTitle
@@ -543,6 +561,7 @@ fun TokiMusicApp(
             levelOpen -> stringResource(R.string.app_music_level)
             librarySection != null -> stringResource(librarySection!!.titleRes)
             mixesOpen -> stringResource(R.string.home_mix_title)
+            searchPageActive -> stringResource(R.string.nav_search)
             dest == Dest.Home -> defaultHomeSectionTitle
             dest == Dest.Explore -> stringResource(R.string.nav_explore)
             // 0.1.20 第 4 项：资料库一级页的悬浮标题跟随页内分区滚动。
@@ -558,7 +577,7 @@ fun TokiMusicApp(
         // 第五轮第 9 项（用户确认）：底栏隐藏所有二级页都一样做——导航胶囊
         // 只在三个 tab 页显示；MiniPlayer 仍留在底边（见 BottomChrome）。
         val isSecondLevel = albumId != null || qqAlbumMid != null || artistId != null || qqArtistMid != null || playlistId != null ||
-            statsOpen || levelOpen || librarySection != null || mixesOpen
+            statsOpen || levelOpen || librarySection != null || mixesOpen || showSearch
         // 手机 sheet 化后底栏常驻（nav 随 progress 淡出/下沉、Mini
         // 由 sheet 承担、BottomChrome 只留占位）；Pad 仍整栏隐藏。
         val chromeVisible = if (pad) !showPlayer else true
@@ -590,6 +609,7 @@ fun TokiMusicApp(
             levelOpen -> ({ levelOpen = false })
             librarySection != null -> ({ librarySection = null })
             mixesOpen -> ({ mixesOpen = false })
+            showSearch -> closeSearch
             else -> null
         }
         // 2026-12-13 第 13 项：原 9 个 BackHandler 链并入下方统一
@@ -697,6 +717,7 @@ fun TokiMusicApp(
             levelOpen -> "level"
             librarySection != null -> "section:$librarySection"
             mixesOpen -> MIX_PLAYLIST_ROUTE
+            searchPageActive -> "search"
             else -> dest
         }
 
@@ -731,7 +752,7 @@ fun TokiMusicApp(
                                         translationY = -16.dp.toPx() * p
                                     },
                                     title = pageTitle,
-                                    onBack = onBack,
+                                    onBack = if (searchPageActive) null else onBack,
                                     onHeightMeasured = { topBarHeight = it },
                                     hazeState = hazeState,
                                     strong = true,
@@ -760,10 +781,17 @@ fun TokiMusicApp(
                                     // Tab 页：头像入口放标题行右侧（第 3 项）；资料库分段 /
                                     // 听歌时长不放，只留返回 chip；歌单详情页放收藏星星
                                     // （0.1.13 第 25 项），歌手页放关注按钮（第 24 项）。
-                                    // 搜索是底部弹窗，不占标题位。
+                                    // 搜索使用统一的独立页面标题，关闭按钮在右上角。
                                     // 第六轮第二批第 10 项：听歌时长页标题栏右侧放一个〈!〉，
                                     // 点开在 icon 下方显示悬浮注释（Netease x h）。
                                     trailing = when {
+                                        searchPageActive -> {
+                                            {
+                                                TokiGlassIconButton(Icons.Rounded.Close,
+                                                    stringResource(R.string.search_close), hazeState,
+                                                    onClick = closeSearch)
+                                            }
+                                        }
                                         pageKey == MIX_PLAYLIST_ROUTE -> null
                                         // 0.1.13 第 25 项：歌单详情页顶栏右侧收藏星星
                                         // （单个 icon；详情未加载完时不显示）。
@@ -1012,7 +1040,7 @@ fun TokiMusicApp(
                                             val s = key as? String ?: return false
                                             return s.startsWith("album:") || s.startsWith("qqalbum:") || s.startsWith("artist:") || s.startsWith("qqartist:") ||
                                                 s.startsWith("playlist:") || s.startsWith("section:") ||
-                                                s == "stats" || s == "level" || s == "netease-report" || s == "search-results" || s == "mix-overview"
+                                                s == "stats" || s == "level" || s == "netease-report" || s == "search" || s == "search-results" || s == "mix-overview"
                                         }
                                         val toDetail = targetState == "mine" || (isDetailKey(targetState) && !isDetailKey(initialState) && initialState != "player")
                                         val fromDetail = initialState == "mine" || (isDetailKey(initialState) && !isDetailKey(targetState) && targetState != "player")
@@ -1304,6 +1332,18 @@ fun TokiMusicApp(
                                                 vm, topPadding, bottomPadding,
                                             )
                                         }
+                                        key == "search" -> searchPageState.SaveableStateProvider("search") {
+                                            com.tokimusic.app.ui.search.SearchPage(
+                                                vm = vm,
+                                                topPadding = topPadding,
+                                                bottomPadding = maxOf(bottomPadding, with(density) {
+                                                    WindowInsets.navigationBars.getBottom(this).toDp()
+                                                } + (if (playerState.current != null) 86.dp else 16.dp)),
+                                                onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Other },
+                                                onOpenArtist = { artistFromPlayer = false; artistId = it; qqArtistMid = null },
+                                                onOpenQqArtist = { artistFromPlayer = false; qqArtistMid = it; artistId = null },
+                                            )
+                                        }
                                         key == Dest.Home -> HomeScreen(
                                             vm, topPadding, bottomPadding,
                                             hazeState,
@@ -1421,7 +1461,7 @@ fun TokiMusicApp(
                             }
                             BottomChrome(
                                 modifier = Modifier.align(Alignment.BottomCenter),
-                                visible = chromeVisible && !showSettings,
+                                visible = chromeVisible && !showSettings && !searchTyping,
                                 navVisible = bottomNavVisible,
                                 pad = pad,
                                 // 手机：Mini 本体归 sheet，这里只留 70dp 占位（有歌即占，
@@ -1451,6 +1491,7 @@ fun TokiMusicApp(
                                     if (it == Dest.Search) {
                                         showSearch = true
                                     } else {
+                                        if (showSearch) closeSearch()
                                         dest = it
                                         playlistId = null
                                         artistId = null
@@ -1482,7 +1523,7 @@ fun TokiMusicApp(
         // 子树外、内容与 BottomChrome 之上、MiniPlayerPro/「更多」/
         // 设置覆盖之下。showPlayer 是目标态（通知直达/歌手页返回/
         // BackHandler 等置位点语义不变），progress 是唯一时钟。
-        if (!pad && !showSettings) {
+        if (!pad && !showSettings && (!searchTyping || showPlayer)) {
             Box(
                 Modifier.fillMaxSize()
                     .then(if (capturePhonePlayer) Modifier.hazeSource(phonePlayerModalHaze) else Modifier),
@@ -1653,50 +1694,6 @@ fun TokiMusicApp(
                 },
                 // 批次 D Pad 1：Pad 欢迎页全屏适配。
                 pad = pad,
-            )
-        }
-        if (showSearch && !localOnly) {
-            com.tokimusic.app.ui.search.SearchOverlay(
-                vm = vm,
-                hazeState = hazeState,
-                onDismiss = { showSearch = false; vm.closeSearchResults() },
-                onOpenPlaylist = {
-                    showSearch = false; vm.closeSearchResults()
-                    playlistId = it; playlistOrigin = PlaylistOrigin.Other
-                },
-                onOpenArtist = {
-                    showSearch = false; vm.closeSearchResults()
-                    artistId = it; qqArtistMid = null
-                },
-                onOpenQqArtist = {
-                    showSearch = false; vm.closeSearchResults()
-                    qqArtistMid = it; artistId = null
-                },
-                miniPlayer = if (playerState.current != null) {
-                    {
-                        // Dialog owns only a visual MiniPlayer slot; music and
-                        // controls still use exactly the root's shared player state.
-                        MiniPlayer(
-                            state = playerState,
-                            vm = vm,
-                            onOpen = {
-                                showSearch = false
-                                vm.closeSearchResults()
-                                if (pad) homePlayerCoverOrigin = padMiniArtworkBounds
-                                showPlayer = true
-                                showMiniPro = false
-                            },
-                            glass = Modifier.background(detailTheme?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh),
-                            coverColors = playerCoverColors,
-                            theme = detailTheme,
-                            onProTrigger = {
-                                showSearch = false
-                                vm.closeSearchResults()
-                                showMiniPro = true
-                            },
-                        )
-                    }
-                } else null,
             )
         }
         if (pendingUpdate != null && !showOnboarding) UpdatePrompt(pendingUpdate!!, currentVersion = vm.versionName, hazeState = hazeState) { pendingUpdate = null }

@@ -65,13 +65,11 @@ internal fun RecordPlaylistCard(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 val density = LocalDensity.current
                 val bodyStyle = MaterialTheme.typography.bodySmall
-                // Preserve the original two-line metadata footprint. An empty author
-                // has no visible or accessibility text; its reserved line keeps cards aligned.
+                // A missing creator must not reserve a line: the card wraps its
+                // real content, retaining the same title baseline-to-bottom inset.
                 if (creator.isNotBlank()) {
                     TokiText(creator, style = bodyStyle, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, color = palette.onContainer.copy(alpha = .8f))
-                } else {
-                    Spacer(Modifier.height(with(density) { bodyStyle.lineHeight.toDp() }))
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
