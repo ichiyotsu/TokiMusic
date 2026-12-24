@@ -62,7 +62,6 @@ import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import com.tokimusic.app.ui.theme.tokiPillColor
 
 internal enum class ExploreMood(val key: String, val label: Int, val keywords: List<String>) {
     Commute("commute", R.string.explore_mood_commute, listOf("通勤", "commute", "commuting")),
@@ -355,18 +354,21 @@ fun ExploreScreen(
                                 .semantics { this.selected = selected },
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Same backdrop, 32dp blur, 45% tint and shaped edge as OverlayTitleHeader.
+                            // Reuse the Codesign backdrop; stronger selected tint, quieter unselected tint.
                             TokiScrollChipBackdrop(
                                 shape = CircleShape,
                                 hazeState = filterHaze,
                                 strong = true,
                                 modifier = Modifier.matchParentSize(),
-                                overrideColor = if (selected) tokiPillColor() else null,
+                                overrideColor = if (selected) MaterialTheme.colorScheme.primary else null,
+                                detailEdgeColor = if (selected) MaterialTheme.colorScheme.primary else null,
+                                veilAlpha = if (selected) 0.84f else 0.40f,
                             )
                             TokiText(
                                 stringResource(label),
                                 Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.titleSmall,
                             )
                         }

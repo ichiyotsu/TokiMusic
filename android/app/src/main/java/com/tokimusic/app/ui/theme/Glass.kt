@@ -255,6 +255,7 @@ fun TokiScrollChipBackdrop(
     // 模糊照常真采样，不再是实色块）。
     overrideColor: Color? = null,
     detailEdgeColor: Color? = null,
+    veilAlpha: Float = TokiGlassParams.veilAlpha,
 ) {
     val scheme = MaterialTheme.colorScheme
     val frosted = TokiBlurCapability.canSampleInWindow
@@ -268,9 +269,9 @@ fun TokiScrollChipBackdrop(
             .clip(shape)
             .then(
                 if (frosted && hazeState != null) {
-                    Modifier.tokiChromeGlass(hazeState, veilColor)
+                    Modifier.tokiChromeGlass(hazeState, veilColor, veilAlpha)
                 } else {
-                    Modifier.background(veilColor.copy(alpha = TokiGlassParams.veilAlpha))
+                    Modifier.background(veilColor.copy(alpha = veilAlpha))
                 },
             )
             .border(edgeWidth, edgeColor, shape),
