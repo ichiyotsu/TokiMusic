@@ -13,4 +13,8 @@
     <string name="settings_source_session_provider">QQMusic がコード %1$d を返しました。セッションを確認できません</string>
     <string name="settings_source_session_response">応答が不完全なため、セッションを確認できません</string>
     <string name="settings_source_session_changed">セッションが変更されました。再確認してください</string>
+    <string name="settings_source_qq_profile_rejected">アカウント認証が拒否されました</string>
+    <string name="settings_source_qq_library_received">QQ ライブラリは応答しました。アカウント認証と再生権限は別々です。</string>
+    <string name="msg_qq_playback_auth_rejected">QQ の再生認証が拒否されました。音源設定で再確認してください。</string>
+    <string name="msg_qq_playback_refresh_unverified">QQ の再生認証を更新できません。音源設定で再確認してください。</string>
 </resources>

@@ -13,4 +13,8 @@
     <string name="settings_source_session_provider">QQMusic returned code %1$d; session status could not be confirmed</string>
     <string name="settings_source_session_response">Incomplete service response; session status could not be confirmed</string>
     <string name="settings_source_session_changed">Session changed; retry verification</string>
+    <string name="settings_source_qq_profile_rejected">Account verification rejected</string>
+    <string name="settings_source_qq_library_received">QQ library responded; account verification and playback permission are separate</string>
+    <string name="msg_qq_playback_auth_rejected">QQ playback authorization rejected. Verify in source settings; library access is separate.</string>
+    <string name="msg_qq_playback_refresh_unverified">QQ playback credential could not be refreshed. Verify in source settings.</string>
 </resources>

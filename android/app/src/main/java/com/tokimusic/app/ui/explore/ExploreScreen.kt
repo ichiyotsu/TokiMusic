@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,7 +16,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -25,10 +25,17 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -52,6 +59,7 @@ import com.tokimusic.app.ui.home.NewSongsGrid
 import com.tokimusic.app.ui.home.NewSongsSourceLabel
 import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.ui.theme.tokiPageColor
+import com.tokimusic.app.ui.theme.tokiPillColor
 
 internal enum class ExploreMood(val key: String, val label: Int, val keywords: List<String>) {
     Commute("commute", R.string.explore_mood_commute, listOf("通勤", "commute", "commuting")),
@@ -84,6 +92,7 @@ fun ExploreScreen(
     onOpenArtist: (Long) -> Unit = {},
     onOpenQqArtist: (String) -> Unit = {},
     pad: Boolean = false,
+    filterGlass: Modifier = Modifier,
 ) {
     val home by vm.home.collectAsState()
     val profile by vm.profile.collectAsState()
@@ -145,26 +154,16 @@ fun ExploreScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(top = topPadding + 8.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    options.forEach { (key, label) ->
-                        val selected = key == selection
-                        Surface(selected = selected, onClick = { selection = key }, shape = CircleShape,
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
-                            TokiText(stringResource(label), Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                style = MaterialTheme.typography.titleSmall)
-                        }
-                    }
-                }
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(top = 26.dp, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(26.dp),
-                ) {
+            // The filters occupy a stable floating band under the existing safe-area title.
+            // Reserve their measured height only at the top of the scrolling list; subsequent
+            // content is allowed to travel beneath the individual Codesign glass capsules.
+            val density = LocalDensity.current
+            var filterHeight by remember { mutableStateOf(48.dp) }
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = topPadding + 8.dp + filterHeight + 26.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(26.dp),
+            ) {
                     val hasContent = quickTracks.isNotEmpty() || allPlaylists.isNotEmpty() ||
                         rewind.isNotEmpty() || myPlaylists.isNotEmpty()
                     if (home.loading && !hasContent) {
@@ -278,9 +277,39 @@ fun ExploreScreen(
                             }
                         }
                     }
-                }
             }
             Box(Modifier.fillMaxWidth().height(32.dp).background(Brush.verticalGradient(listOf(tokiPageColor(), Color.Transparent))))
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .onSizeChanged { filterHeight = with(density) { it.height.toDp() } },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    options.forEach { (key, label) ->
+                        val selected = key == selection
+                        Box(
+                            Modifier.heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .then(filterGlass)
+                                .then(if (selected) Modifier.background(tokiPillColor(), CircleShape) else Modifier)
+                                .clickable(role = Role.Tab) { selection = key }
+                                .semantics { this.selected = selected },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            TokiText(
+                                stringResource(label),
+                                Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

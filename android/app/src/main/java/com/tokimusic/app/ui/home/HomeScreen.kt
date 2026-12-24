@@ -640,22 +640,121 @@ private fun RecommendCard(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val cover = songs.firstOrNull()?.takeIf { canOpen }
-    val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(
-        com.tokimusic.app.ui.theme.rememberCoverColors(cover?.id ?: 0L, cover?.picUrl.orEmpty()),
-        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current)
-    val count = playlistKnownDuration(songs)?.let {
-        stringResource(R.string.playlist_count_duration, songs.size, com.tokimusic.app.data.formatPlaylistCardDuration(it))
-    } ?: stringResource(R.string.common_song_count, songs.size)
-    com.tokimusic.app.ui.components.RecordPlaylistCard(
-        title = title,
-        metadata = if (canOpen) listOf(artistLine(songs), count).filter { it.isNotBlank() }.joinToString(" · ")
-            else stringResource(R.string.home_login_to_view),
-        palette = palette, modifier = modifier.fillMaxWidth(),
-        sourceBadge = source.takeIf { showSourceBadge },
-        artwork = { com.tokimusic.app.ui.components.DiscoveryArtwork(cover?.picUrl.orEmpty(), Modifier.fillMaxSize(), palette.onContainer) },
-        onOpen = if (canOpen) onOpen else onLogin,
-    )
+    val hasCover = canOpen && songs.isNotEmpty()
+    val coverColors = if (hasCover) com.tokimusic.app.ui.theme.rememberCoverColors(songs.first().id, songs.first().picUrl)
+        else null
+    val textColor = coverColors?.onCoverText() ?: Color.White
+    val dimColor = coverColors?.onCoverTextDim() ?: Color.White.copy(alpha = 0.8f)
+    // 0.1.21 第 4 项：玻璃固定开启，模糊只看设备采样能力。
+    val blurOn = com.tokimusic.app.ui.theme.TokiBlurCapability.canSampleInWindow
+    Card(
+        onClick = if (canOpen) onOpen else onLogin,
+        modifier = modifier.fillMaxWidth().aspectRatio(200f / 260f),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+            if (hasCover) {
+                AsyncImage(
+                    songs.first().picUrl,
+                    title,
+                    Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                // 淡出的模糊层：只盖底部文字区，自下而上渐弱；玻璃关闭时不画。
+                if (blurOn) {
+                    Box(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(132.dp)
+                            .tokiGlassFade(hazeState, fadeFromTop = false),
+                    )
+                }
+                Box(
+                    Modifier.matchParentSize().background(
+                        // 本轮（0124）第 24 项：有封面主题色时，下半改走
+                        // 主题色淡出（每张卡自己的封面色，下缘最浓、
+                        // 中部渐隐），压住封面让底部文字读得清；无封面色
+                        // 时回退原中性黑 scrim（行为不变）。
+                        if (coverColors != null) {
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.5f to Color.Transparent,
+                                    1f to com.tokimusic.app.ui.theme.coverBottomFadeColor(
+                                        coverColors.top, coverColors.bottom,
+                                        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
+                                    ),
+                                ),
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                if (blurOn) listOf(Color.Transparent, Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.32f))
+                                else listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.8f)),
+                            )
+                        },
+                    ),
+                )
+                // 批次 D Pad 3：卡内标题/副文恒居左（原状即
+                // BottomStart + 默认 Start，手机/Pad 同；此处显式
+                // 写死防后续改动漂移）。
+                Column(
+                    Modifier.padding(if (compact) 10.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    TokiText(
+                        title,
+                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TokiText(
+                        artistLine(songs),
+                        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        color = dimColor,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(if (compact) 32.dp else 56.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                }
+                // 批次 D Pad 3：卡内标题/副文恒居左（原状即
+                // BottomStart + 默认 Start，手机/Pad 同；此处显式
+                // 写死防后续改动漂移）。
+                Column(
+                    Modifier.padding(if (compact) 10.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    TokiText(
+                        title,
+                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TokiText(
+                        stringResource(R.string.home_login_to_view),
+                        style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        maxLines = if (compact) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            // 第六轮第二批第 21 项：双源都启用时，卡片左上角叠 28dp 源徽标。
+            // 0.1.16 第 1 项起徽标底色是品牌色（网易云 #ff5757、QQ #879101），
+            // 不再是莫奈色系；来源由 source 参数定（B2）。
+            if (showSourceBadge) {
+                SourceBadge(source, size = if (compact) 20 else 28, modifier = Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 12.dp))
+            }
+        }
+    }
 }
 
 internal fun playlistKnownDuration(songs: List<Song>): Long? =

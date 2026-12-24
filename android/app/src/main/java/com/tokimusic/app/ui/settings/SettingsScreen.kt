@@ -334,6 +334,7 @@ fun SettingsPage(
     val qqAuthState by vm.qqAuthState.collectAsState()
     val qqLoginAccepted by vm.qqLoginAccepted.collectAsState()
     val qqSessionDiagnostic by vm.qqSessionDiagnostic.collectAsState()
+    val qqLibrary by vm.qqLibrary.collectAsState()
     // 0.1.13 第 18 项：自定义头像 / 显示名 / ID。
     val customAvatarPath by vm.customAvatarPath.collectAsState()
     val customDisplayName by vm.customDisplayName.collectAsState()
@@ -431,7 +432,7 @@ fun SettingsPage(
                         SettingsSub.General -> generalSection(vm, { dropdownRegion }, hazeState)
                         SettingsSub.Sources -> sourceSections(
                             vm, profile, authState, qqProfile, neteaseEnabled, qqEnabled, qqLoggedIn, qqAuthState,
-                            qqLoginAccepted, qqSessionDiagnostic,
+                            qqLoginAccepted, qqSessionDiagnostic, qqLibrary?.received?.isNotEmpty() == true,
                             onShowLogin = { showLogin = true },
                             onShowQqLogin = { showQqLogin = true },
                             onRequestConfirm = { sourceConfirm = it },
@@ -776,6 +777,7 @@ private fun LazyListScope.sourceSections(
     qqAuthState: AuthState,
     qqLoginAccepted: Boolean,
     qqSessionDiagnostic: com.tokimusic.app.data.api.QqSessionDiagnostic?,
+    qqLibraryReceived: Boolean,
     onShowLogin: () -> Unit,
     onShowQqLogin: () -> Unit,
     onRequestConfirm: (SourceConfirm) -> Unit,
@@ -809,12 +811,15 @@ private fun LazyListScope.sourceSections(
             expired = qqAuthState == AuthState.Expired,
             statusOverride = when {
                 !qqLoggedIn -> null
+                qqAuthState == AuthState.Expired -> R.string.settings_source_qq_profile_rejected
                 qqAuthState == AuthState.Offline && qqLoginAccepted -> R.string.settings_source_login_accepted_profile_unverified
                 qqAuthState == AuthState.Offline -> R.string.settings_source_session_unverified
                 qqAuthState == AuthState.Unknown -> R.string.settings_source_session_checking
                 else -> null
             },
-            diagnosticText = if (qqAuthState == AuthState.Offline) qqSessionDiagnostic?.let { diagnostic ->
+            diagnosticText = listOfNotNull(
+                if (qqLibraryReceived) stringResource(R.string.settings_source_qq_library_received) else null,
+                if (qqAuthState == AuthState.Offline) qqSessionDiagnostic?.let { diagnostic ->
                 when (diagnostic.kind) {
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Network -> stringResource(R.string.settings_source_session_network)
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.Http -> stringResource(R.string.settings_source_session_http, diagnostic.code ?: 0)
@@ -822,8 +827,9 @@ private fun LazyListScope.sourceSections(
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.InvalidResponse -> stringResource(R.string.settings_source_session_response)
                     com.tokimusic.app.data.api.QqSessionDiagnostic.Kind.SessionChanged -> stringResource(R.string.settings_source_session_changed)
                 }
-            } else null,
-            onVerify = if (qqLoggedIn && (qqAuthState == AuthState.Offline || qqAuthState == AuthState.Unknown)) {
+                } else null,
+            ).joinToString("\n").ifBlank { null },
+            onVerify = if (qqLoggedIn && (qqAuthState == AuthState.Offline || qqAuthState == AuthState.Unknown || qqAuthState == AuthState.Expired)) {
                 { vm.refreshQqSession(explicit = true); Unit }
             } else null,
             enabled = qqEnabled,

@@ -9,6 +9,7 @@ on:
       - work/test-theme-qq-motion-20261224
       - work/test-login-20261224
       - work/test-playlist-feedback-20261224
+      - work/test-home-floating-qq-20261224
   workflow_dispatch:
     inputs:
       release_test:

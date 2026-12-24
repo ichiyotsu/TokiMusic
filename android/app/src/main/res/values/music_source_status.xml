@@ -13,4 +13,8 @@
     <string name="settings_source_session_provider">QQMusic 返回代码 %1$d，暂不能确认会话状态</string>
     <string name="settings_source_session_response">服务返回不完整，暂不能确认会话状态</string>
     <string name="settings_source_session_changed">会话已变化，请重新验证</string>
+    <string name="settings_source_qq_profile_rejected">账户核验被拒绝</string>
+    <string name="settings_source_qq_library_received">已收到QQ资料库响应，账户核验及播放权限需独立确认</string>
+    <string name="msg_qq_playback_auth_rejected">QQ 播放授权被拒绝，请在音源设置重新验证；资料库与播放权限独立</string>
+    <string name="msg_qq_playback_refresh_unverified">QQ 播放凭证暂无法刷新，请在音源设置重新验证</string>
 </resources>

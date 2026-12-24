@@ -1334,6 +1334,7 @@ fun TokiMusicApp(
                                         // 推荐新歌/最近添加）。
                                         key == Dest.Explore -> com.tokimusic.app.ui.explore.ExploreScreen(
                                             vm, topPadding, bottomPadding,
+                                            filterGlass = barGlass,
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
                                             heroSharedScope = if (pad || !sharedPageMotion) null else this@SharedTransitionLayout,

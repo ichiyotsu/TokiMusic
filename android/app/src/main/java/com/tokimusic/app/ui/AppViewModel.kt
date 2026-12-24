@@ -213,6 +213,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!qq) {
             qqClient.cancelNetworkRequests()
             qqSessionCheckJob?.cancel()
+            qqLibraryLoadJob?.cancel()
             cancelQqSmsLogin()
         }
         for (call in downloadHttp.dispatcher.runningCalls() + downloadHttp.dispatcher.queuedCalls()) {
@@ -1480,25 +1481,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 资料库只显示网易云内容（失败不抛、不 toast）。
     private val _qqLibrary = MutableStateFlow<QqClient.QqLibrary?>(null); val qqLibrary: StateFlow<QqClient.QqLibrary?> = _qqLibrary
     private var qqLibraryLoaded = false
+    private var qqLibraryLoadJob: Job? = null
     fun loadQqLibrary() {
-        // 0.1.20 第 9 项：QQ 关闭时不拉资料库（本地模式下更不该拉）。
-        if (qqLibraryLoaded || !_qqLoggedIn.value || !_qqEnabled.value) return
-        viewModelScope.launch {
-            // 大排查 B6：加载成功才记 loaded——之前先记 true 再请求，
-            // 网络失败就永久空列表（直到退出重登），下次进资料库也不重试。
-            // 本轮（0128）第 13 条：qqLibrary() 无凭据时返回 null——
-            // 不得当成功缓存（旧行为：空对象 + loaded=true，QQ 分区
-            // 从此永久空白、切源不补拉）。null 按未加载处理，下次
-            // 进入分区/切源自动重试（与 onFailure 同口径）。
-            runCatching { qqClient.qqLibrary() }
-                .onSuccess {
-                    if (it != null) {
-                        _qqLibrary.value = it; qqLibraryLoaded = true; refreshSubscribedPlaylistIds()
-                    }
+        if (qqLibraryLoaded || !_qqLoggedIn.value || !_qqEnabled.value || qqLibraryLoadJob?.isActive == true) return
+        qqLibraryLoadJob = viewModelScope.launch {
+            try {
+                val result = qqClient.qqLibrary()
+                coroutineContext.ensureActive()
+                if (result != null && _qqEnabled.value && _qqLoggedIn.value) {
+                    val merged = result.merge(_qqLibrary.value)
+                    _qqLibrary.value = merged
+                    // A partial response is useful, but failed sections are
+                    // retried on later visits rather than permanently cached.
+                    qqLibraryLoaded = result.complete
+                    refreshSubscribedPlaylistIds()
                 }
-                // 本轮（0127）第 16 条：失败不覆盖已加载的好数据（重试由
-                // 分区进入/切源时的 loadQqLibrary 调用触发，loaded 保持 false）。
-                .onFailure { if (_qqLibrary.value == null) _qqLibrary.value = QqClient.QqLibrary() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep existing successful sections, never invent an empty
+                // loaded library or change the account authentication state.
+            }
         }
     }
     private var searchJob: Job? = null
@@ -2626,16 +2629,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     is QqSongUrlResult.Url -> r.url
                     QqSongUrlResult.NotLoggedIn -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic"); null }
                     QqSongUrlResult.NoPermission -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_no_permission, "QQMusic 暂无这首歌的播放权限（可能需要登录或 VIP）"); null }
-                    // 0147：凭证被服务端判死且自动刷新没救回来——如实
-                    // 报「登录已过期」并把 QQ 登录态标成 Expired，不再
-                    // 误报成单曲无版权（旧映射把鉴权码吞进 Unavailable）。
+                    // Playback authorization and account verification are
+                    // independent; never overwrite account status from here.
                     QqSongUrlResult.CredentialExpired -> {
-                        _qqLoginAccepted.value = false
-                        _qqAuthState.value = AuthState.Expired
-                        _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_login_expired, "QQ 登录已过期，请重新登录 QQMusic"); null
+                        // Only the account-verification flow may change account
+                        // authentication. This result rejects the playback request.
+                        _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_playback_auth_rejected, "QQ 播放授权被拒绝，请在音源设置重新验证；资料库与播放权限独立"); null
+                    }
+                    QqSongUrlResult.RefreshUnverified -> {
+                        _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_playback_refresh_unverified, "QQ 播放凭证暂无法刷新，请在音源设置重新验证"); null
                     }
                     is QqSongUrlResult.Unavailable -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url, "这首歌暂无播放地址（可能无版权或需 VIP）"); null }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 _userMessage.value = apiErrorText(e); null
             } catch (e: Exception) {
@@ -2964,6 +2971,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** Authentication does not change the source setting; the user chooses it in Mine. */
     private fun onQqLoginSuccess() {
+        qqLibraryLoadJob?.cancel()
+        _qqLibrary.value = null
+        qqLibraryLoaded = false
         _qqProfile.value = null
         _qqLoginAccepted.value = true
         _qqAuthState.value = AuthState.Unknown
@@ -3048,6 +3058,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 歌单/新歌/排行榜的旧内容一直留在主页上（开关已关）。 */
     fun qqLogout() {
         qqSessionCheckJob?.cancel()
+        qqLibraryLoadJob?.cancel()
         _qqLoginAccepted.value = false
         _qqSessionDiagnostic.value = null
         qqClient.clearSession(); _qqProfile.value = null; _qqAuthState.value = AuthState.LoggedOut

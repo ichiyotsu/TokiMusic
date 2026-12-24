@@ -9,6 +9,7 @@ import org.json.JSONObject
 import com.tokimusic.app.data.model.Song
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
@@ -1490,6 +1491,67 @@ class QqClientTest {
     }
 
     @Test
+    fun libraryFailureDoesNotPretendAnEmptyLibraryWasLoaded() = runBlocking {
+        loggedIn()
+        settings.qqEncryptUin = "SYNTHETIC_EUIN"
+        server.dispatcher = musicuDispatcher { _ -> MockResponse().setResponseCode(503) }
+        assertNull(client.qqLibrary())
+        assertEquals("KEY123", settings.qqMusicKey)
+    }
+
+    @Test
+    fun playlistResponseAndProfileRejectionAreIndependentOfPlayback() = runBlocking {
+        loggedIn()
+        settings.qqEncryptUin = "SYNTHETIC_EUIN"
+        val seen = mutableListOf<JSONObject>()
+        server.dispatcher = readDispatcher(mapOf(
+            "music.musicasset.PlaylistBaseRead/GetPlaylistByUin" to cgiOk(
+                """{"v_playlist":[{"tid":1234,"title":"Synthetic playlist","songnum":0}]}""",
+            ),
+            "music.UserInfo.userInfoServer/GetLoginUserInfo" to
+                """{"code":0,"req_0":{"code":1000,"data":{}}}""",
+            "music.vkey.GetVkey/UrlGetVkey" to
+                """{"code":0,"req_0":{"code":104401,"data":{}}}""",
+        ), seen)
+        val library = client.qqLibrary() ?: throw AssertionError("expected a partial library")
+        assertEquals(listOf("Synthetic playlist"), library.playlists.map { it.name })
+        assertEquals(setOf(QqClient.LibrarySection.Created), library.received)
+        assertFalse(library.complete)
+        assertEquals(QqSessionCheck.Expired, client.checkSession())
+        assertEquals(QqSongUrlResult.CredentialExpired, client.songUrl("synthetic-track"))
+        assertEquals("KEY123", settings.qqMusicKey)
+    }
+
+    @Test
+    fun localClockExpiryWithoutRefreshDoesNotClaimVerifiedRejection() = runBlocking {
+        loggedIn()
+        settings.qqMusickeyCreateTimeSec = 1L
+        settings.qqKeyExpiresInSec = 1L
+        assertEquals(QqSongUrlResult.RefreshUnverified, client.songUrl("synthetic-track"))
+        assertEquals(0, server.requestCount)
+        assertEquals("KEY123", settings.qqMusicKey)
+    }
+
+    @Test
+    fun explicitOuterRejectionCannotYieldPlaybackUrl() = runBlocking {
+        loggedIn()
+        server.dispatcher = musicuDispatcher { body ->
+            when (body.getJSONObject("req_0").getString("method")) {
+                "GetSession" -> json(sessionResponse())
+                "UrlGetVkey" -> json("""{"code":104401,"req_0":{"code":0,"data":{"midurlinfo":[{"result":0,"purl":"synthetic-silence.wav"}],"sip":["http://127.0.0.1/"]}}}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        try {
+            val result = client.songUrl("synthetic-track")
+            assertFalse(result is QqSongUrlResult.Url)
+        } catch (e: ApiException) {
+            assertEquals(104401, e.apiCode)
+        }
+        assertEquals("KEY123", settings.qqMusicKey)
+    }
+
+    @Test
     fun libraryReturnsNullWhenLoggedOut() = runBlocking {
         // 本轮（0128）第 13 条：无凭据返回 null（不再是空对象）——
         // 调用方据此不当成功缓存、后续切源/进分区会重试。
@@ -1607,6 +1669,7 @@ class QqClientTest {
             ),
         )
         val library = client.qqLibrary() ?: throw AssertionError("已登录应返回资料库")
+        assertTrue(library.complete)
         assertEquals(2, library.playlists.size)
         assertEquals("我建的歌单", library.playlists[0].name)
         assertEquals("收藏的歌单", library.playlists[1].name)

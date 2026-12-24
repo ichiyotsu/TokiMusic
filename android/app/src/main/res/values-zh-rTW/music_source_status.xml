@@ -13,4 +13,8 @@
     <string name="settings_source_session_provider">QQMusic 回傳代碼 %1$d，暫時無法確認工作階段狀態</string>
     <string name="settings_source_session_response">服務回應不完整，暫時無法確認工作階段狀態</string>
     <string name="settings_source_session_changed">工作階段已變更，請重新驗證</string>
+    <string name="settings_source_qq_profile_rejected">帳戶驗證遭拒</string>
+    <string name="settings_source_qq_library_received">已收到 QQ 資料庫回應，帳戶驗證與播放權限需分別確認</string>
+    <string name="msg_qq_playback_auth_rejected">QQ 播放授權遭拒，請在音源設定重新驗證；資料庫與播放權限獨立</string>
+    <string name="msg_qq_playback_refresh_unverified">QQ 播放憑證暫時無法刷新，請在音源設定重新驗證</string>
 </resources>

@@ -12,6 +12,7 @@ import com.tokimusic.app.data.model.qqArtistId
 import com.tokimusic.app.data.model.qqSongId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -321,14 +322,14 @@ sealed interface QqSongUrlResult {
     /** Server result 104003 on every tier: not logged in server-side, or level too low (VIP). */
     data object NoPermission : QqSongUrlResult
     /**
-     * The stored credential is dead server-side (0147): GetVkey came
-     * back with an auth-expired code (1000/104401/104400) or the local
-     * expiry pre-check fired, and the one automatic refresh attempt
-     * either had no stored refresh material (pre-0147 logins) or
-     * failed. Distinct from [NoPermission] so the UI can say "login
-     * expired, please log in again" instead of blaming copyright/VIP.
+     * The playback provider rejected the credential and the existing
+     * refresh attempt did not recover. This is not an account-profile
+     * verification result and must not invalidate other successful calls.
      */
     data object CredentialExpired : QqSongUrlResult
+    /** Local expiry estimate or a refresh unable to verify the credential.
+     * This is not an authoritative rejection of the account. */
+    data object RefreshUnverified : QqSongUrlResult
     /** Any other failure to produce a URL (empty purl, other result codes). */
     data class Unavailable(val result: Int) : QqSongUrlResult
 }
@@ -809,8 +810,8 @@ class QqClient(
         var credential = storedCredential() ?: return QqSongUrlResult.NotLoggedIn
         // 预检：本地字段已能判过期就先刷新，省得拿死凭证白打一轮。
         if (qqCredentialExpired(credential, System.currentTimeMillis() / 1000)) {
-            if (!refreshCredential()) return QqSongUrlResult.CredentialExpired
-            credential = storedCredential() ?: return QqSongUrlResult.CredentialExpired
+            if (!refreshCredential()) return QqSongUrlResult.RefreshUnverified
+            credential = storedCredential() ?: return QqSongUrlResult.NotLoggedIn
         }
         val first = songUrlAttempt(credential, songmid, quality, mediaMid)
         if (first != QqSongUrlResult.CredentialExpired) return first
@@ -1572,11 +1573,30 @@ class QqClient(
     //   QQ 接口失败就崩）；未登录时不发请求。
 
     /** QQ 资料库三件套（歌单 / 喜欢的歌曲 / 关注歌手）。 */
+    enum class LibrarySection { Created, Subscribed, Favorites, Followed }
     data class QqLibrary(
         val playlists: List<Playlist> = emptyList(),
         val favSongs: List<Song> = emptyList(),
         val followedArtists: List<Artist> = emptyList(),
-    )
+        val received: Set<LibrarySection> = emptySet(),
+    ) {
+        val complete: Boolean get() = received.size == LibrarySection.entries.size
+
+        /** Preserve previously received sections if a later partial fetch fails. */
+        fun merge(previous: QqLibrary?): QqLibrary {
+            if (previous == null) return this
+            val created = if (LibrarySection.Created in received) playlists.filterNot { it.subscribed }
+                else previous.playlists.filterNot { it.subscribed }
+            val subscribed = if (LibrarySection.Subscribed in received) playlists.filter { it.subscribed }
+                else previous.playlists.filter { it.subscribed }
+            return copy(
+                playlists = created + subscribed,
+                favSongs = if (LibrarySection.Favorites in received) favSongs else previous.favSongs,
+                followedArtists = if (LibrarySection.Followed in received) followedArtists else previous.followedArtists,
+                received = previous.received + received,
+            )
+        }
+    }
 
     /** 解析 euin（带内存缓存，只探一次）：已存的优先；没有就走
      * GetLoginUserInfo 再读一次；仍没有就用明文 UIN 探一次
@@ -1643,7 +1663,7 @@ class QqClient(
 
     /** QQ 歌单：自建（GetPlaylistByUin，明文 UIN + 凭证，不用 euin）
      * + 收藏（CgiGetPlaylistFavInfo，需 euin）。未登录返回空列表。 */
-    suspend fun qqLibraryPlaylists(num: Int = 50): List<Playlist> {
+    suspend fun qqLibraryPlaylists(num: Int = 50, onReceived: (LibrarySection) -> Unit = {}): List<Playlist> {
         val credential = storedCredential() ?: return emptyList()
         val out = mutableListOf<Playlist>()
         runCatching {
@@ -1656,6 +1676,7 @@ class QqClient(
             if (resp.optInt("code", -1) == 0) {
                 val arr = resp.optJSONObject("data")?.optJSONArray("v_playlist")
                 if (arr != null) {
+                    onReceived(LibrarySection.Created)
                     for (i in 0 until arr.length()) {
                         parseQqUserPlaylist(arr.optJSONObject(i) ?: continue, subscribed = false)?.let { out += it }
                     }
@@ -1673,6 +1694,7 @@ class QqClient(
             if (resp.optInt("code", -1) == 0) {
                 val arr = resp.optJSONObject("data")?.optJSONArray("v_list")
                 if (arr != null) {
+                    onReceived(LibrarySection.Subscribed)
                     for (i in 0 until arr.length()) {
                         parseQqUserPlaylist(arr.optJSONObject(i) ?: continue, subscribed = true)?.let { out += it }
                     }
@@ -1685,7 +1707,7 @@ class QqClient(
     /** QQ 喜欢的歌曲：CgiGetDiss（disstid 0 + dirid 201 + enc_host_uin）。
      * 响应形状与歌单详情相同（data.songlist），复用 [parseQqSong]。
      * 无 euin 时返回空列表（不发请求）。 */
-    suspend fun qqFavSongs(num: Int = 100): List<Song> {
+    suspend fun qqFavSongs(num: Int = 100, onReceived: (LibrarySection) -> Unit = {}): List<Song> {
         val credential = storedCredential() ?: return emptyList()
         val euin = resolveEuin() ?: return emptyList()
         val resp = runCatching {
@@ -1701,12 +1723,13 @@ class QqClient(
         }.getOrNull() ?: return emptyList()
         if (resp.optInt("code", -1) != 0) return emptyList()
         val arr = resp.optJSONObject("data")?.optJSONArray("songlist") ?: return emptyList()
+        onReceived(LibrarySection.Favorites)
         return (0 until arr.length()).mapNotNull { parseQqSong(arr.optJSONObject(it) ?: return@mapNotNull null) }
     }
 
     /** QQ 关注的歌手：GetFollowSingerList（HostUin + From/Size）。
      * 无 euin 时返回空列表（不发请求）。 */
-    suspend fun qqFollowSingers(num: Int = 50): List<Artist> {
+    suspend fun qqFollowSingers(num: Int = 50, onReceived: (LibrarySection) -> Unit = {}): List<Artist> {
         val credential = storedCredential() ?: return emptyList()
         val euin = resolveEuin() ?: return emptyList()
         val resp = runCatching {
@@ -1719,6 +1742,7 @@ class QqClient(
         }.getOrNull() ?: return emptyList()
         if (resp.optInt("code", -1) != 0) return emptyList()
         val arr = resp.optJSONObject("data")?.optJSONArray("List") ?: return emptyList()
+        onReceived(LibrarySection.Followed)
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val mid = o.optString("MID", "").ifBlank { o.optString("mid", "") }
@@ -1741,12 +1765,18 @@ class QqClient(
      * null = 本次没取到，调用方不得标记已加载，下次进入/切源重试。
      */
     suspend fun qqLibrary(): QqLibrary? {
-        if (storedCredential() == null) return null
-        return QqLibrary(
-            playlists = qqLibraryPlaylists(),
-            favSongs = qqFavSongs(),
-            followedArtists = qqFollowSingers(),
-        )
+        val credential = storedCredential() ?: return null
+        val received = mutableSetOf<LibrarySection>()
+        val playlists = qqLibraryPlaylists(onReceived = { received += it })
+        val favorites = qqFavSongs(onReceived = { received += it })
+        val followed = qqFollowSingers(onReceived = { received += it })
+        // A failed/empty transport is not a successfully loaded empty library.
+        // Also discard results after an account change or source cancellation.
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (received.isEmpty() || storedCredential()?.let {
+                it.musicId == credential.musicId && it.musicKey == credential.musicKey
+            } != true) return null
+        return QqLibrary(playlists, favorites, followed, received.toSet())
     }
 
     /** GetCdnDispatch (L-1124 song.py): CDN roots for joining with purl. */
@@ -1824,11 +1854,14 @@ class QqClient(
         // Authentication responses must not treat a successful-looking nested
         // payload as authoritative when the provider's outer envelope reports
         // an error. Keep both the actual provider code and the previous login.
-        // Deliberately limited to credential exchange/profile validation.
-        val accountOperation =
+        // Apply the same fail-closed envelope check to account metadata and
+        // playback: a nested success must not override a provider rejection.
+        val guardedOperation =
             (module == "music.login.LoginServer" && method == "Login") ||
-                (module == "music.UserInfo.userInfoServer" && method == "GetLoginUserInfo")
-        if (accountOperation && root.has("code")) {
+                (module == "music.UserInfo.userInfoServer" && method == "GetLoginUserInfo") ||
+                (module == "music.vkey.GetVkey" && method == "UrlGetVkey") ||
+                method in setOf("GetPlaylistByUin", "CgiGetPlaylistFavInfo", "CgiGetDiss", "GetFollowSingerList")
+        if (guardedOperation && root.has("code")) {
             val outerCode = root.optInt("code", Int.MIN_VALUE)
             if (outerCode != 0) {
                 throw ApiException(
