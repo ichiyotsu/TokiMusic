@@ -117,14 +117,14 @@
     <string name="settings_live_lyrics_desc">Silently shows the current lyric line in the notification shade during playback. Requires notifications to be allowed. Hidden on the lock screen, when paused, or when no lyrics are available.</string>
     <string name="settings_floating_lyrics">Status bar lyrics</string>
     <string name="settings_floating_customize">Customize status bar lyrics</string>
-    <string name="settings_floating_status_bar_desc">Lyrics appear below the Android status bar without covering it or blocking touches.</string>
+    <string name="settings_floating_status_bar_desc">Lyrics appear just below Android’s status bar at the top position, without covering system icons or blocking touches.</string>
     <string name="settings_floating_opacity">Opacity</string>
     <string name="settings_floating_no_permission">Overlay permission not granted; floating lyrics cannot be turned on</string>
     <string name="settings_floating_color">Color</string>
     <string name="settings_color_white">White</string>
     <string name="settings_color_black">Black</string>
     <string name="settings_floating_size">Size</string>
-    <string name="settings_floating_position_hint">Position: drag in the preview below; the lyrics stay where you release (the floating window itself cannot be dragged)</string>
+    <string name="settings_floating_position_hint">Position: drag in the preview to adjust. Lyrics stay within the safe screen area (the floating window itself cannot be dragged).</string>
     <string name="settings_floating_preview">Floating lyrics preview</string>
 
     <!-- Settings · QR login -->

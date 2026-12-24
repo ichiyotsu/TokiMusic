@@ -86,7 +86,6 @@ import coil.imageLoader
 import com.tokimusic.app.ui.theme.hintOpenedPlaylistArtwork
 import com.tokimusic.app.ui.theme.warmPlaylistArtworkColors
 import com.tokimusic.app.R
-import com.tokimusic.app.data.formatPlaylistCardDuration
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
 import androidx.compose.ui.res.stringResource
@@ -531,12 +530,10 @@ internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
         com.tokimusic.app.ui.theme.rememberCoverColors(playlist.id, playlist.coverUrl),
         lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
     )
-    val count = if (totalDurationMs != null) {
-        stringResource(R.string.playlist_count_duration, playlist.trackCount, formatPlaylistCardDuration(totalDurationMs))
-    } else stringResource(R.string.common_song_count, playlist.trackCount)
     RecordPlaylistCard(
         title = playlist.name,
-        metadata = listOf(playlist.creatorName, count).filter { it.isNotBlank() }.joinToString(" · "),
+        trackCount = playlist.trackCount,
+        creator = playlist.creatorName,
         palette = palette,
         modifier = layoutModifier.then(heroModifier),
         sourceBadge = playlist.source.takeIf { showSourceBadge },

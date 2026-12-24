@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_avatar_crop_title">裁切頭像</string>
+    <string name="settings_avatar_crop_loading">正在讀取圖片…</string>
+    <string name="settings_avatar_crop_preview">圓形頭像裁切預覽</string>
+    <string name="settings_avatar_crop_help">拖動圖片、雙指縮放，調整圓形預覽後確認。</string>
+    <string name="settings_avatar_crop_zoom">縮放</string>
+    <string name="settings_avatar_crop_reset">重設</string>
+    <string name="settings_avatar_crop_saving">正在儲存…</string>
+    <string name="settings_avatar_crop_error">無法讀取或儲存這張圖片，請重試或取消後重新選擇。</string>
+</resources>

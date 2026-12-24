@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_avatar_crop_title">アバターを切り抜く</string>
+    <string name="settings_avatar_crop_loading">画像を読み込み中…</string>
+    <string name="settings_avatar_crop_preview">丸型アバターの切り抜きプレビュー</string>
+    <string name="settings_avatar_crop_help">画像をドラッグし、ピンチで拡大縮小してから確定します。</string>
+    <string name="settings_avatar_crop_zoom">ズーム</string>
+    <string name="settings_avatar_crop_reset">リセット</string>
+    <string name="settings_avatar_crop_saving">保存中…</string>
+    <string name="settings_avatar_crop_error">画像を読み込みまたは保存できません。再試行するか、キャンセルして選び直してください。</string>
+</resources>

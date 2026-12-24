@@ -50,6 +50,27 @@ class FloatingLyricsTest {
     }
 
     @Test
+    fun safeFrameSubtractsStatusNavigationAndCutoutInsetsWithoutDoubleOffset() {
+        assertEquals(2204, floatingLyricsAvailableExtentPx(2400, 96, 100))
+        assertEquals(1024, floatingLyricsAvailableExtentPx(1080, 40, 16))
+        assertEquals(0, floatingLyricsAvailableExtentPx(20, 15, 15))
+        // WindowManager already places the overlay below the status-bar inset.
+        assertEquals(0, floatingLyricsSafeTopPx(0f, 2204, 64))
+        assertEquals(1102, floatingLyricsSafeTopPx(.5f, 2204, 64))
+        // A very tall line / short available region can never extend below it.
+        assertEquals(70, floatingLyricsSafeTopPx(1f, 120, 50))
+    }
+
+    @Test
+    fun horizontalExtremesKeepEntireMeasuredTextInsideSafeFrame() {
+        assertEquals(-350, floatingLyricsSafeXPx(-1f, 1000, 300))
+        assertEquals(350, floatingLyricsSafeXPx(1f, 1000, 300))
+        assertEquals(0, floatingLyricsSafeXPx(1f, 1000, 1000))
+        assertEquals(0, floatingLyricsSafeXPx(-1f, 1000, 1200))
+        assertEquals(0, floatingLyricsSafeXPx(1f, 0, 1200))
+    }
+
+    @Test
     fun horizontalFractionClampsIntoRange() {
         assertEquals(-1f, clampFloatingHorizontalFraction(-2f), 0.001f)
         assertEquals(1f, clampFloatingHorizontalFraction(2f), 0.001f)

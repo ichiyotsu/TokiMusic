@@ -776,12 +776,12 @@ private fun artistLine(songs: List<Song>): String {
  * 无封面图——用主题色渐变兜底，左下标题 + 说明。
  */
 @Composable
-private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun LocalGeneratedCard(title: String, count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(
         com.tokimusic.app.ui.theme.CoverColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainer),
         lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current)
     com.tokimusic.app.ui.components.RecordPlaylistCard(
-        title, caption, palette, modifier,
+        title, count, palette, modifier,
         artwork = { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(palette.accent, palette.container))), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.MusicNote, null, tint = palette.onContainer)
         } },

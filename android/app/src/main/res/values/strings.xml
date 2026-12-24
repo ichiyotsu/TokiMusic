@@ -120,14 +120,14 @@
     <string name="settings_live_lyrics_desc">播放时在通知栏静默显示当前歌词，需要允许通知。锁屏、暂停或没有歌词时不显示。</string>
     <string name="settings_floating_lyrics">状态栏歌词</string>
     <string name="settings_floating_customize">调整状态栏歌词</string>
-    <string name="settings_floating_status_bar_desc">歌词显示在 Android 状态栏下方，不会遮挡状态栏，也不会拦截触摸。</string>
+    <string name="settings_floating_status_bar_desc">歌词显示在 Android 状态栏下方，不会遮挡状态栏，也不会拦截触摸。位置设为最上方时贴近系统状态栏下缘。</string>
     <string name="settings_floating_opacity">不透明度</string>
     <string name="settings_floating_no_permission">未获得悬浮窗权限，悬浮歌词无法开启</string>
     <string name="settings_floating_color">颜色</string>
     <string name="settings_color_white">白色</string>
     <string name="settings_color_black">黑色</string>
     <string name="settings_floating_size">大小</string>
-    <string name="settings_floating_position_hint">位置：在下面预览里拖动，歌词停在松手处（悬浮窗本身不能拖动）</string>
+    <string name="settings_floating_position_hint">位置：在预览中拖动调整，歌词自动限制在屏幕安全区域内（悬浮窗本身不能拖动）</string>
     <string name="settings_floating_preview">悬浮歌词预览</string>
 
     <!-- 设置 · 扫码登录 -->

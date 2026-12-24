@@ -132,8 +132,7 @@ internal fun MemoryFeatureCard(
         lightMode = !LocalDarkTheme.current)
     com.tokimusic.app.ui.components.RecordPlaylistCard(
         title = description,
-        metadata = if (duration != null) stringResource(R.string.playlist_count_duration, count,
-            com.tokimusic.app.data.formatPlaylistCardDuration(duration)) else stringResource(R.string.common_song_count, count),
+        trackCount = count,
         palette = palette, modifier = Modifier.width(cardWidth),
         artwork = { MemoryFeatureArtwork(title, colors, Modifier.fillMaxSize()) },
         onOpen = onOpen,

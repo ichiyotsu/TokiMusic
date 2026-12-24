@@ -1061,7 +1061,8 @@ private fun LocalPlaylistCard(
     )
     com.tokimusic.app.ui.components.RecordPlaylistCard(
         title = name,
-        metadata = listOf(creator, stringResource(R.string.common_song_count, trackCount)).filter { it.isNotBlank() }.joinToString(" · "),
+        trackCount = trackCount,
+        creator = creator,
         palette = palette, modifier = modifier,
         artwork = {
             if (coverUrl.isNotBlank()) AsyncImage(coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

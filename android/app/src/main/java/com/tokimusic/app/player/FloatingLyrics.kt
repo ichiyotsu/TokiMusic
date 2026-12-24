@@ -3,13 +3,16 @@ package com.tokimusic.app.player
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.hardware.display.DisplayManager
 import android.provider.Settings
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.TextUtils
 import android.text.style.TypefaceSpan
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.TextView
@@ -79,6 +82,22 @@ const val FLOATING_LYRICS_WINDOW_WIDTH: Int = WindowManager.LayoutParams.WRAP_CO
 fun floatingLyricsXOffsetPx(fraction: Float, screenWidthPx: Int): Int =
     (clampFloatingHorizontalFraction(fraction) * screenWidthPx.coerceAtLeast(0) / 2f).toInt()
 
+/** Size of the actual safe content frame, excluding system bars and cutouts. */
+internal fun floatingLyricsAvailableExtentPx(total: Int, leadingInset: Int, trailingInset: Int): Int {
+    val extent = total.coerceAtLeast(0)
+    return (extent - leadingInset.coerceIn(0, extent) - trailingInset.coerceIn(0, extent)).coerceAtLeast(0)
+}
+
+/** Offsets are relative to WindowManager's already-inset safe frame, not the status bar itself. */
+internal fun floatingLyricsSafeTopPx(fraction: Float, safeHeight: Int, textHeight: Int): Int =
+    floatingLyricsTopPx(fraction, safeHeight).coerceIn(0, (safeHeight.coerceAtLeast(0) - textHeight.coerceAtLeast(0)).coerceAtLeast(0))
+
+internal fun floatingLyricsSafeXPx(fraction: Float, safeWidth: Int, textWidth: Int): Int =
+    floatingLyricsXOffsetPx(fraction, (safeWidth.coerceAtLeast(0) - textWidth.coerceAtLeast(0)).coerceAtLeast(0))
+
+private fun floatingLyricsSystemInsets(): Int =
+    WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
+
 /**
  * 悬浮歌词控制器（0.1.21 追加，用户拍板形态）：一个无背景、无边框的
  * WindowManager 悬浮窗，只显示当前歌词行文本本身，锚在屏幕顶部区域。
@@ -103,7 +122,14 @@ class FloatingLyricsController(
     private val player: PlayerController,
 ) {
     private val appContext = context.applicationContext
-    private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    // A display-associated overlay window context tracks rotation, density and
+    // safe system insets correctly on Android 16/17 (rather than app displayMetrics).
+    private val overlayContext = runCatching {
+        val display = appContext.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            ?: return@runCatching appContext
+        appContext.createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+    }.getOrDefault(appContext)
+    private val windowManager = overlayContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val keyguard = appContext.getSystemService(android.app.KeyguardManager::class.java)
     private val power = appContext.getSystemService(android.os.PowerManager::class.java)
     private val touchOpacityLimit = appContext.getSystemService(android.hardware.input.InputManager::class.java)
@@ -143,18 +169,15 @@ class FloatingLyricsController(
     private fun show(line: String) {
         val black = store.floatingLyricsBlack
         val sizeSp = clampFloatingTextSizeSp(store.floatingLyricsTextSizeSp)
-        val topPx = floatingLyricsTopPx(
-            store.floatingLyricsTopFraction,
-            appContext.resources.displayMetrics.heightPixels,
-        )
-        val xPx = floatingLyricsXOffsetPx(
-            store.floatingLyricsHorizontalFraction,
-            appContext.resources.displayMetrics.widthPixels,
-        )
+        val metrics = windowManager.maximumWindowMetrics
+        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(floatingLyricsSystemInsets())
+        val safeWidth = floatingLyricsAvailableExtentPx(metrics.bounds.width(), insets.left, insets.right)
+        val safeHeight = floatingLyricsAvailableExtentPx(metrics.bounds.height(), insets.top, insets.bottom)
+        if (safeWidth <= 0 || safeHeight <= 0) { hide(); return }
         val tv = textView ?: createView().also { textView = it }
-        // 本轮（0127）第 13 条：WRAP_CONTENT 窗口下文字最大宽钳在
-        // 当前屏宽（旋转后跟着更新），长句在屏内截断。
-        val screenWidthPx = appContext.resources.displayMetrics.widthPixels
+        // WRAP_CONTENT stays inside the actual fitted content frame, including
+        // landscape cutouts and the stable Android navigation/status bar.
+        val screenWidthPx = safeWidth
         if (appliedMaxWidthPx != screenWidthPx) {
             tv.maxWidth = screenWidthPx
             appliedMaxWidthPx = screenWidthPx
@@ -172,7 +195,7 @@ class FloatingLyricsController(
         }
         if (appliedBlack != black) {
             tv.setTextColor(floatingLyricsTextArgb(black))
-            val density = appContext.resources.displayMetrics.density
+            val density = overlayContext.resources.displayMetrics.density
             tv.setShadowLayer(2f * density, 0f, density,
                 if (black) 0x99FFFFFF.toInt() else 0xAA000000.toInt())
             appliedBlack = black
@@ -181,6 +204,13 @@ class FloatingLyricsController(
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
             appliedSizeSp = sizeSp
         }
+        tv.measure(
+            View.MeasureSpec.makeMeasureSpec(safeWidth, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        if (tv.measuredHeight > safeHeight) { hide(); return }
+        val topPx = floatingLyricsSafeTopPx(store.floatingLyricsTopFraction, safeHeight, tv.measuredHeight)
+        val xPx = floatingLyricsSafeXPx(store.floatingLyricsHorizontalFraction, safeWidth, tv.measuredWidth)
         val p = params ?: return
         val alpha = floatingLyricsWindowAlpha(store.floatingLyricsOpacity, touchOpacityLimit)
         var layoutDirty = p.alpha != alpha
@@ -232,7 +262,7 @@ class FloatingLyricsController(
     private fun styledLine(line: String): CharSequence = line
 
     private fun createView(): TextView {
-        val tv = TextView(appContext).apply {
+        val tv = TextView(overlayContext).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -260,7 +290,10 @@ class FloatingLyricsController(
             // Android 12+ treats high-opacity overlays as obscuring touches,
             // even when marked not touchable. Respect the platform threshold.
             alpha = floatingLyricsWindowAlpha(store.floatingLyricsOpacity, touchOpacityLimit)
-            setFitInsetsTypes(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())
+            // TYPE_APPLICATION_OVERLAY is below critical system UI. Keep the
+            // stable status bar, navigation bar and cutout insets fitted; y=0
+            // means directly below the Android status area, not over its icons.
+            setFitInsetsTypes(floatingLyricsSystemInsets())
             setFitInsetsIgnoringVisibility(true)
         }
         return tv

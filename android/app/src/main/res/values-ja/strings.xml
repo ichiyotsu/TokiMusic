@@ -117,14 +117,14 @@
     <string name="settings_live_lyrics_desc">再生中の歌詞を通知欄にサイレント表示します。通知の許可が必要です。ロック画面、一時停止中、歌詞がない場合は表示しません。</string>
     <string name="settings_floating_lyrics">ステータスバー歌詞</string>
     <string name="settings_floating_customize">ステータスバー歌詞の調整</string>
-    <string name="settings_floating_status_bar_desc">歌詞は Android のステータスバーの下に表示されます。ステータスバーを覆わず、タッチ操作も妨げません。</string>
+    <string name="settings_floating_status_bar_desc">最上部に設定すると、歌詞は Android のステータスバーのすぐ下に表示されます。システムアイコンやタッチ操作を妨げません。</string>
     <string name="settings_floating_opacity">不透明度</string>
     <string name="settings_floating_no_permission">オーバーレイ権限がないため、フローティング歌詞をオンにできません</string>
     <string name="settings_floating_color">色</string>
     <string name="settings_color_white">白</string>
     <string name="settings_color_black">黒</string>
     <string name="settings_floating_size">サイズ</string>
-    <string name="settings_floating_position_hint">位置：下のプレビューでドラッグすると、離した場所に歌詞が固定されます（フローティングウィンドウ自体はドラッグできません）</string>
+    <string name="settings_floating_position_hint">位置：プレビュー内でドラッグして調整します。歌詞は安全な表示範囲に収まります（フローティングウィンドウ自体はドラッグできません）。</string>
     <string name="settings_floating_preview">フローティング歌詞プレビュー</string>
 
     <!-- 設定 · QRログイン -->

@@ -126,6 +126,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.tokimusic.app.ui.theme.TokiPlayKey
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -191,10 +192,7 @@ import com.tokimusic.app.update.UpdateCheckResult
 import com.tokimusic.app.update.UpdateChecker
 import com.tokimusic.app.update.UpdatePrompt
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 import com.tokimusic.app.ui.components.TokiGlassDropdown
 import com.tokimusic.app.ui.components.dropdownRegionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -583,20 +581,26 @@ private fun LazyListScope.mainAccountSections(
                 else customUserId.ifBlank { defaultCustomId(vm.store.firstLoginMs, profile.uid) },
             )
         }
+        var avatarCropUri by remember { mutableStateOf<Uri?>(null) }
         val avatarPicker = rememberLauncherForActivityResult(
             ActivityResultContracts.PickVisualMedia(),
         ) { uri ->
-            if (uri != null) {
-                scope.launch {
-                    val path = saveProfileAvatar(context, uri)
-                    if (path != null) {
-                        vm.setCustomAvatarPath(path)
-                        Toast.makeText(context, context.getString(R.string.settings_avatar_changed), Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, context.getString(R.string.settings_avatar_change_failed), Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+            // Picking is only the beginning of an edit; the old avatar stays
+            // active until the user confirms a successfully encoded crop.
+            if (uri != null) avatarCropUri = uri
+        }
+        avatarCropUri?.let { uri ->
+            AvatarCropDialog(
+                uri = uri,
+                onDismiss = { avatarCropUri = null },
+                onSaved = { path ->
+                    val previous = customAvatarPath
+                    vm.setCustomAvatarPath(path)
+                    avatarCropUri = null
+                    scope.launch { deletePreviousProfileAvatar(context, previous, path) }
+                    Toast.makeText(context, context.getString(R.string.settings_avatar_changed), Toast.LENGTH_SHORT).show()
+                },
+            )
         }
         // 批次 B 第 8 项：头像卡同走面板主题玻璃底。
         val avatarSheetGlass = LocalTokiSheetGlass.current
@@ -947,20 +951,6 @@ private fun SubRow(
             )
         }
     }
-}
-
-/**
- * 0.1.13 第 18 项：把图片选择器挑到的头像拷进应用私有目录
- * （Tokinote 的 Attachments.copyImage 做法），返回绝对路径，失败返回 null。
- */
-suspend fun saveProfileAvatar(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-    runCatching {
-        val file = File(context.filesDir, "profile_avatar.jpg")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            file.outputStream().use { output -> input.copyTo(output) }
-        } ?: return@runCatching null
-        file.absolutePath
-    }.getOrNull()
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
@@ -1837,8 +1827,8 @@ private fun StatusBarLyricsControls(vm: AppViewModel, onUnavailable: () -> Unit)
         }
         // 歌词行按位置
         // 比例摆放；在画布上拖动即改上下/左右位置并落盘——
-        // 横向与真实窗口同几何：文字以画布中心为原点，按
-        // 比例 × 画布宽 / 2 偏移。
+        // 使用与实际窗口同一套安全边界公式：横向按可用剩余宽度，
+        // 纵向按安全区高度并限制整行不出界。
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
@@ -1858,9 +1848,18 @@ private fun StatusBarLyricsControls(vm: AppViewModel, onUnavailable: () -> Unit)
                 },
             contentAlignment = Alignment.TopCenter,
         ) {
+            val density = LocalDensity.current
+            var previewTextSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+            val previewWidthPx = with(density) { maxWidth.roundToPx() }
+            val previewHeightPx = with(density) { maxHeight.roundToPx() }
+            val previewXPx = com.tokimusic.app.player.floatingLyricsSafeXPx(horizontalFraction, previewWidthPx, previewTextSize.width)
+            val previewTopPx = com.tokimusic.app.player.floatingLyricsSafeTopPx(topFraction, previewHeightPx, previewTextSize.height)
             TokiText(
                 stringResource(R.string.settings_floating_preview),
-                Modifier.offset(x = maxWidth / 2 * horizontalFraction, y = 140.dp * topFraction),
+                Modifier.offset(
+                    x = with(density) { previewXPx.toDp() },
+                    y = with(density) { previewTopPx.toDp() },
+                ).onSizeChanged { previewTextSize = it },
                 color = (if (black) Color.Black else Color.White).copy(alpha = opacity),
                 fontSize = sizeSp.sp,
                 maxLines = 1,
