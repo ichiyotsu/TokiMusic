@@ -74,6 +74,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tokimusic.app.data.lyric.LyricLine
@@ -431,6 +432,47 @@ internal fun lyricFadeEdgePx(viewportHeightPx: Int, maxEdgePx: Float): Float =
 /** With blur off, past and upcoming rows share the same resting opacity. */
 internal fun lyricUnfocusedOpacity(distanceBlurEnabled: Boolean): Float = if (distanceBlurEnabled) .85f else .50f
 
+/** Current timed line and its immediate next line, with no placeholder text. */
+internal fun insInlineLyricIndices(lines: List<LyricLine>, positionMs: Long): List<Int> {
+    val active = YrcParser.activeLineIndex(lines, positionMs).coerceAtLeast(0)
+    return (active until minOf(active + 2, lines.size)).filter { lines[it].text.isNotBlank() }
+}
+
+@Composable
+internal fun InsInlineLyrics(
+    lines: List<LyricLine>,
+    position: State<Long>,
+    textColor: Color,
+    dimColor: Color,
+    distanceBlurEnabled: Boolean,
+    karaokeHighlight: Boolean,
+    metadataGap: Dp,
+) {
+    val active by remember(lines, position) {
+        derivedStateOf { YrcParser.activeLineIndex(lines, position.value) }
+    }
+    val indices by remember(lines, position) {
+        derivedStateOf { insInlineLyricIndices(lines, position.value) }
+    }
+    if (indices.isEmpty()) return
+    val reduceMotion = LocalReduceMotion.current
+    Column(Modifier.fillMaxWidth().padding(bottom = metadataGap),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (index in indices) key(index, lines[index].startMs) {
+            val line = lines[index]
+            LyricLineRow(
+                line = line, isActive = index == active, distance = lyricLineDistance(index, active, lines.size),
+                posState = position, showTranslation = false, showRomaji = false,
+                textColor = textColor, dimColor = dimColor,
+                fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.text, InterFamily) ?: InterFamily,
+                reduceMotion = reduceMotion, suppressDistanceBlur = !distanceBlurEnabled,
+                distanceBlurEnabled = distanceBlurEnabled, karaokeHighlight = karaokeHighlight,
+                compactInline = true,
+            )
+        }
+    }
+}
+
 /** 单行歌词：只有当前行订阅位置状态（50ms tick 只重组这一行）。 */
 @Composable
 private fun LyricLineRow(
@@ -455,6 +497,7 @@ private fun LyricLineRow(
     distanceBlurEnabled: Boolean = true,
     karaokeHighlight: Boolean = true,
     onSeek: (Long) -> Unit = {},
+    compactInline: Boolean = false,
 ) {
     val romaji = line.romaji?.takeIf { showRomaji && it.isNotBlank() }
     // Only the original has source-provided per-word timings.
@@ -530,10 +573,10 @@ private fun LyricLineRow(
         val smallColor = if (isActive || !distanceBlurEnabled) dimColor
             else textColor.copy(alpha = if (isPlayed) 0.3f else 0.4f)
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(vertical = if (compactInline) 0.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val primaryStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
+            val primaryStyle = if (compactInline) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
             val secondaryStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp)
             val measurePrimary: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { result ->
                 textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
@@ -545,10 +588,10 @@ private fun LyricLineRow(
                 fontWeight = FontWeight.Bold,
                 fontFamily = fontFamily,
                 color = if (romaji == null) mainColor else smallColor,
-                maxLines = Int.MAX_VALUE,
-                overflow = TextOverflow.Clip,
+                maxLines = if (compactInline) 2 else Int.MAX_VALUE,
+                overflow = if (compactInline) TextOverflow.Ellipsis else TextOverflow.Clip,
                 modifier = Modifier.fillMaxWidth(),
-                onTextLayout = if (romaji == null) measurePrimary else null,
+                onTextLayout = if (romaji == null && !compactInline) measurePrimary else null,
             )
             if (romaji != null) TokiText(
                 romaji,
@@ -577,7 +620,7 @@ private fun LyricLineRow(
         // 第六轮第 27 项：点歌词行跳到行首（行级跳转，第五轮第 6 项）——
         // 但只有文本区可点（实宽 + 8dp 容差）；右侧空白留给父级手势，
         // 不再整行接点击。无水波纹，避免破坏歌词排版。
-        if (textWidthPx > 0) {
+        if (!compactInline && textWidthPx > 0) {
             // Measure after the text. A normal sibling with the previous row height would
             // keep the Box at that height forever when translation or romaji is switched off.
             Box(Modifier.matchParentSize()) {

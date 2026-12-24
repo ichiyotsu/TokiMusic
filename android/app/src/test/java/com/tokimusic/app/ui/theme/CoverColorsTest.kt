@@ -48,6 +48,23 @@ class CoverColorsTest {
     }
 
     @Test
+    fun insGradientUsesResolvedArtworkWhileControlPaletteAndFallbackFollowDisplayMode() {
+        for (artwork in listOf(coverColorsFromPixels(intArrayOf(0xFF808080.toInt())),
+            coverColorsFromPixels(intArrayOf(0xFFFF0000.toInt())))) {
+            val dark = coverColorsForDisplay(artwork, lightMode = false).copy(insArtworkPalette = artwork)
+            val light = coverColorsForDisplay(artwork, lightMode = true).copy(insArtworkPalette = artwork)
+            assertEquals(artwork, dark.gradientForIns())
+            assertEquals(artwork, light.gradientForIns())
+            assertEquals(coverColorsForDisplay(artwork, lightMode = true).top, light.top)
+            assertEquals(detailCoverThemeFor(coverColorsForDisplay(artwork, lightMode = true), true), detailCoverThemeFor(light, true))
+        }
+        val missing = CoverColorsFallback
+        assertEquals(missing, missing.gradientForIns())
+        val neutral = coverColorsForDisplay(coverColorsFromPixels(intArrayOf(0xFF808080.toInt())), lightMode = true)
+        assertEquals(neutral, neutral.gradientForIns())
+    }
+
+    @Test
     fun modeMappingDoesNotChangeChromaticOrMissingArtwork() {
         val vivid = coverColorsFromPixels(intArrayOf(0xFFFF0000.toInt()))
         val missing = coverColorsFromPixels(IntArray(0))

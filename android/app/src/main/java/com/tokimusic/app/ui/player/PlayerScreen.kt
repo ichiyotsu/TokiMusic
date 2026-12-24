@@ -847,8 +847,10 @@ fun PlayerScreen(
     // 详情页同口径）：标题/副行走色板 title，操作钮底走容器强档，
     // 不再按封面亮度二值黑/白。背景渐变仍是封面取色渐变本身。
     val playerTheme = detailCoverThemeFor(coverColors, lightMode = !LocalDarkTheme.current)
-    val onCover = playerTheme.title
-    val onCoverDim = playerTheme.titleDim
+    val gradientColors = if (fullBleedCover) coverColors.gradientForIns() else coverColors
+    val gradientTheme = detailCoverThemeFor(gradientColors, lightMode = !LocalDarkTheme.current)
+    val onCover = gradientTheme.title
+    val onCoverDim = gradientTheme.titleDim
     val buttonBg = playerTheme.containerStrong.copy(alpha = 0.55f)
     // 第 13 项的播放键圆角动画已随控制簇搬进 PlayerControlCluster。
     // 第五轮第 20(a) 项：封面圆角随视图切换插值（大封面 20dp ↔ 迷你 12dp，
@@ -867,7 +869,7 @@ fun PlayerScreen(
     val density = LocalDensity.current
     var panelHeightPx by remember { mutableIntStateOf(0) }
     var lyricsBottomFraction by remember { mutableFloatStateOf(0.6f) }
-    val bottomFadeColor = coverColors.colorAt(lyricsBottomFraction)
+    val bottomFadeColor = gradientColors.colorAt(lyricsBottomFraction)
     // 第 11 项：点空白区域返回。根布局接点击；封面/歌词区与控制区各放
     // 一个无操作点击屏蔽，点它们不返回（按钮/滑块/歌词滚动照常）。
     val blankBack = remember { MutableInteractionSource() }
@@ -938,7 +940,7 @@ fun PlayerScreen(
                 // 0.1.13 第 3 项：暂停时逐字轮询降频。
                 isPlaying = state.isPlaying,
                 songKey = state.current?.let { Triple(it.source, it.sourceId, it.id) },
-                coverColors = coverColors,
+                coverColors = gradientColors,
                 textColorOverride = textOverride,
                 dimColorOverride = dimOverride,
                 // The lyrics panel already supplies its own backdrop.
@@ -1372,7 +1374,7 @@ fun PlayerScreen(
             },
     ) {
         Box(
-            Modifier.fillMaxSize().background(coverColors.toBrush())
+            Modifier.fillMaxSize().background(gradientColors.toBrush())
                 .onSizeChanged { panelHeightPx = it.height },
         )
         // The Ins full-bleed artwork keeps its single background layer as the queue moves independently.
@@ -2056,21 +2058,23 @@ private fun PlayerControlCluster(
     val playTint = keyTheme?.accentOn ?: TokiPlayKeyIcon
     // 标题/进度条走主题色（第 7 项）：标题用色板 title（带色相
     // 浅字）、进度条 thumb/已播段用 accent，未播段 accent 淡版。
-    val titleColor = keyTheme?.title ?: onCover
-    val titleDimColor = keyTheme?.titleDim ?: onCoverDim
+    // Text is contrasted against the actual Ins background; button colors still use keyTheme.
+    val titleColor = if (insTransport) onCover else keyTheme?.title ?: onCover
+    val titleDimColor = if (insTransport) onCoverDim else keyTheme?.titleDim ?: onCoverDim
     val sliderAccent = keyTheme?.accent ?: onCover
     // The controls sit in the lower part of the rendered cover gradient.
     // A light app theme can still have dark artwork behind the seek bar.
-    val sliderBackdrop = coverColors?.colorAt(0.72f) ?: MaterialTheme.colorScheme.surface
+    val sliderBackdrop = (if (insTransport) coverColors?.gradientForIns() else coverColors)?.colorAt(0.72f) ?: MaterialTheme.colorScheme.surface
     val sliderColors = remember(sliderAccent, sliderBackdrop) {
         val thumb = playerColorWithContrast(sliderAccent, sliderBackdrop, 7f)
         val active = playerColorWithContrast(lerp(sliderAccent, sliderBackdrop, 0.18f), sliderBackdrop, 4.5f)
         val inactive = playerColorWithContrast(lerp(sliderBackdrop, active, 0.48f), sliderBackdrop, 2.25f)
         PlayerSeekColors(active, inactive, thumb)
     }
+    val clusterGap = if (compactControls) 4.dp else 10.dp
     Column(
         Modifier.clickable(interactionSource = shield, indication = null) {},
-        verticalArrangement = Arrangement.spacedBy(if (compactControls) 4.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(clusterGap),
     ) {
     // 0.1.13 第 13 项：标题行（迷你条 / 大标题）用 AnimatedContent
     // 切换——迷你条淡入 + 从 0.94 放大（封面“缩到左下”的落点），
@@ -2117,8 +2121,8 @@ private fun PlayerControlCluster(
                     )
             if (insTransport) {
                 InsSongTitleBlock(
-                    vm, song, playbackPosition, titleModifier, titleColor, titleDimColor,
-                    onShowQueue, queueOpen,
+                    vm, song, state.isPlaying, titleModifier, titleColor, titleDimColor,
+                    openPlayerArtist, onShowQueue, queueOpen, clusterGap,
                 )
             } else {
                 SongTitleBlock(
@@ -2484,36 +2488,49 @@ internal fun marqueeWrappedOffset(offsetPx: Float, cyclePx: Float): Float {
 // 本轮（0128）第 6 条：时序改无缝循环——双份标题 + 偏移绕回，
 // 回到首字处停 1s 再滚，不再有旧时序的「停 3s 后硬跳回」。
 // 歌手行不带淡边，保持 basicMarquee 原样。
-@OptIn(ExperimentalFoundationApi::class)
-internal fun insPlayerQueueTitle(songTitle: String, artistText: String): String =
-    artistText.trim().takeIf(String::isNotEmpty)?.let { "$songTitle · $it" } ?: songTitle
+/** Main player metadata is identical in Toki and Ins, independent of current lyrics. */
+internal fun playerTitleMetadata(song: Song): Pair<String, String> = song.name to song.artistText
 
 @Composable
 private fun InsSongTitleBlock(
     vm: AppViewModel,
     song: Song,
-    playbackPosition: MutableLongState,
+    isPlaying: Boolean,
     modifier: Modifier,
     textColor: Color,
     dimColor: Color,
+    onOpenArtist: (Long) -> Unit,
     onOpenQueue: () -> Unit,
     queueOpen: Boolean,
+    metadataGap: Dp,
 ) {
     val lyricDocument by vm.playerTitleLyricDocument.collectAsState()
     val lyrics = lyricDocument.takeIf { it?.first == lyricDocumentKey(song) }?.second.orEmpty()
-    val offsetMs = vm.store.lyricTimingOffsetMs
-    val currentLine by remember(lyrics, song.name, playbackPosition, offsetMs) {
-        derivedStateOf { miniPlayerLyricText(lyrics, playbackPosition.longValue + offsetMs, song.name) }
+    Column(modifier) {
+        if (lyrics.isNotEmpty()) {
+            // Match full-page lyric polling and use the same timed word/focus renderer.
+            val position = rememberPlaybackPosition(
+                vm, lyricDocumentKey(song), isPlaying, playingIntervalMs = 50L, pausedIntervalMs = 1_000L,
+            )
+            val offsetMs = vm.store.lyricTimingOffsetMs
+            val effectivePosition = remember(position, offsetMs) {
+                derivedStateOf { position.longValue + offsetMs }
+            }
+            InsInlineLyrics(
+                lyrics, effectivePosition, textColor, dimColor,
+                distanceBlurEnabled = vm.store.lyricDistanceBlur,
+                karaokeHighlight = vm.store.karaokeHighlight,
+                metadataGap = metadataGap,
+            )
+        }
+        SongTitleBlock(song, textColor = textColor, dimColor = dimColor,
+            onOpenArtist = onOpenArtist, onOpenQueue = onOpenQueue, queueOpen = queueOpen)
     }
-    SongTitleBlock(
-        song, modifier, textColor, dimColor,
-        onOpenQueue = onOpenQueue, queueOpen = queueOpen,
-        titleText = currentLine, secondaryText = insPlayerQueueTitle(song.name, song.artistText),
-    )
 }
 
 @Composable
-private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f), onOpenArtist: ((Long) -> Unit)? = null, onOpenQueue: (() -> Unit)? = null, queueOpen: Boolean = false, titleText: String = song.name, secondaryText: String = song.artistText) {
+private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor: Color = Color.White, dimColor: Color = Color.White.copy(alpha = 0.7f), onOpenArtist: ((Long) -> Unit)? = null, onOpenQueue: (() -> Unit)? = null, queueOpen: Boolean = false) {
+    val (titleText, secondaryText) = playerTitleMetadata(song)
     var titleTextWidthPx by remember { mutableIntStateOf(0) }
     var titleBoxWidthPx by remember { mutableIntStateOf(0) }
     val titleOverflow = titleTextWidthPx > 0 && titleBoxWidthPx > 0 && titleTextWidthPx > titleBoxWidthPx

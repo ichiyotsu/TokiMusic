@@ -23,7 +23,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** 播放器背景：封面取色的暖渐变（上浅下深）。 */
-data class CoverColors(val top: Color, val bottom: Color) {
+data class CoverColors(
+    val top: Color,
+    val bottom: Color,
+    // Only the expanded phone Ins player opts into this native sampled gradient.
+    internal val insArtworkPalette: CoverColors? = null,
+) {
+    internal fun gradientForIns(): CoverColors = insArtworkPalette ?: this
     fun toBrush(): Brush = Brush.verticalGradient(listOf(top, bottom))
 
     /**
@@ -337,7 +343,7 @@ fun detailCoverThemeFor(coverColors: CoverColors, lightMode: Boolean): DetailCov
     val theme = detailCoverTheme(coverColors.top, coverColors.bottom, lightMode)
     // Chromatic artwork gradients stay dark even in light mode; only the
     // light neutral gradient needs a different foreground on the player.
-    return if (coverColors == lightMonochrome) theme.copy(
+    return if (coverColors.top == lightMonochrome.top && coverColors.bottom == lightMonochrome.bottom) theme.copy(
         title = theme.onContainer,
         titleDim = theme.onContainer.copy(alpha = 0.78f),
     ) else theme
@@ -542,7 +548,10 @@ internal fun coverColorsForDisplay(colors: CoverColors, lightMode: Boolean): Cov
 
 /** A mode switch only remaps neutral covers; returning to artwork uses its existing palette. */
 @Composable
-fun rememberCoverColors(songId: Long, picUrl: String, placeholderUrl: String = ""): CoverColors {
+fun rememberCoverColors(
+    songId: Long, picUrl: String, placeholderUrl: String = "",
+    retainInsArtworkPalette: Boolean = false,
+): CoverColors {
     val lightMode = !LocalDarkTheme.current
     val context = LocalContext.current
     val imageLoader = context.imageLoader
@@ -552,10 +561,11 @@ fun rememberCoverColors(songId: Long, picUrl: String, placeholderUrl: String = "
     // Remote artwork is keyed by URL, including across different songs on an album.
     // Local artwork still follows its item identity since a content path may be mutable.
     val localItemKey = if (cache == null) songId else null
-    var colors by remember(imageLoader, localItemKey, picUrl, placeholderUrl) {
+    var sample by remember(imageLoader, localItemKey, picUrl, placeholderUrl) {
         // A different-size URL from details should not flash neutral while refreshing.
         val hinted = if (isCacheableArtwork(placeholderUrl)) artworkCache(imageLoader).peek(placeholderUrl) else null
-        mutableStateOf(if (picUrl.isBlank()) CoverColorsFallback else cache?.peek(picUrl) ?: hinted ?: darkMonochrome)
+        val initialArtwork = if (picUrl.isBlank()) null else cache?.peek(picUrl) ?: hinted
+        mutableStateOf((initialArtwork ?: if (picUrl.isBlank()) CoverColorsFallback else darkMonochrome) to (initialArtwork != null))
     }
     LaunchedEffect(imageLoader, localItemKey, picUrl, placeholderUrl) {
         if (picUrl.isBlank()) return@LaunchedEffect
@@ -564,7 +574,11 @@ fun rememberCoverColors(songId: Long, picUrl: String, placeholderUrl: String = "
         } else {
             extractCoverColors(picUrl, context, imageLoader)
         }
-        if (actual != null) colors = actual
+        if (actual != null) sample = actual to true
     }
-    return coverColorsForDisplay(colors, lightMode)
+    val displayed = coverColorsForDisplay(sample.first, lightMode)
+    // Keep all normal display/control colors unchanged, attaching an independent
+    // gradient only for resolved artwork. Missing/loading colors use the old fallback.
+    return if (retainInsArtworkPalette && sample.second) displayed.copy(insArtworkPalette = sample.first)
+        else displayed
 }

@@ -222,7 +222,7 @@ fun PlayerSheet(
         // 无当前歌曲时展开目标态仍给 PlayerScreen 的空态页（与旧
         // 页面形态一致）；collapsed 无 MiniPlayer、不画任何东西。
         if (expanded) {
-            Box(Modifier.fillMaxSize().background(coverColors.toBrush())) {
+            Box(Modifier.fillMaxSize().background(coverColors.gradientForIns().toBrush())) {
                 PlayerScreen(
                     vm,
                     onBack = { onExpandedChange(false) },
@@ -420,7 +420,7 @@ fun PlayerSheet(
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer { alpha = playerBackdropAlpha(progress.value) }
-                    .background(coverColors.toBrush()),
+                    .background(coverColors.gradientForIns().toBrush()),
             )
             // Mini 内容层（锚容器左上，0-0.3 快退；p≥0.5 不组合）。
             if (miniComposed) {

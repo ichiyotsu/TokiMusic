@@ -9,9 +9,21 @@ import org.junit.Test
  * 本轮（0127）第 11 条：MiniPlayer 第一行实时歌词的回退规则。
  */
 class MiniPlayerLyricTextTest {
-    @Test fun insQueueIdentityContainsTitleAndArtistWithoutAnEmptySeparator() {
-        assertEquals("Song · Artist", insPlayerQueueTitle("Song", " Artist "))
-        assertEquals("Song", insPlayerQueueTitle("Song", " "))
+    @Test fun playerMetadataKeepsSongAndArtistSeparateRegardlessOfLyrics() {
+        val song = com.tokimusic.app.data.model.Song(1, "Song",
+            listOf(com.tokimusic.app.data.model.Artist(1, "Artist")))
+        assertEquals("Song" to "Artist", playerTitleMetadata(song))
+        assertEquals("Song" to "", playerTitleMetadata(song.copy(artists = emptyList())))
+    }
+
+    @Test fun insShowsCurrentAndNextTimedRowsWithoutFabricatingBlanks() {
+        assertEquals(listOf(0, 1), insInlineLyricIndices(lines, 500))
+        assertEquals(listOf(0, 1), insInlineLyricIndices(lines, 1_000))
+        assertEquals(listOf(1), insInlineLyricIndices(lines, 5_000))
+        assertEquals(emptyList<Int>(), insInlineLyricIndices(lines, 9_000))
+        assertEquals(emptyList<Int>(), insInlineLyricIndices(emptyList(), 0))
+        val three = listOf(line(1_000, "one"), line(5_000, "two"), line(9_000, "three"))
+        assertEquals(listOf(1, 2), insInlineLyricIndices(three, 5_000))
     }
 
     private fun line(startMs: Long, text: String) =

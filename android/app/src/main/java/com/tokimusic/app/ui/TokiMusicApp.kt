@@ -439,7 +439,10 @@ fun TokiMusicApp(
         // 渐变（盖住 28dp 条带与底部圆角外的条带），状态栏图标深浅也跟随
         // 它；PlayerScreen 复用同一份取色，不再各自取色。
         val playerSong = playerState.current
-        val playerCoverColors = rememberCoverColors(playerSong?.id ?: 0L, playerSong?.picUrl ?: "")
+        val playerCoverColors = rememberCoverColors(
+            playerSong?.id ?: 0L, playerSong?.picUrl ?: "",
+            retainInsArtworkPalette = !pad && vm.store.playerTheme.isIns,
+        )
         // 2026-12-11 第 1 项：当前详情页（歌单/歌手/专辑，含 QQ）上报
         // 的封面取色，按 pageKey 对账——只有与当前最上层详情页同键的
         // 上报才生效，离开详情页（键变空/变 tab）自动恢复原样。顶栏
@@ -501,7 +504,7 @@ fun TokiMusicApp(
         }
         val statusBarFallback = when {
             showSettings -> tokiPageColor()
-            showPlayer && playerSong != null -> playerCoverColors.top
+            showPlayer && playerSong != null -> playerCoverColors.gradientForIns().top
             !topDetailHeaderVisible -> detailCoverReport?.takeIf { it.first == currentDetailKey }?.second?.top
                 ?: tokiPageColor()
             else -> tokiPageColor()
