@@ -1,5 +1,7 @@
 package com.tokimusic.app.ui.player
 
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import com.tokimusic.app.ui.theme.LocalGlassVisualization
 import com.tokimusic.shared.player.PadPlayerLayout
 import com.tokimusic.shared.player.PadPlayerMainLayout
 import android.content.Intent
@@ -157,6 +159,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -326,6 +329,7 @@ fun MiniPlayer(
     faintShadow: Boolean = false,
     onSurfaceBounds: ((Rect) -> Unit)? = null,
     onArtworkBounds: ((Rect) -> Unit)? = null,
+    onMetadataBounds: ((Rect) -> Unit)? = null,
 ) {
     val song = state.current ?: return
     val playbackPosition = rememberPlaybackPosition(
@@ -367,6 +371,7 @@ fun MiniPlayer(
                 .then(
                     when {
                         faintShadow -> com.tokimusic.app.ui.theme.tokiFaintShadowModifier(1f, shape, detailChrome = true)
+                        !LocalGlassVisualization.current.samplesBlur -> Modifier.tokiSolidChromeShadow(shape)
                         !dark -> Modifier.shadow(2.dp, shape, clip = false)
                         else -> Modifier
                     },
@@ -691,6 +696,7 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
                     .statusBarsPadding().padding(top = PopupEdgeInset)
                     .fillMaxHeight(0.72f)
                     .predictiveBackTransform(predictiveState)
+                    .tokiSolidChromeShadow(RoundedCornerShape(PopupCornerRadius))
                     .clip(RoundedCornerShape(PopupCornerRadius))
                     .tokiContentGlassMiniPlayer(hazeState, proVeil)
                     .background(proSurface)
@@ -721,6 +727,7 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
             // 手机：顶部半屏面板形态不变（0128），仅换同款玻璃底 + 拖柄。
             Box(
                 Modifier.fillMaxWidth().fillMaxHeight(0.5f).align(Alignment.TopCenter)
+                    .tokiSolidChromeShadow(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                     .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                     .tokiContentGlassMiniPlayer(hazeState, proVeil)
                     .background(proSurface)
@@ -789,6 +796,10 @@ fun PlayerScreen(
     // padding）布局高、onBigCoverSizePx 回报大封面布局边长——三者
     // 供 sheet 解析计算 overlay 轨迹终点（量测缓存，见 PlayerSheet）。
     coverOverlayActive: Boolean = false,
+    sheetCoverAlpha: (() -> Float)? = null,
+    sheetTitleAlpha: (() -> Float)? = null,
+    onSheetCoverBounds: ((Rect) -> Unit)? = null,
+    onSheetTitleBounds: ((Rect) -> Unit)? = null,
     // sheet 形态在 hazeSource 子树外：歌词磨砂带采样到的会是底层
     // 页而非本页渐变（MiniPlayerPro 同款伪影，见其注释），故 sheet
     // 形态关磨砂带、只留颜色渐变淡出；Pad 页面形态照常。
@@ -977,6 +988,20 @@ fun PlayerScreen(
     }
     // The cover and lyrics pages share one artwork/title transition.
     var playerRootTopLeft by remember { mutableStateOf(Offset.Zero) }
+    // Keep coordinates out of snapshot state; the local rectangle remains stable even
+    // while PlayerSheet moves and scales its full-size content layer.
+    val sheetCoordinateRoot = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun reportSheetBounds(child: LayoutCoordinates, report: ((Rect) -> Unit)?, preserveSize: Boolean) {
+        val root = sheetCoordinateRoot[0] ?: return
+        if (report == null || !root.isAttached || !child.isAttached) return
+        val local = root.localBoundingBoxOf(child, clipBounds = false)
+        if (local.width <= 0f || local.height <= 0f) return
+        if (preserveSize) {
+            val hw = child.size.width / 2f
+            val hh = child.size.height / 2f
+            report(Rect(local.center.x - hw, local.center.y - hh, local.center.x + hw, local.center.y + hh))
+        } else report(local)
+    }
     // Landscape Pad keeps its split layout; only the incoming artwork travels into that layout.
     var padArtworkTarget by remember { mutableStateOf<Rect?>(null) }
     val padArtworkProgress = remember(padArtworkOrigin) { Animatable(if (padArtworkOrigin == null) 1f else 0f) }
@@ -1378,7 +1403,10 @@ fun PlayerScreen(
     // 视觉（见根 Box 末尾的飞行覆盖层），其余元素仍走原过渡。
     Box(
         Modifier.fillMaxSize()
-            .onGloballyPositioned { playerRootTopLeft = it.positionInRoot() }
+            .onGloballyPositioned {
+                playerRootTopLeft = it.positionInRoot()
+                sheetCoordinateRoot[0] = it
+            }
             .clickable(interactionSource = blankBack, indication = null) {
                 when {
                     queueOpen -> onQueueStageChange(queueStage.collapse())
@@ -1397,7 +1425,8 @@ fun PlayerScreen(
             AsyncImage(
                 model = song.picUrl, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.5f)
-                    .insCoverArtworkFade(),
+                    .insCoverArtworkFade()
+                    .then(if (sheetCoverAlpha != null) Modifier.graphicsLayer { alpha = sheetCoverAlpha() } else Modifier),
             )
         }
         BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -1587,6 +1616,10 @@ fun PlayerScreen(
                                             onClick = { onQueueStageChange(PlayerQueueStage.Closed); playerView = PlayerView.Lyrics },
                                             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp).alpha(1f - backdropStrength),
                                             coverHidden = coverFlightActive || coverOverlayActive,
+                                            coverAlpha = sheetCoverAlpha,
+                                            onCoverCoordinates = if (onSheetCoverBounds != null) {
+                                                { coords -> reportSheetBounds(coords, onSheetCoverBounds, preserveSize = true) }
+                                            } else null,
                                             isPlaying = state.isPlaying,
                                             onCoverBounds = { raw ->
                                                 bigCoverRect = Rect(
@@ -1625,6 +1658,10 @@ fun PlayerScreen(
                                             coverColors = coverColors,
                                             playbackPosition = playbackPosition,
                                             titleHidden = coverFlightActive,
+                                            sheetTitleAlpha = sheetTitleAlpha,
+                                            onTitleCoordinates = if (onSheetTitleBounds != null) {
+                                                { coords -> reportSheetBounds(coords, onSheetTitleBounds, preserveSize = false) }
+                                            } else null,
                                             onTitleBounds = { raw ->
                                                 controlTitleRect = Rect(
                                                     raw.left - playerRootTopLeft.x, raw.top - playerRootTopLeft.y,
@@ -1824,6 +1861,8 @@ private fun PlayerCoverArt(
     // 边界回报（onCoverBounds，窗口坐标 px）；onCoverSizePx 回报布局
     // 边长（不受祖先 graphicsLayer 缩放影响，sheet 轨迹终点量测用）。
     coverHidden: Boolean = false,
+    coverAlpha: (() -> Float)? = null,
+    onCoverCoordinates: ((LayoutCoordinates) -> Unit)? = null,
     isPlaying: Boolean = true,
     onCoverBounds: ((Rect) -> Unit)? = null,
     onCoverSizePx: ((Int) -> Unit)? = null,
@@ -1849,14 +1888,19 @@ private fun PlayerCoverArt(
         Box(
             Modifier.aspectRatio(1f)
                 .then(if (coverHidden) Modifier.alpha(0f) else Modifier)
-                .graphicsLayer { scaleX = pauseScale; scaleY = pauseScale }
+                .graphicsLayer {
+                    scaleX = pauseScale
+                    scaleY = pauseScale
+                    alpha = if (coverHidden) 0f else coverAlpha?.invoke() ?: 1f
+                }
                 .shadow(24.dp, RoundedCornerShape(coverCorner), clip = false)
                 .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(coverCorner))
                 .clip(RoundedCornerShape(coverCorner))
                 .pressScale(coverPress)
                 .then(
-                    if (onCoverBounds != null || onCoverSizePx != null) {
+                    if (onCoverBounds != null || onCoverSizePx != null || onCoverCoordinates != null) {
                         Modifier.onGloballyPositioned {
+                            onCoverCoordinates?.invoke(it)
                             onCoverBounds?.invoke(it.boundsInRoot())
                             onCoverSizePx?.invoke(it.size.width)
                         }
@@ -2052,6 +2096,8 @@ private fun PlayerControlCluster(
     titleHidden: Boolean = false,
     showLyricsAction: Boolean = true,
     onTitleBounds: ((Rect) -> Unit)? = null,
+    sheetTitleAlpha: (() -> Float)? = null,
+    onTitleCoordinates: ((LayoutCoordinates) -> Unit)? = null,
 ) {
     val shield = remember { MutableInteractionSource() }
     // 三键配色：封面主题色（详情页同款莫奈色板）+ 半透明 veil
@@ -2141,9 +2187,13 @@ private fun PlayerControlCluster(
             }
             val titleModifier = Modifier.weight(1f)
                     .then(if (titleHidden) Modifier.alpha(0f) else Modifier)
+                    .then(if (sheetTitleAlpha != null) Modifier.graphicsLayer { alpha = sheetTitleAlpha() } else Modifier)
                     .then(
-                        if (onTitleBounds != null) {
-                            Modifier.onGloballyPositioned { onTitleBounds(it.boundsInRoot()) }
+                        if (onTitleBounds != null || onTitleCoordinates != null) {
+                            Modifier.onGloballyPositioned {
+                                onTitleCoordinates?.invoke(it)
+                                onTitleBounds?.invoke(it.boundsInRoot())
+                            }
                         } else {
                             Modifier
                         },

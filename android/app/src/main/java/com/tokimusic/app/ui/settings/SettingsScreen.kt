@@ -232,14 +232,15 @@ private fun SettingsSubCard(
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     radioSelected: Boolean? = null,
+    locked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = detailListRowShape(position)
     val modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
     val scheme = MaterialTheme.colorScheme
     val colors = CardDefaults.cardColors(
-        containerColor = scheme.surfaceContainer,
-        contentColor = scheme.onSurface,
+        containerColor = if (locked) scheme.surfaceContainerLow else scheme.surfaceContainer,
+        contentColor = if (locked) scheme.onSurfaceVariant else scheme.onSurface,
     )
     val rowContent: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
@@ -1033,7 +1034,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
         val scrobble by vm.scrobbleEnabled.collectAsState()
         val context = LocalContext.current
         val previewMessage = stringResource(R.string.settings_feature_testing)
-        SettingsSubCard(onClick = { Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show() }) {
+        SettingsSubCard(
+            locked = PreviewFeatureLocks.scrobbleLocked,
+            onClick = if (PreviewFeatureLocks.scrobbleLocked) null else ({
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            }),
+        ) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TokiSwitch(
@@ -1069,9 +1075,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
         val context = LocalContext.current
         val algorithm by vm.algorithmRecommendEnabled.collectAsState()
         val previewMessage = stringResource(R.string.settings_feature_testing)
-        SettingsSubCard(onClick = {
-            Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
-        }) {
+        SettingsSubCard(
+            locked = PreviewFeatureLocks.algorithmLocked,
+            onClick = if (PreviewFeatureLocks.algorithmLocked) null else ({
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            }),
+        ) {
             Row(
                 Modifier.fillMaxWidth().height(64.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2116,13 +2125,15 @@ private fun SourceRow(
         // Users may enable public content or disable an already enabled source
         // independently of account authentication, including entering/leaving local mode.
         canToggle = !maintenance,
+        locked = maintenance,
         onToggle = onToggle,
         icon = {
+            val tint = if (maintenance) MaterialTheme.colorScheme.onSurfaceVariant else iconTint
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(iconTint.copy(alpha = 0.15f)),
+                Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(iconRes), contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
+                Icon(painterResource(iconRes), contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
             }
         },
     ) {

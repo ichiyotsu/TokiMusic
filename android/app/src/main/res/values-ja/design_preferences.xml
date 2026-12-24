@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_glass_visualization">ビジュアライゼーション</string>
-    <string name="settings_glass_visualization_hint">外側のガラスの色の濃さを調整します。詳細ページとミニプレーヤーには適用されません。</string>
+    <string name="settings_glass_visualization_hint">外側のガラス、ミニプレーヤー、小見出しのぼかしと色の濃さを調整します。100%では単色になり、詳細ページは変更されません。</string>
     <string name="settings_glass_visualization_percent">%1$d%%</string>
     <string name="design_theme_group">テーマ</string>
     <string name="design_accent">アクセントカラー</string>

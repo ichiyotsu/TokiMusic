@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_glass_visualization">可视化</string>
-    <string name="settings_glass_visualization_hint">调整主玻璃层色罩浓度。详情页与迷你播放器不受影响。</string>
+    <string name="settings_glass_visualization_hint">调整主玻璃、迷你播放器和小标题的模糊及色罩。100%为纯色；详情页保持原样。</string>
     <string name="settings_glass_visualization_percent">%1$d%%</string>
     <string name="design_theme_group">主题</string>
     <string name="design_accent">主色调</string>

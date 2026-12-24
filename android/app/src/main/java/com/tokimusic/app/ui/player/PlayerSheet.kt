@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.player
 
+import com.tokimusic.app.ui.theme.LocalGlassVisualization
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
@@ -10,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -47,6 +51,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import coil.compose.AsyncImage
 import com.tokimusic.app.player.PlayerState
 import com.tokimusic.app.ui.AppViewModel
@@ -59,13 +66,15 @@ import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.playerSheetScrubTarget
-import com.tokimusic.app.ui.theme.coverTrajectoryRect
+import com.tokimusic.app.ui.theme.playerMorphRect
+import com.tokimusic.app.ui.theme.playerMorphContentAlpha
+import com.tokimusic.app.ui.theme.playerMorphCoverHandoff
+import com.tokimusic.app.ui.theme.windowAlpha
 import com.tokimusic.app.ui.theme.easeOutCubic
 import com.tokimusic.app.ui.theme.miniContentAlpha
 import com.tokimusic.app.ui.theme.playerBackdropAlpha
 import com.tokimusic.app.ui.theme.playerDragProgress
 import com.tokimusic.app.ui.theme.expandedPlayerStaysOpen
-import com.tokimusic.app.ui.theme.playerContentAlpha
 import com.tokimusic.app.ui.theme.smoothstep
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Job
@@ -158,6 +167,7 @@ fun PlayerSheet(
     val statusInsetPx = WindowInsets.statusBars.getTop(density)
     val statusInset = with(density) { statusInsetPx.toDp() }
     val lightMode = !LocalDarkTheme.current
+    val solidChrome = !detailShadow && !LocalGlassVisualization.current.samplesBlur
     val pendingVelocity = remember { PendingVelocity() }
     val scrubSuppressUntilMs = remember { longArrayOf(0L) }
     // 锚点可保存：进程重建后 playerView（rememberSaveable）若是
@@ -166,6 +176,12 @@ fun PlayerSheet(
     val coverAnchor = PlayerCoverAnchor.valueOf(coverAnchorName)
     var clusterHeightPx by remember { mutableIntStateOf(0) }
     var bigCoverSizePx by remember { mutableIntStateOf(0) }
+    // Destination bounds are measured in the unscaled full-player coordinate space.
+    // Cache them while the player is open so the very first reverse frame uses the same endpoint.
+    var measuredCover by remember { mutableStateOf<Rect?>(null) }
+    var measuredTitle by remember { mutableStateOf<Rect?>(null) }
+    var miniTitleLocal by remember { mutableStateOf<Rect?>(null) }
+    val ins = vm.store.playerTheme.isIns
     val pressInteraction = remember { MutableInteractionSource() }
     val pressed by pressInteraction.collectIsPressedAsState()
     val pressScaleAnim by animateFloatAsState(
@@ -174,7 +190,7 @@ fun PlayerSheet(
         label = "sheetPressScale",
     )
     val highlightAnim by animateFloatAsState(
-        targetValue = if (pressed) TokiMotion.PRESS_HIGHLIGHT_ALPHA else 0f,
+        targetValue = if (pressed && !reduceMotion) TokiMotion.PRESS_HIGHLIGHT_ALPHA else 0f,
         animationSpec = if (pressed) TokiMotion.highlightIn() else TokiMotion.highlightOut(),
         label = "sheetPressHighlight",
     )
@@ -270,7 +286,9 @@ fun PlayerSheet(
         val collapsedRightPx = widthPx - 16f * dpPx
         val collapsedBottomPosPx = heightPx - collapsedBottomDp.value * dpPx
         val collapsedTopPx = collapsedBottomPosPx - 70f * dpPx
-        val collapsedWidthPx = collapsedRightPx - collapsedLeftPx
+        val collapsedWidthPx = (collapsedRightPx - collapsedLeftPx).coerceAtLeast(1f)
+        val titleMorph = !reduceMotion && coverAnchor == PlayerCoverAnchor.Big && !queueStage.isOpen &&
+            miniTitleLocal != null && measuredTitle != null
         val travelPx = collapsedTopPx.coerceAtLeast(1f)
 
         // 转场期间的底层指针拦截：p>0 时盖满全屏吞掉底层页点按
@@ -393,11 +411,14 @@ fun PlayerSheet(
                     // Match the tablet/detail header halo while collapsed; preserve the
                     // existing stronger full-screen sheet shadow through the transition.
                     shadowElevation = maxOf(
-                        (if (detailShadow) DETAIL_CHROME_SHADOW_DP else if (lightMode) 2f else 0f) *
+                        (if (detailShadow) DETAIL_CHROME_SHADOW_DP else if (solidChrome) 3f else if (lightMode) 2f else 0f) *
                             dpPx * (1f - p),
                         12f * dpPx * p,
                     )
-                    if (detailShadow) {
+                    if (solidChrome) {
+                        spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = lerpF(if (lightMode) 0.16f else 0.12f, 1f, p))
+                        ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = lerpF(if (lightMode) 0.10f else 0.08f, 1f, p))
+                    } else if (detailShadow) {
                         spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(
                             alpha = lerpF(DETAIL_CHROME_SHADOW_SPOT, 1f, p),
                         )
@@ -425,7 +446,7 @@ fun PlayerSheet(
             // Mini 内容层（锚容器左上，0-0.3 快退；p≥0.5 不组合）。
             if (miniComposed) {
                 Box(
-                    Modifier.matchParentSize()
+                    Modifier.requiredSize(with(density) { collapsedWidthPx.toDp() }, 70.dp)
                         .graphicsLayer { alpha = miniContentAlpha(progress.value) },
                 ) {
                     MiniPlayer(
@@ -445,7 +466,15 @@ fun PlayerSheet(
                         // 裁剪容器里缩放绘制（真机仍无封面的根源）。
                         coverHidden = false,
                         coverAlpha = {
-                            1f - smoothstep(progress.value.coerceIn(0f, 1f) / 0.08f)
+                            1f - smoothstep(progress.value.coerceIn(0f, 1f) / 0.12f)
+                        },
+                        onMetadataBounds = { bounds ->
+                            if (progress.value <= 0.001f) {
+                                miniTitleLocal = Rect(
+                                    bounds.left - collapsedLeftPx, bounds.top - collapsedTopPx,
+                                    bounds.right - collapsedLeftPx, bounds.bottom - collapsedTopPx,
+                                )
+                            }
                         },
                         pressInteraction = pressInteraction,
                     )
@@ -468,7 +497,7 @@ fun PlayerSheet(
                             scaleX = scale
                             scaleY = scale
                             transformOrigin = TransformOrigin(0.5f, 0f)
-                            alpha = playerContentAlpha(p)
+                            alpha = playerMorphContentAlpha(p)
                         }
                         .then(
                             if (playerInteractive) {
@@ -498,7 +527,15 @@ fun PlayerSheet(
                             onLyricsFromMoreHandled = onLyricsFromMoreHandled,
                             queueStage = queueStage,
                             onQueueStageChange = onQueueStageChange,
-                            coverOverlayActive = overlayActive && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Big) && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Hidden),
+                            coverOverlayActive = overlayActive && coverAnchor != PlayerCoverAnchor.Big && !(ins && coverAnchor == PlayerCoverAnchor.Hidden),
+                            sheetCoverAlpha = if (!reduceMotion && coverAnchor == PlayerCoverAnchor.Big && !queueStage.isOpen) {
+                                { playerMorphCoverHandoff(progress.value, ins) }
+                            } else null,
+                            sheetTitleAlpha = if (titleMorph) {
+                                { windowAlpha(progress.value, .76f, .94f) }
+                            } else null,
+                            onSheetCoverBounds = { bounds -> measuredCover = bounds },
+                            onSheetTitleBounds = { bounds -> measuredTitle = bounds },
                             sheetMode = true,
                             statusBarTopInset = statusInset,
                             onCoverAnchor = { if (it != coverAnchor) coverAnchorName = it.name },
@@ -551,8 +588,10 @@ fun PlayerSheet(
                     val coverAreaHeight = heightPx - statusInsetPx - 8f * dpPx - clusterPx - navInsetPx
                     val top = statusInsetPx + 8f * dpPx + (coverAreaHeight - size) / 2f
                     val left = (widthPx - size) / 2f
-                    targetRect = Rect(left, top, left + size, top + size)
-                    targetCornerDp = 20f
+                    targetRect = if (ins) Rect(0f, 0f, widthPx, heightPx * .5f)
+                    else if (!queueStage.isOpen) measuredCover ?: Rect(left, top, left + size, top + size)
+                    else Rect(left, top, left + size, top + size)
+                    targetCornerDp = if (ins) 0f else 20f
                 }
                 PlayerCoverAnchor.LyricsTop -> {
                     // 第 14 项歌词页顶部行小封面：56dp、左 24、
@@ -581,26 +620,26 @@ fun PlayerSheet(
             // The flight lives above the sheet: its image is measured once at a
             // stable size, then moved/scaled during placement. Keep constraint-
             // based cropping for the potentially rectangular Home origin.
-            if (sheetActive && overlayActive && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Big) && !(vm.store.playerTheme.isIns && coverAnchor == PlayerCoverAnchor.Hidden)) Box(
+            if (sheetActive && overlayActive && !reduceMotion && !(ins && coverAnchor == PlayerCoverAnchor.Hidden)) Box(
                 Modifier.fillMaxSize()
                     .layout { measurable, _ ->
                         val imageSize = maxOf(
                             miniRect.width, miniRect.height, targetRect.width, targetRect.height,
                         ).roundToInt().coerceAtLeast(1)
-                        val stableImage = artworkOrigin == null
+                        val stableImage = artworkOrigin == null && !(ins && coverAnchor == PlayerCoverAnchor.Big)
                         val homeRect = if (stableImage) null else
-                            coverTrajectoryRect(miniRect, targetRect, progress.value)
+                            playerMorphRect(miniRect, targetRect, progress.value)
                         val measuredWidth = homeRect?.width?.roundToInt()?.coerceAtLeast(1) ?: imageSize
                         val measuredHeight = homeRect?.height?.roundToInt()?.coerceAtLeast(1) ?: imageSize
                         val placeable = measurable.measure(Constraints.fixed(measuredWidth, measuredHeight))
                         layout(widthPx.roundToInt(), heightPx.roundToInt()) {
                             val p = progress.value.coerceIn(0f, 1f)
-                            val rect = homeRect ?: coverTrajectoryRect(miniRect, targetRect, p)
+                            val rect = homeRect ?: playerMorphRect(miniRect, targetRect, p)
                             val sx = if (stableImage) rect.width.coerceAtLeast(1f) / measuredWidth else 1f
                             val sy = if (stableImage) rect.height.coerceAtLeast(1f) / measuredHeight else 1f
                             val cornerScale = minOf(sx, sy)
                             placeable.placeWithLayer(rect.left.roundToInt(), rect.top.roundToInt()) {
-                                val pauseFactor = lerpF(1f, pauseScaleAnim, p)
+                                val pauseFactor = if (ins) 1f else lerpF(1f, pauseScaleAnim, p)
                                 translationX = rect.width * (1f - pauseFactor) / 2f
                                 translationY = rect.height * (1f - pauseFactor) / 2f
                                 scaleX = sx * pauseFactor
@@ -615,9 +654,10 @@ fun PlayerSheet(
                                 alpha = when {
                                     p >= 0.999f -> 0f
                                     coverAnchor == PlayerCoverAnchor.Hidden ->
-                                        smoothstep(p / 0.08f) *
-                                            (1f - smoothstep((p - 0.7f) / 0.3f))
-                                    else -> smoothstep(p / 0.08f)
+                                        windowAlpha(p, 0f, .12f) * (1f - windowAlpha(p, .7f, 1f))
+                                    coverAnchor == PlayerCoverAnchor.Big && !queueStage.isOpen ->
+                                        windowAlpha(p, 0f, .12f) * (1f - playerMorphCoverHandoff(p, ins))
+                                    else -> windowAlpha(p, 0f, .12f) * (1f - windowAlpha(p, .9f, 1f))
                                 }
                             }
                         }
@@ -630,6 +670,48 @@ fun PlayerSheet(
                     Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
                 )
+            }
+            val fromTitle = miniTitleLocal
+            val toTitle = measuredTitle
+            if (sheetActive && overlayActive && titleMorph && fromTitle != null && toTitle != null) {
+                val origin = Rect(
+                    collapsedLeftPx + fromTitle.left, collapsedTopPx + fromTitle.top,
+                    collapsedLeftPx + fromTitle.right, collapsedTopPx + fromTitle.bottom,
+                )
+                val scheme = MaterialTheme.colorScheme
+                val destinationTheme = detailCoverThemeFor(
+                    if (ins) coverColors.gradientForIns() else coverColors, lightMode = lightMode,
+                )
+                // Different visual content (mini lyric/metadata vs title/artist) uses shared bounds,
+                // not a duplicate interactive title. Only the target metadata flies; the source
+                // fades out and the real destination takes ownership before the motion settles.
+                androidx.compose.foundation.layout.Column(
+                    Modifier.width(with(density) { toTitle.width.coerceAtLeast(1f).toDp() })
+                        .graphicsLayer {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            val rect = playerMorphRect(origin, toTitle, p)
+                            translationX = rect.left
+                            translationY = rect.top
+                            val scale = lerpF(
+                                (origin.height / toTitle.height.coerceAtLeast(1f)).coerceIn(.65f, 1f), 1f, p,
+                            )
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            alpha = windowAlpha(p, .14f, .35f) * (1f - windowAlpha(p, .76f, .94f))
+                        },
+                ) {
+                    TokiText(
+                        song.name, style = MaterialTheme.typography.headlineSmall,
+                        color = lerp(miniTheme?.onContainer ?: scheme.onSurface, destinationTheme.title, .65f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    TokiText(
+                        song.artistText, style = playerArtistTypography(),
+                        color = destinationTheme.titleDim,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
     }
 }

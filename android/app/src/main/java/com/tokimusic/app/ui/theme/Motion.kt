@@ -288,6 +288,21 @@ fun coverTrajectoryRect(source: Rect, target: Rect, p: Float): Rect {
     return Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
 }
 
+/** One geometric clock for sheet, artwork and shared metadata; no axis-specific lag. */
+internal fun playerMorphRect(from: Rect, to: Rect, progress: Float): Rect {
+    val p = progress.coerceIn(0f, 1f)
+    return Rect(mix(from.left, to.left, p), mix(from.top, to.top, p),
+        mix(from.right, to.right, p), mix(from.bottom, to.bottom, p))
+}
+
+/** Controls fade on a single smooth window; no extra scale spring. */
+internal fun playerMorphContentAlpha(progress: Float): Float = windowAlpha(progress, .20f, .82f)
+
+/** Fade the flying copy out while the measured destination takes over. */
+internal fun playerMorphCoverHandoff(progress: Float, fullBleed: Boolean): Float =
+    if (fullBleed) windowAlpha(progress, .50f, .82f)
+    else windowAlpha(progress, .82f, .96f)
+
 /** smoothstep：3t²−2t³，入参 clamp 到 [0,1]（Cirro 内容窗口曲线）。 */
 fun smoothstep(p: Float): Float {
     val t = p.coerceIn(0f, 1f)

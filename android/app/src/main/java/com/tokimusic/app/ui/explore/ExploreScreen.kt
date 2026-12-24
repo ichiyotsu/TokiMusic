@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.explore
 
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -61,6 +62,9 @@ import com.tokimusic.app.ui.home.NewSongsSourceLabel
 import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
+import com.tokimusic.app.ui.theme.LocalGlassVisualization
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -348,14 +352,22 @@ fun ExploreScreen(
                 ) {
                     options.forEach { (key, label) ->
                         val selected = key == selection
+                        val scheme = MaterialTheme.colorScheme
+                        val veilAlpha = LocalGlassVisualization.current.veilAlpha
+                        val selectedSurface = scheme.primary.copy(alpha = veilAlpha).compositeOver(scheme.surfaceContainer)
+                        fun contrast(ink: Color): Float = (maxOf(ink.luminance(), selectedSurface.luminance()) + 0.05f) /
+                            (minOf(ink.luminance(), selectedSurface.luminance()) + 0.05f)
+                        val selectedInk = listOf(scheme.onPrimary, scheme.onSurface, Color.Black, Color.White)
+                            .maxBy { contrast(it) }
                         Box(
                             Modifier.heightIn(min = 48.dp)
+                                .tokiSolidChromeShadow(CircleShape)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Tab) { selection = key }
                                 .semantics { this.selected = selected },
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Reuse the Codesign backdrop; stronger selected tint, quieter unselected tint.
+                            // Both states follow the same preset; hue, edge and ink distinguish selection.
                             TokiScrollChipBackdrop(
                                 shape = CircleShape,
                                 hazeState = filterHaze,
@@ -363,13 +375,12 @@ fun ExploreScreen(
                                 modifier = Modifier.matchParentSize(),
                                 overrideColor = if (selected) MaterialTheme.colorScheme.primary else null,
                                 detailEdgeColor = if (selected) MaterialTheme.colorScheme.primary else null,
-                                veilAlpha = if (selected) 0.84f else 0.40f,
+                                detailChrome = false,
                             )
                             TokiText(
                                 stringResource(label),
                                 Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) selectedInk else scheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.titleSmall,
                             )
                         }

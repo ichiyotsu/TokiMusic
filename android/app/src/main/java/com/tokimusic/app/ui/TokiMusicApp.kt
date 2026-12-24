@@ -103,7 +103,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tokimusic.app.R
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.tokimusic.app.data.AppearanceMode
-import com.tokimusic.app.data.miniPlayerChromeVeilAlpha
 import com.tokimusic.app.ui.theme.tokiChromeGlass
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.MusicSource
@@ -527,15 +526,12 @@ fun TokiMusicApp(
             animationSpec = TokiMotion.fade(),
             label = "detailShadowAlpha",
         )
-        // Normal MiniPlayer is fixed at 85% regardless of outer glass visualization.
-        // A detail theme still uses the established 84%; while an artwork theme
-        // is loading, preserve the prior detail fallback instead of using a global preset.
+        // Normal MiniPlayer shares the same visualization preset as the navigation.
+        // Detail artwork retains its existing 84% themed / legacy fallback recipe.
         val miniPlayerGlass = if (detailTheme != null) {
             Modifier.tokiContentGlassMiniPlayer(hazeState, detailTheme.container, detailChrome = true)
         } else {
-            Modifier.tokiChromeGlass(hazeState, veilAlpha = miniPlayerChromeVeilAlpha(
-                detailChrome = currentDetailKey != null, themed = false,
-            ))
+            Modifier.tokiChromeGlass(hazeState, detailChrome = currentDetailKey != null)
         }
         val statusBarFallback = when {
             showSettings -> tokiPageColor()
@@ -1076,11 +1072,9 @@ fun TokiMusicApp(
                                             // 透明度 tween200；退场 tween150
                                             // FastOutLinearIn。手机无此页（sheet）。
                                             toPlayer ->
-                                                (scaleIn(TokiMotion.surfaceEnter(), initialScale = 0.95f) + fadeIn(TokiMotion.scrimTween())) togetherWith
-                                                    fadeOut(TokiMotion.scrimTween())
+                                                fadeIn(TokiMotion.scrimTween()) togetherWith fadeOut(TokiMotion.scrimTween())
                                             fromPlayer ->
-                                                fadeIn(TokiMotion.scrimTween()) togetherWith
-                                                    (scaleOut(TokiMotion.exitTween(), targetScale = 0.95f) + fadeOut(TokiMotion.exitTween()))
+                                                fadeIn(TokiMotion.scrimTween()) togetherWith fadeOut(TokiMotion.scrimTween())
                                             // T3 hero（Cirro caller 校准）：矩形通道
                                             // push 350/0、pop 350/0.1 在
                                             // PlaylistBounds 内分流；页面层主通道
@@ -1457,7 +1451,7 @@ fun TokiMusicApp(
                                         .graphicsLayer {
                                             alpha = if (pad) 1f else 1f - playerSheetProgress.value
                                         }
-                                        .tokiGlassFade(hazeState, fadeFromTop = true),
+                                        .tokiGlassFade(hazeState, fadeFromTop = true, detailChrome = currentDetailKey != null),
                                 )
                             }
                             BottomChrome(

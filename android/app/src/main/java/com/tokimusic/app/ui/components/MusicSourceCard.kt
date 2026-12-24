@@ -37,20 +37,22 @@ internal fun MusicSourceCard(
     icon: (@Composable () -> Unit)? = null,
     beta: Boolean = false,
     statusNote: String? = null,
+    locked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glass = LocalTokiSheetGlass.current
     val shape = MaterialTheme.shapes.extraLarge
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-            .then(if (glass != null) {
+            .then(if (glass != null && !locked) {
                 Modifier.tokiSheetButtonGlass(glass.hazeState, glass.veilColor, shape)
             } else Modifier),
         shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = if (glass != null) androidx.compose.ui.graphics.Color.Transparent
-                else MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = glass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
+            containerColor = if (locked) MaterialTheme.colorScheme.surfaceContainerLow
+                else if (glass != null) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = if (locked) MaterialTheme.colorScheme.onSurfaceVariant
+                else glass?.contentColor ?: MaterialTheme.colorScheme.onSurface,
         ),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

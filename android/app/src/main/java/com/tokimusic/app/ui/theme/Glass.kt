@@ -3,6 +3,7 @@ package com.tokimusic.app.ui.theme
 import android.os.Build
 import com.tokimusic.app.data.GlassVisualization
 import com.tokimusic.app.data.chromeVeilAlpha
+import com.tokimusic.app.data.chromeBlurPreset
 import com.tokimusic.app.data.miniPlayerChromeVeilAlpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
@@ -61,7 +63,7 @@ object TokiBlurCapability {
 // tokiContentChromeStrong；固定尺寸面走 tokiGlass）。
 // 0.1.21 第 4 项：chromeBlurActive 已删——玻璃模糊开关删除后不再有
 // 「设置 && 能力」的组合判断，各处直接看 TokiBlurCapability。
-/** Global exterior chrome: 32dp frost with the selected visualization-strength veil.
+/** Global exterior chrome: graduated frost with the selected visualization-strength veil.
  * 0.1.18 第 22 项：回 0.1.15 的样子——0.1.17 第 4 项换的主题紫
  * TokiNavBar（#5C4861）撤掉。0.1.21 第 4 项：玻璃关的实色分支删除，
  * 本函数只剩玻璃配方；采样不可用时 Haze 样式自带 fallback 上色兜底。 */
@@ -97,30 +99,38 @@ object TokiGlassParams {
     const val strongDarkTintAlpha: Float = darkTintAlpha
     val miniPlayerBlurRadius: Dp = blurRadius
 
-    fun tints(dark: Boolean): List<HazeColorEffect> = if (dark) {
-        listOf(HazeColorEffect.tint(Color.White.copy(alpha = darkTintAlpha)))
+    fun tints(dark: Boolean, strength: Float = 1f): List<HazeColorEffect> = if (dark) {
+        listOf(HazeColorEffect.tint(Color.White.copy(alpha = darkTintAlpha * strength)))
     } else {
         listOf(
-            HazeColorEffect.tint(Color(0xFF2A2622).copy(alpha = 0.16f)),
-            HazeColorEffect.tint(Color.White.copy(alpha = 0.46f)),
+            HazeColorEffect.tint(Color(0xFF2A2622).copy(alpha = 0.16f * strength)),
+            HazeColorEffect.tint(Color.White.copy(alpha = 0.46f * strength)),
         )
     }
 
     fun strongTints(dark: Boolean): List<HazeColorEffect> = tints(dark)
 
     // 采样不可用时的兜底上色（与底栏原配方一致）。
-    fun fallback(dark: Boolean): Color =
-        if (dark) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.72f)
+    fun fallback(dark: Boolean, strength: Float = 1f): Color =
+        if (dark) Color.Black.copy(alpha = maxOf(0.12f, 0.45f * strength))
+        else Color.White.copy(alpha = maxOf(0.18f, 0.72f * strength))
 }
 
-internal fun tokiBlurStyle(dark: Boolean, fade: HazeProgressive? = null, strong: Boolean = false): HazeBlurStyle = HazeBlurStyle {
-    // strong 参数保留兼容旧调用方：全局只有一套配方，强弱无别。
-    blurEnabled(true)
-    blurRadius(TokiGlassParams.blurRadius)
+internal fun tokiBlurStyle(
+    dark: Boolean,
+    fade: HazeProgressive? = null,
+    strong: Boolean = false,
+    preset: GlassVisualization? = null,
+): HazeBlurStyle = HazeBlurStyle {
+    // Detail/explicit legacy surfaces retain the 32dp recipe. Ordinary glass
+    // scales both the radius and extra tint layers to avoid a milky low preset.
+    val strength = preset?.tintScale ?: 1f
+    blurEnabled(preset?.samplesBlur != false)
+    blurRadius(preset?.blurRadiusDp?.dp ?: TokiGlassParams.blurRadius)
     noiseFactor(TokiGlassParams.noise)
     backgroundColor(Color.Transparent)
-    colorEffects(TokiGlassParams.tints(dark))
-    fallbackColorEffect(HazeColorEffect.tint(TokiGlassParams.fallback(dark)))
+    colorEffects(TokiGlassParams.tints(dark, strength))
+    fallbackColorEffect(HazeColorEffect.tint(TokiGlassParams.fallback(dark, strength)))
     if (fade != null) progressive(fade)
 }
 
@@ -155,11 +165,13 @@ fun Modifier.tokiContentGlass(state: HazeState): Modifier {
 
 /** 加强档内容源玻璃（底栏/悬浮标题，见 [TokiGlassParams]）。 */
 @Composable
-fun Modifier.tokiContentGlassStrong(state: HazeState): Modifier {
+fun Modifier.tokiContentGlassStrong(state: HazeState, detailChrome: Boolean = false): Modifier {
     val dark = LocalDarkTheme.current
+    val preset = chromeBlurPreset(LocalGlassVisualization.current, detailChrome)
+    if (preset?.samplesBlur == false) return this
     return hazeBlur(
         input = HazeInput.Sources(state),
-        style = tokiBlurStyle(dark, strong = true),
+        style = tokiBlurStyle(dark, strong = true, preset = preset),
         performanceMode = HazePerformanceMode.Quality,
     )
 }
@@ -182,12 +194,9 @@ fun Modifier.tokiContentGlassMiniPlayer(
 ): Modifier {
     val dark = LocalDarkTheme.current
     val tint = if (detailChrome) lerp(veil, Color.Black, if (dark) 0.15f else 0.07f) else veil
-    return hazeBlur(
-        input = HazeInput.Sources(state),
-        style = tokiBlurStyle(dark),
-        performanceMode = HazePerformanceMode.Quality,
-    ).background(tint.copy(alpha = if (detailChrome) miniPlayerChromeVeilAlpha(true, true)
-        else LocalGlassVisualization.current.veilAlpha))
+    val visualization = LocalGlassVisualization.current
+    return tokiContentGlassStrong(state, detailChrome = detailChrome)
+        .background(tint.copy(alpha = miniPlayerChromeVeilAlpha(visualization, detailChrome, themed = true)))
         .then(
             // Black shadows disappear on charcoal; a fine inward highlight also
             // separates the player on dark detail pages without another blur.
@@ -207,12 +216,13 @@ fun Modifier.tokiContentGlassMiniPlayer(
 fun Modifier.tokiChromeGlass(
     state: HazeState,
     veilColor: Color? = null,
-    // A caller's explicit veil (detail chrome and fixed MiniPlayer) is never scaled.
+    // Detail and special explicit surfaces preserve their established recipe.
     veilAlpha: Float? = null,
+    detailChrome: Boolean = false,
 ): Modifier {
     val veil = veilColor ?: MaterialTheme.colorScheme.surfaceContainer
-    val resolvedAlpha = chromeVeilAlpha(LocalGlassVisualization.current, explicitAlpha = veilAlpha)
-    return tokiContentGlassStrong(state).background(veil.copy(alpha = resolvedAlpha))
+    val resolvedAlpha = chromeVeilAlpha(LocalGlassVisualization.current, detailChrome, veilAlpha)
+    return tokiContentGlassStrong(state, detailChrome).background(veil.copy(alpha = resolvedAlpha))
 }
 
 object TokiGlassFade {
@@ -220,8 +230,16 @@ object TokiGlassFade {
 }
 
 @Composable
-fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean): Modifier {
+fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean, detailChrome: Boolean = false): Modifier {
     val dark = LocalDarkTheme.current
+    val preset = chromeBlurPreset(LocalGlassVisualization.current, detailChrome)
+    if (preset?.samplesBlur == false) {
+        // Keep the decorative edge fade while not sampling the content at the solid preset.
+        val surface = MaterialTheme.colorScheme.surfaceContainer
+        val colors = if (fadeFromTop) listOf(surface, surface.copy(alpha = 0f))
+            else listOf(surface.copy(alpha = 0f), surface)
+        return background(Brush.verticalGradient(colors))
+    }
     val fade = if (fadeFromTop) {
         HazeProgressive.LinearGradient(
             start = Offset(0f, 0f), startIntensity = 1f,
@@ -235,7 +253,7 @@ fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean): Modifier {
     }
     return hazeBlur(
         input = HazeInput.Backdrop(state),
-        style = tokiBlurStyle(dark, fade),
+        style = tokiBlurStyle(dark, fade, preset = preset),
         performanceMode = HazePerformanceMode.Quality,
     )
 }
@@ -248,7 +266,7 @@ fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean): Modifier {
  * surfaceContainer at the veil alpha. 0.1.21 第 4 项：原「未磨砂 =
  * 实色 + 3dp primary 描边」的实色预设分支已删（描边常量随之删除）。
  *
- * [strong]：悬浮标题与底栏同配方——32dp 模糊，普通色罩随档位，详情沿用原配方。
+ * [strong]：悬浮标题与底栏同配方，普通色罩与模糊随档位，详情沿用原配方。
  */
 @Composable
 fun TokiScrollChipBackdrop(
@@ -261,11 +279,12 @@ fun TokiScrollChipBackdrop(
     overrideColor: Color? = null,
     detailEdgeColor: Color? = null,
     veilAlpha: Float? = null,
+    detailChrome: Boolean = overrideColor != null || detailEdgeColor != null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val resolvedAlpha = chromeVeilAlpha(
         LocalGlassVisualization.current,
-        detailChrome = overrideColor != null || detailEdgeColor != null,
+        detailChrome = detailChrome,
         explicitAlpha = veilAlpha,
     )
     val frosted = TokiBlurCapability.canSampleInWindow
@@ -279,7 +298,7 @@ fun TokiScrollChipBackdrop(
             .clip(shape)
             .then(
                 if (frosted && hazeState != null) {
-                    Modifier.tokiChromeGlass(hazeState, veilColor, resolvedAlpha)
+                    Modifier.tokiChromeGlass(hazeState, veilColor, resolvedAlpha, detailChrome = detailChrome)
                 } else {
                     Modifier.background(veilColor.copy(alpha = resolvedAlpha))
                 },
@@ -287,6 +306,16 @@ fun TokiScrollChipBackdrop(
             .border(edgeWidth, edgeColor, shape),
     )
 }
+
+/** Use before shape clipping; skip detail surfaces and surfaces with an existing shadow. */
+@Composable
+fun Modifier.tokiSolidChromeShadow(
+    shape: Shape,
+    detailChrome: Boolean = false,
+    alreadyShadowed: Boolean = false,
+): Modifier =
+    if (LocalGlassVisualization.current.samplesBlur || detailChrome || alreadyShadowed) this
+    else tokiFaintShadow(if (LocalDarkTheme.current) 0.75f else 1f, shape)
 
 internal const val DETAIL_CHROME_SHADOW_DP = 6f
 internal const val DETAIL_CHROME_SHADOW_AMBIENT = 0.24f
@@ -323,7 +352,7 @@ fun tokiChromeGlassModifier(
     state: dev.chrisbanes.haze.HazeState,
     veilColor: Color? = null,
     veilAlpha: Float = TokiGlassParams.veilAlpha,
-): Modifier = Modifier.tokiChromeGlass(state, veilColor, veilAlpha)
+): Modifier = Modifier.tokiChromeGlass(state, veilColor, veilAlpha, detailChrome = true)
 
 /** Floating sheets use the bottom bar's content-source frost, not a second blur recipe. */
 @Composable

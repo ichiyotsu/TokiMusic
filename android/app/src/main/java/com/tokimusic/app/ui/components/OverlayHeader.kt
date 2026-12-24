@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.components
 
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
@@ -211,6 +212,8 @@ fun OverlayTitleHeader(
                     // （标题隐藏时阴影一起隐形，不留空影），clip 在其后。
                     .graphicsLayer { alpha = titleAlpha; translationY = titleOffsetY }
                     .tokiFaintShadow(shadowAlpha, titleShape, detailChrome = true)
+                    .tokiSolidChromeShadow(titleShape, detailChrome = detailEdgeColor != null || chipContainerColor != null,
+                        alreadyShadowed = shadowAlpha > 0.001f)
                     .clip(titleShape)
                     .let { if (titleSolidColor != null && chipContainerColor == null) it.background(titleSolidColor, titleShape) else it },
                 contentAlignment = Alignment.CenterStart,
@@ -295,6 +298,8 @@ fun TokiScrollBackChip(
             Modifier
                 .size(56.dp)
                 .tokiFaintShadow(shadowAlpha, CircleShape, detailChrome = true)
+                .tokiSolidChromeShadow(CircleShape, detailChrome = detailEdgeColor != null || containerColor != null,
+                    alreadyShadowed = shadowAlpha > 0.001f)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = ripple()) { onClick() }
                 .pressScale(interaction),
@@ -343,6 +348,8 @@ fun TokiGlassIconButton(
             Modifier
                 .size(56.dp)
                 .tokiFaintShadow(shadowAlpha, CircleShape, detailChrome = true)
+                .tokiSolidChromeShadow(CircleShape, detailChrome = detailEdgeColor != null || containerColor != null,
+                    alreadyShadowed = shadowAlpha > 0.001f)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = ripple()) { onClick() }
                 .pressScale(interaction),

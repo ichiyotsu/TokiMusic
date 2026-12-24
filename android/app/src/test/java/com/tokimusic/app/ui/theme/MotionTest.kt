@@ -82,6 +82,21 @@ class MotionTest {
     }
 
     @Test
+    fun playerMorphHasExactEndpointsAndOneGeometricClock() {
+        val from = Rect(29f, 800f, 79f, 850f)
+        val to = Rect(24f, 120f, 384f, 480f)
+        assertEquals(from, playerMorphRect(from, to, 0f))
+        assertEquals(to, playerMorphRect(from, to, 1f))
+        assertEquals(Rect(26.5f, 460f, 231.5f, 665f), playerMorphRect(from, to, .5f))
+        assertEquals(playerMorphRect(from, to, .25f), playerMorphRect(to, from, .75f))
+        assertEquals(0f, playerMorphContentAlpha(0f), eps)
+        assertEquals(1f, playerMorphContentAlpha(1f), eps)
+        assertEquals(0f, playerMorphCoverHandoff(.5f, false), eps)
+        assertEquals(1f, playerMorphCoverHandoff(.96f, false), eps)
+        assertEquals(1f, playerMorphCoverHandoff(.82f, true), eps)
+    }
+
+    @Test
     fun coverTrajectoryMidpointUsesDifferentCurvesPerComponent() {
         // source 中心 (0,0) 尺寸 100×100；target 中心 (200,200) 尺寸 300×300。
         val source = Rect(-50f, -50f, 50f, 50f)

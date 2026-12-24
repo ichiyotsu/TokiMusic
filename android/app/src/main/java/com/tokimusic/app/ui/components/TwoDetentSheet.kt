@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.components
 
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
@@ -330,6 +331,7 @@ private fun TokiTwoDetentSheet(
                         end = if (padRegion && direction == androidx.compose.ui.unit.LayoutDirection.Rtl) PopupEdgeInset else end,
                         bottom = bottom)
                     .height(panelHeight)
+                    .tokiSolidChromeShadow(RoundedCornerShape(cornerRadius))
                     .clip(RoundedCornerShape(cornerRadius))
                     .then(background)
                     .nestedScroll(nested)

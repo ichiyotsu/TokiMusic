@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.components
 
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -267,6 +268,7 @@ fun FloatingNavBar(
         Box(
             Modifier
                 .matchParentSize()
+                .tokiSolidChromeShadow(shape)
                 .clip(shape)
                 .then(glass),
         )
@@ -365,7 +367,7 @@ fun TokiSideActionButton(
     // Layout and hit area lock inside the 56dp circle. Blur and press-scale
     // must not draw outside it, or the animation would cover the capsule.
     // The visible 8dp gap still comes from the outer row.
-    Box(modifier.requiredSize(56.dp).clipToBounds()) {
+    Box(modifier.requiredSize(56.dp).tokiSolidChromeShadow(CircleShape).clipToBounds()) {
         TokiLongPressLabel(contentDescription) {
             Box(
                 Modifier

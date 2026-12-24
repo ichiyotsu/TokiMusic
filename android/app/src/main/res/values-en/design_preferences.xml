@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_glass_visualization">Visualization</string>
-    <string name="settings_glass_visualization_hint">Adjust the outer glass color veil. Detail pages and the mini-player are unaffected.</string>
+    <string name="settings_glass_visualization_hint">Adjust blur and the color veil on outer glass, the mini-player, and subtitles. At 100% the surface is solid. Detail pages keep their existing appearance.</string>
     <string name="settings_glass_visualization_percent">%1$d%%</string>
     <string name="design_theme_group">Theme</string>
     <string name="design_accent">Accent color</string>

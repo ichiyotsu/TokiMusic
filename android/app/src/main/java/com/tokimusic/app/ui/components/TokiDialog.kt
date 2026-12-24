@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.components
 
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -92,7 +93,7 @@ fun TokiDialog(
       ) {
         val shape = RoundedCornerShape(PopupCornerRadius)
         Surface(
-            modifier = modifier.fillMaxWidth().clip(shape)
+            modifier = modifier.fillMaxWidth().tokiSolidChromeShadow(shape).clip(shape)
                 .then(if (haze == null) Modifier else tokiSheetGlassModifier(haze))
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
             shape = shape,
