@@ -77,6 +77,7 @@
     <string name="scrobble_sending">正在发送上报请求</string>
     <string name="scrobble_accepted">上次请求已获服务端确认；听歌记录写入尚未验证</string>
     <string name="scrobble_unconfirmed">上次请求失败或未获确认；未自动重试</string>
+    <string name="settings_feature_testing">功能测试中</string>
     <string name="settings_algo_unavailable">算法推荐暂不可用</string>
     <string name="settings_algo">算法推荐</string>
     <string name="settings_algo_desc">关闭时按源默认顺序推荐；开启后按口味重排，记录只存本机。</string>

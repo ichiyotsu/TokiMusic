@@ -90,6 +90,7 @@ import com.tokimusic.app.ui.components.NeteaseBadgeBackground
 import com.tokimusic.app.ui.components.QqBadgeBackground
 import com.tokimusic.app.ui.components.TokiCardRow
 import com.tokimusic.app.ui.components.SegmentPosition
+import com.tokimusic.app.ui.components.SegmentedRowSpacing
 import com.tokimusic.app.ui.components.DetailSongRow
 import com.tokimusic.app.ui.components.detailListRowFrame
 import com.tokimusic.app.ui.components.detailTrackItems
@@ -307,7 +308,7 @@ fun LibraryScreen(
             LazyColumn(
                 Modifier.weight(4f).fillMaxHeight(),
                 contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing),
             ) {
                 librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
             }
@@ -346,7 +347,7 @@ fun LibraryScreen(
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing),
         ) {
             librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenSection, onOpenSettings)
         }

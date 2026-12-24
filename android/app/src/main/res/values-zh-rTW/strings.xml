@@ -66,6 +66,7 @@
     <string name="scrobble_sending">正在傳送上報請求</string>
     <string name="scrobble_accepted">上次請求已獲伺服器確認；尚未驗證記錄寫入</string>
     <string name="scrobble_unconfirmed">上次請求失敗或尚未確認；未自動重試</string>
+    <string name="settings_feature_testing">功能測試中</string>
     <string name="settings_algo_unavailable">演算法推薦暫不可用</string>
     <string name="settings_algo">演算法推薦</string>
     <string name="settings_algo_desc">關閉時按源預設順序推薦；開啟後按口味重排，記錄只存本機。</string>

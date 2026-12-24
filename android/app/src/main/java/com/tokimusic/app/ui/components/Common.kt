@@ -225,6 +225,8 @@ fun TokiSettingsCard(
 enum class SegmentPosition { First, Middle, Last, Single }
 
 internal val SettingsCardCornerRadius = 28.dp
+// Media-library navigation row rhythm, shared by equivalent segmented settings rows.
+internal val SegmentedRowSpacing = 8.dp
 
 fun positionOf(index: Int, size: Int): SegmentPosition = when {
     size <= 1 -> SegmentPosition.Single

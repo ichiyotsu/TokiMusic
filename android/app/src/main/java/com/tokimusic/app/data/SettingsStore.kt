@@ -146,9 +146,9 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
      * （0.1.20 起常开，供回顾歌单与画像积累）。 */
     var algorithmRecommendEnabled: Boolean get() = prefs.getBoolean("algorithm_recommend_enabled", true)
         set(v) { prefs.edit().putBoolean("algorithm_recommend_enabled", v).apply() }
-    /** 听歌记录上报开关（0.1.17 第 13 项，默认开——用户 2026-11-25 定）：
-     * 开启后在网易云里听的歌同步上报到网易云听歌记录；只报网易云源的歌。 */
-    var scrobbleEnabled: Boolean get() = prefs.getBoolean(SCROBBLE_KEY, true)
+    /** 凭用户明确选择才发送上报。已有显式 true/false 偏好不迁移、不覆盖；
+     * 从未选择的用户保持关闭，避免升级后的实验性联网功能自动发送收听记录。 */
+    var scrobbleEnabled: Boolean get() = prefs.getBoolean(SCROBBLE_KEY, false)
         set(v) { prefs.edit().putBoolean(SCROBBLE_KEY, v).apply() }
     /**
      * 播放事件库上次瘦身整理的时间（0.1.21）：启动时距今超过一周

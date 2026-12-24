@@ -74,6 +74,7 @@
     <string name="scrobble_sending">送信中</string>
     <string name="scrobble_accepted">前回の要求は応答済み（履歴への反映は未確認）</string>
     <string name="scrobble_unconfirmed">前回の要求は失敗または未確認（自動再送なし）</string>
+    <string name="settings_feature_testing">機能テスト中</string>
     <string name="settings_algo_unavailable">アルゴリズム推薦は現在利用できません</string>
     <string name="settings_algo">アルゴリズム推薦</string>
     <string name="settings_algo_desc">オフはソース既定順、オンは好みに合わせて並び替え。記録は端末内のみ。</string>

@@ -166,6 +166,7 @@ import com.tokimusic.app.ui.components.TokiSlider
 import com.tokimusic.app.ui.components.TokiSwitch
 import com.tokimusic.app.ui.components.TokiDialog
 import com.tokimusic.app.ui.components.SegmentPosition
+import com.tokimusic.app.ui.components.SegmentedRowSpacing
 import com.tokimusic.app.ui.components.SettingsRow
 import com.tokimusic.app.ui.components.TokiLongPressLabel
 import com.tokimusic.app.ui.components.defaultCustomId
@@ -418,7 +419,7 @@ fun SettingsPage(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                     // 0.1.16 第 2 条：组间统一 12dp——每组是一个 item，
                     // 间距全由这里的 spacedBy(12.dp) 给；组内分段圆角的
-                    // 4dp 细缝在组内 Column 里给（见 mainSections 与各
+                    // SegmentedRowSpacing（8dp） 细缝在组内 Column 里给（见 mainSections 与各
                     // 二级页 section）。标题/说明文字不再自带上下边距。
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -857,7 +858,7 @@ private fun LazyListScope.mainEntrySections(
     item(key = "settings-listening-entries") {
         Column(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-listening", 3, shownGroups)),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing),
         ) {
             SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.First, icon = Icons.Rounded.PlayCircleOutline)
             SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Palette)
@@ -867,7 +868,7 @@ private fun LazyListScope.mainEntrySections(
     item(key = "settings-management-entries") {
         Column(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-management", 4, shownGroups)),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing),
         ) {
             SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.First, icon = Icons.Rounded.Settings)
             SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Storage)
@@ -972,15 +973,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
     // 通用页此处不补任何行。
     // 本轮（0127）第 7 条：实时歌词开关已移到设置 > 歌词（见
     // lyricsSection），通用页不再有这一行；偏好 key 不变。
-    // 0.1.17 第 13 项：听歌记录上报开关（默认开，用户 2026-11-25 定）。
+    // 测试中：卡片点按提示，独立开关仍必须允许用户主动启用/关闭上报。
     item {
         val scrobble by vm.scrobbleEnabled.collectAsState()
-        SettingsSubCard(onClick = { vm.setScrobbleEnabled(!scrobble) }) {
+        val context = LocalContext.current
+        val previewMessage = stringResource(R.string.settings_feature_testing)
+        SettingsSubCard(onClick = { Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show() }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TokiSwitch(
                     checked = scrobble,
-                    onCheckedChange = vm::setScrobbleEnabled,
+                    onCheckedChange = {
+                        vm.setScrobbleEnabled(it)
+                        Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
         }
@@ -988,7 +994,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
     item {
         val status by vm.scrobbleStatus.collectAsState()
         TokiText(
-            stringResource(R.string.settings_scrobble_desc) + "\n" + stringResource(when (status) {
+            stringResource(R.string.settings_feature_testing) + " · " +
+                stringResource(R.string.settings_scrobble_desc) + "\n" + stringResource(when (status) {
                 com.tokimusic.app.ui.ScrobbleStatus.Disabled -> R.string.scrobble_disabled
                 com.tokimusic.app.ui.ScrobbleStatus.Unavailable -> R.string.scrobble_unavailable
                 com.tokimusic.app.ui.ScrobbleStatus.Waiting -> R.string.scrobble_waiting
@@ -1001,18 +1008,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    // 算法推荐开关（0.1.18 引入；0.1.21 热修一度撤除后恢复）：切换两种
-    // 推荐形式——关 = 源默认推送，开 = 自制画像推送。本轮（0124）第 13
-    // 项起置灰不可操作、默认开（见下方 item 的注释）。
-    // 本轮（0124）第 13 项：算法推荐开关置灰不可操作——默认开（见
-    // SettingsStore 默认值改 true），整行与开关呈禁用态，点击提示
-    // 「不可用」；口味训练在后台照常进行（画像构建/重排不受影响）。
+    // 算法推荐是本地画像重排，默认保持原设置；独立开关允许恢复源顺序。
     item {
         val context = LocalContext.current
-        // 本轮（0128）第 17 条：点按（提示「不可用」）从卡内 Row 移到
-        // 卡片层，按压指示覆盖整卡（与开关行同款）。
+        val algorithm by vm.algorithmRecommendEnabled.collectAsState()
+        val previewMessage = stringResource(R.string.settings_feature_testing)
         SettingsSubCard(onClick = {
-            Toast.makeText(context, context.getString(R.string.settings_algo_unavailable), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
         }) {
             Row(
                 Modifier.fillMaxWidth().height(64.dp),
@@ -1022,19 +1024,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
                     stringResource(R.string.settings_algo),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                 )
                 TokiSwitch(
-                    checked = vm.store.algorithmRecommendEnabled,
-                    onCheckedChange = null,
-                    enabled = false,
+                    checked = algorithm,
+                    onCheckedChange = {
+                        vm.setAlgorithmRecommendEnabled(it)
+                        Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
         }
     }
     item {
         TokiText(
-            stringResource(R.string.settings_algo_desc),
+            stringResource(R.string.settings_feature_testing) + " · " + stringResource(R.string.settings_algo_desc),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1190,7 +1193,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
 ) {
     item { DesignHeading(stringResource(R.string.design_theme_group)) }
     item {
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             PlayerTheme.entries.forEachIndexed { index, option ->
                 SettingsRadioRow(
                     label = option.label,
@@ -1205,7 +1208,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item { DesignHeading(stringResource(R.string.design_appearance_group)) }
     item {
         var picker by remember { mutableStateOf(false) }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             DesignSwitchRow(stringResource(R.string.settings_light_mode), theme.lightMode, SegmentPosition.First) {
                 onTheme(theme.copy(lightMode = it))
             }
@@ -1236,7 +1239,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item { DesignHint(stringResource(R.string.design_wallpaper_color_hint)) }
     item { DesignHeading(stringResource(R.string.design_effects_group)) }
     item {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             DesignSwitchRow(stringResource(R.string.design_shared_transition), theme.sharedPageMotion, SegmentPosition.First) {
                 onTheme(theme.copy(sharedPageMotion = it))
             }
@@ -1405,7 +1408,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
     // 0.1.15 第 21 项：音质四选项同组分段圆角（按下标算位置）。
     // 0.1.16 第 2 条：四选项是一组，组内 4dp 细缝。
     item {
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             options.forEachIndexed { index, key ->
                 val label = when (key) {
                     "standard" -> stringResource(R.string.settings_quality_standard)
@@ -1476,7 +1479,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
     item {
         LaunchedEffect(Unit) { vm.loadStorageStats() }
         val stats by vm.storageStats.collectAsState()
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             SettingsSubCard(SegmentPosition.First) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_storage_total), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -1542,7 +1545,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
     // 音质单选同款问题）。改成本地 state 驱动。
     // 0.1.16 第 2 条：两张卡是一组，组内 4dp 细缝。
     item {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             var showTranslation by remember { mutableStateOf(vm.store.showTranslation) }
             // 0.1.13 第 20 项：二级页每行都有底色（SettingsSubCard）。
             // 0.1.15 第 21 项：与罗马音显示同组（首项）。
@@ -1713,7 +1716,7 @@ private fun StatusBarLyricsEntry(vm: AppViewModel, onOpenSettings: () -> Unit) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
         // 开启时与下面的控制卡连成一个分组板块（First + Last）。
         SettingsSubCard(
             if (enabled) SegmentPosition.First else SegmentPosition.Single,

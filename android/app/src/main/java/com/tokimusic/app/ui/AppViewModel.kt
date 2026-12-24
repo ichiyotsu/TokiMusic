@@ -1348,6 +1348,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val playlists = rankPlaylists(raw?.playlists ?: home.playlists)
         val playlistsFull = rankPlaylists(raw?.playlistsFull ?: home.playlistsFull)
         val qqPlaylists = rankPlaylists(raw?.qqPlaylists ?: home.qqPlaylists)
+        // A user may turn this off during metadata I/O. Keep the restored source order.
+        if (!_algorithmRecommendEnabled.value || _home.value.localMode || raw !== homeRawRecommend) return
         _home.value = _home.value.copy(
             newSongs = newSongs, qqNewSongs = qqNewSongs,
             playlists = playlists, qqPlaylists = qqPlaylists,

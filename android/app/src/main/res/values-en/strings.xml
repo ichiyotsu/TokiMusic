@@ -74,6 +74,7 @@
     <string name="scrobble_sending">Sending report</string>
     <string name="scrobble_accepted">Last request acknowledged; history persistence not verified</string>
     <string name="scrobble_unconfirmed">Last request failed or unconfirmed; not retried</string>
+    <string name="settings_feature_testing">Feature under testing</string>
     <string name="settings_algo_unavailable">Algorithmic recommendations unavailable</string>
     <string name="settings_algo">Algorithmic recommendations</string>
     <string name="settings_algo_desc">Off: source default order. On: reordered to your taste; records stay on-device.</string>
