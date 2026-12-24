@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_glass_visualization">視覺化</string>
+    <string name="settings_glass_visualization_hint">調整主要玻璃層色罩濃度。詳細頁與迷你播放器不受影響。</string>
+    <string name="settings_glass_visualization_percent">%1$d%%</string>
     <string name="design_theme_group">主題</string>
     <string name="design_accent">主色調</string>
     <string name="design_wallpaper_color">動態取色</string>

@@ -159,6 +159,7 @@ import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.data.AppearanceMode
+import com.tokimusic.app.data.GlassVisualization
 import com.tokimusic.app.data.PreviewFeatureLocks
 import com.tokimusic.app.data.QqSourceAvailability
 import com.tokimusic.app.data.PlayerTheme
@@ -478,7 +479,7 @@ private fun SettingsPageContent(
                             testUnlocked = true
                         }
                         SettingsSub.Testing -> {
-                            if (testUnlocked) testingSection(theme, onTheme)
+                            if (testUnlocked) testingSection(theme, onTheme, { dropdownRegion }, hazeState)
                         }
                         SettingsSub.Account -> accountSection(vm)
                     }
@@ -1320,7 +1321,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item { DesignHint(stringResource(R.string.design_shared_transition_hint)) }
 }
 
-private fun LazyListScope.testingSection(theme: ThemePreferences, onTheme: (ThemePreferences) -> Unit) {
+private fun LazyListScope.testingSection(
+    theme: ThemePreferences,
+    onTheme: (ThemePreferences) -> Unit,
+    dropdownRegion: () -> IntRect?,
+    hazeState: HazeState,
+) {
+    item(key = "testing-visualization") {
+        VisualizationRow(theme.glassVisualization, dropdownRegion, hazeState) {
+            onTheme(theme.copy(glassVisualization = it))
+        }
+    }
+    item(key = "testing-visualization-hint") {
+        DesignHint(stringResource(R.string.settings_glass_visualization_hint))
+    }
     item(key = "testing-dynamic-color") {
         DesignSwitchRow(stringResource(R.string.design_wallpaper_color), theme.dynamicColor) {
             onTheme(theme.copy(dynamicColor = it))
@@ -1328,6 +1342,44 @@ private fun LazyListScope.testingSection(theme: ThemePreferences, onTheme: (Them
     }
     item(key = "testing-dynamic-color-hint") {
         DesignHint(stringResource(R.string.design_wallpaper_color_hint))
+    }
+}
+
+/** Same Codesign dropdown as the appearance setting, with four exact strength presets. */
+@Composable
+private fun VisualizationRow(
+    selected: GlassVisualization,
+    dropdownRegion: () -> IntRect?,
+    hazeState: HazeState,
+    onSelect: (GlassVisualization) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    SettingsSubCard(SegmentPosition.Single) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).clickable { menuOpen = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TokiText(stringResource(R.string.settings_glass_visualization), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Box {
+                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TokiText(stringResource(R.string.settings_glass_visualization_percent, selected.percent),
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TokiGlassDropdown(
+                    expanded = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    options = GlassVisualization.entries.toList(),
+                    selected = selected,
+                    optionLabel = { stringResource(R.string.settings_glass_visualization_percent, it.percent) },
+                    region = dropdownRegion(),
+                    hazeState = hazeState,
+                    expandFromValue = true,
+                    showSelectedArrow = false,
+                    onSelect = onSelect,
+                )
+            }
+        }
     }
 }
 

@@ -103,6 +103,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tokimusic.app.R
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.tokimusic.app.data.AppearanceMode
+import com.tokimusic.app.data.miniPlayerChromeVeilAlpha
+import com.tokimusic.app.ui.theme.tokiChromeGlass
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
@@ -230,6 +232,7 @@ fun TokiMusicApp(
                 appearanceMode = vm.store.appearanceMode,
                 accentArgb = vm.store.designAccentArgb,
                 dynamicColor = vm.store.designDynamicColor,
+                glassVisualization = vm.store.glassVisualization,
                 sharedPageMotion = vm.store.designSharedMotion,
             ),
         )
@@ -242,6 +245,7 @@ fun TokiMusicApp(
         vm.store.appearanceMode = next.appearanceMode
         vm.store.designAccentArgb = next.accentArgb
         vm.store.designDynamicColor = next.dynamicColor
+        vm.store.glassVisualization = next.glassVisualization
         vm.store.designSharedMotion = next.sharedPageMotion
     }
     // 0.1.21 第 4 项：玻璃模糊开关与玻璃关的实色预设（原 TokiUI 莫奈
@@ -256,6 +260,7 @@ fun TokiMusicApp(
         lightMode = theme.lightMode,
         accentArgb = theme.accentArgb,
         dynamicColor = theme.dynamicColor,
+        glassVisualization = theme.glassVisualization,
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
         var showSearch by rememberSaveable { mutableStateOf(false) }
@@ -522,24 +527,15 @@ fun TokiMusicApp(
             animationSpec = TokiMotion.fade(),
             label = "detailShadowAlpha",
         )
-        // 0.1.18 第 25 项：MiniPlayer 拆出自己的玻璃——85dp 强模糊。
-        // 0.1.19 第 5 项：模糊之上叠一层动态底（miniPlayerGlassVeil，
-        // 按封面亮度调，纯黑背景提亮、纯白背景加深），免得纯模糊在
-        // 纯黑背景上看不见。0.1.21 第 4 项：玻璃关的实色回退已删。
-        // 0.1.21 第 7 项曾让浅色 veil 落到深灰 #2C2C2E/α0.35，栏体
-        // 在白页上发灰、与底栏不一致——2026-12-11 用户要求浅色下
-        // MiniPlayer 底色与底栏完全一致、不要灰色：浅色直接复用底栏
-        // 同一个 barGlass（tokiContentChromeStrong：32dp 加强档模糊 +
-        // 浅色 tint + surfaceContainer 45% veil，两处同层浮层采样，
-        // 手机/Pad 共用这一份 modifier）。深色保持原 85dp + 动态底
-        // 不变（深色下本就与底栏同属深色玻璃观感，用户未要求改）。
-        // 2026-12-11 模糊统一：MiniPlayer 与底栏同一套玻璃——非详情
-        // 页直接复用 barGlass（深/浅一致）；详情页内换封面主题色
-        // veil（强度仍全局 45%，模糊同为 32dp 全局配方）。
+        // Normal MiniPlayer is fixed at 85% regardless of outer glass visualization.
+        // A detail theme still uses the established 84%; while an artwork theme
+        // is loading, preserve the prior detail fallback instead of using a global preset.
         val miniPlayerGlass = if (detailTheme != null) {
             Modifier.tokiContentGlassMiniPlayer(hazeState, detailTheme.container, detailChrome = true)
         } else {
-            barGlass
+            Modifier.tokiChromeGlass(hazeState, veilAlpha = miniPlayerChromeVeilAlpha(
+                detailChrome = currentDetailKey != null, themed = false,
+            ))
         }
         val statusBarFallback = when {
             showSettings -> tokiPageColor()

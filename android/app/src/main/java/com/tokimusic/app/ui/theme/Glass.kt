@@ -1,6 +1,9 @@
 package com.tokimusic.app.ui.theme
 
 import android.os.Build
+import com.tokimusic.app.data.GlassVisualization
+import com.tokimusic.app.data.chromeVeilAlpha
+import com.tokimusic.app.data.miniPlayerChromeVeilAlpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,7 +61,7 @@ object TokiBlurCapability {
 // tokiContentChromeStrong；固定尺寸面走 tokiGlass）。
 // 0.1.21 第 4 项：chromeBlurActive 已删——玻璃模糊开关删除后不再有
 // 「设置 && 能力」的组合判断，各处直接看 TokiBlurCapability。
-/** 全局 chrome 玻璃：32dp 模糊 + 45% veil，即先前底栏配方，全 App 同步。
+/** Global exterior chrome: 32dp frost with the selected visualization-strength veil.
  * 0.1.18 第 22 项：回 0.1.15 的样子——0.1.17 第 4 项换的主题紫
  * TokiNavBar（#5C4861）撤掉。0.1.21 第 4 项：玻璃关的实色分支删除，
  * 本函数只剩玻璃配方；采样不可用时 Haze 样式自带 fallback 上色兜底。 */
@@ -70,14 +73,15 @@ fun tokiContentChromeStrong(state: HazeState): Modifier {
 object TokiGlassParams {
     /**
      * 全局唯一玻璃配方（2026-12-11 用户定调：以先前底栏效果为准，
-     * 全 App 同步这一套）：32dp 模糊 + surfaceContainer veil 45% +
+     * 全 App 同步这一套）：32dp 模糊 + surfaceContainer veil +
      * tint（深色白 30%；浅色暖深 #2A2622 16% → 白 46%）+ 噪点
      * 0.02。底栏胶囊、MiniPlayer、悬浮标题栏、详情 chip、面板、
      * 搜索栏等所有玻璃表面共用，不再有 24dp 普通档 / 85dp 强档
-     * 之分；主题色玻璃只换 veil 色相，强度仍为 [veilAlpha]。
+     * 之分；主玻璃用可视化档位，详情页沿用 [veilAlpha]。
      */
     val blurRadius: Dp = 32.dp
-    const val veilAlpha: Float = 0.45f
+    // Legacy detail/artwork tint strength. General chrome reads LocalGlassVisualization.
+    const val veilAlpha: Float = GlassVisualization.LEGACY_DETAIL_VEIL_ALPHA
     const val noise: Float = 0.02f
     const val darkTintAlpha: Float = 0.30f
 
@@ -182,7 +186,8 @@ fun Modifier.tokiContentGlassMiniPlayer(
         input = HazeInput.Sources(state),
         style = tokiBlurStyle(dark),
         performanceMode = HazePerformanceMode.Quality,
-    ).background(tint.copy(alpha = if (detailChrome) 0.84f else TokiGlassParams.veilAlpha))
+    ).background(tint.copy(alpha = if (detailChrome) miniPlayerChromeVeilAlpha(true, true)
+        else LocalGlassVisualization.current.veilAlpha))
         .then(
             // Black shadows disappear on charcoal; a fine inward highlight also
             // separates the player on dark detail pages without another blur.
@@ -194,7 +199,7 @@ fun Modifier.tokiContentGlassMiniPlayer(
 
 /**
  * 全局玻璃 chrome（底栏同款）：统一模糊 + veil。veilColor 为空走
- * surfaceContainer，主题色玻璃传主题色（只换色相、强度恒 45%）。
+ * surfaceContainer，默认色罩随可视化档位，显式强度不变。
  * 调用方必须位于 hazeSource 子树之外（兄弟浮层），否则 hazeBlur
  * 被抑制只剩 veil 平涂。
  */
@@ -202,12 +207,12 @@ fun Modifier.tokiContentGlassMiniPlayer(
 fun Modifier.tokiChromeGlass(
     state: HazeState,
     veilColor: Color? = null,
-    // 2026-12-13 第 2 项：个别表面需要更透的磨砂（详情页歌曲
-    // 列表底）时下调 veil 浓度；默认仍是全局 45% 口径。
-    veilAlpha: Float = TokiGlassParams.veilAlpha,
+    // A caller's explicit veil (detail chrome and fixed MiniPlayer) is never scaled.
+    veilAlpha: Float? = null,
 ): Modifier {
     val veil = veilColor ?: MaterialTheme.colorScheme.surfaceContainer
-    return tokiContentGlassStrong(state).background(veil.copy(alpha = veilAlpha))
+    val resolvedAlpha = chromeVeilAlpha(LocalGlassVisualization.current, explicitAlpha = veilAlpha)
+    return tokiContentGlassStrong(state).background(veil.copy(alpha = resolvedAlpha))
 }
 
 object TokiGlassFade {
@@ -238,12 +243,12 @@ fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean): Modifier {
 /**
  * Scroll title / back chip. TokiStudio 0.1.10: the frost is ALWAYS on — no
  * scroll reporting, no cover animation. Frosted: content-source glass + a
- * 24% surfaceContainer veil + a 1dp outlineVariant stroke so the chip reads
+ * a level-scaled surfaceContainer veil + a 1dp outlineVariant stroke so the chip reads
  * on any background. Sampling unavailable (or no haze state): opaque
  * surfaceContainer at the veil alpha. 0.1.21 第 4 项：原「未磨砂 =
  * 实色 + 3dp primary 描边」的实色预设分支已删（描边常量随之删除）。
  *
- * [strong]（第二轮第 1/3 项）：悬浮标题与底栏同配方——32dp 模糊 + 45% veil。
+ * [strong]：悬浮标题与底栏同配方——32dp 模糊，普通色罩随档位，详情沿用原配方。
  */
 @Composable
 fun TokiScrollChipBackdrop(
@@ -251,13 +256,18 @@ fun TokiScrollChipBackdrop(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
     strong: Boolean = false,
-    // 详情页封面主题色：非空时 veil 换主题色相（强度仍全局 45%，
+    // 详情页封面主题色：非空时 veil 换主题色相（保留详情 45%，
     // 模糊照常真采样，不再是实色块）。
     overrideColor: Color? = null,
     detailEdgeColor: Color? = null,
-    veilAlpha: Float = TokiGlassParams.veilAlpha,
+    veilAlpha: Float? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val resolvedAlpha = chromeVeilAlpha(
+        LocalGlassVisualization.current,
+        detailChrome = overrideColor != null || detailEdgeColor != null,
+        explicitAlpha = veilAlpha,
+    )
     val frosted = TokiBlurCapability.canSampleInWindow
     val veilColor = overrideColor ?: scheme.surfaceContainer
     val edgeWidth = if (detailEdgeColor != null) 0.75.dp else 1.dp
@@ -269,9 +279,9 @@ fun TokiScrollChipBackdrop(
             .clip(shape)
             .then(
                 if (frosted && hazeState != null) {
-                    Modifier.tokiChromeGlass(hazeState, veilColor, veilAlpha)
+                    Modifier.tokiChromeGlass(hazeState, veilColor, resolvedAlpha)
                 } else {
-                    Modifier.background(veilColor.copy(alpha = veilAlpha))
+                    Modifier.background(veilColor.copy(alpha = resolvedAlpha))
                 },
             )
             .border(edgeWidth, edgeColor, shape),
@@ -307,7 +317,7 @@ fun tokiFaintShadowModifier(alpha: Float, shape: Shape, detailChrome: Boolean = 
  */
 val LocalDetailHazeState = androidx.compose.runtime.compositionLocalOf<dev.chrisbanes.haze.HazeState?> { null }
 
-/** [tokiChromeGlass] 的函数式入口（条件拼 modifier 时用）。 */
+/** DetailScaffold's conditional modifier keeps its legacy/default or explicit veil unchanged. */
 @Composable
 fun tokiChromeGlassModifier(
     state: dev.chrisbanes.haze.HazeState,

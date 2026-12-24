@@ -61,6 +61,10 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     var hiddenTestMenuUnlocked: Boolean
         get() = prefs.getBoolean("hidden_test_menu_unlocked", false)
         set(v) { prefs.edit().putBoolean("hidden_test_menu_unlocked", v).apply() }
+    /** Device-local outer-glass visualization; an unset or invalid value uses 50%. */
+    var glassVisualization: GlassVisualization
+        get() = GlassVisualization.fromStoredPercent(prefs.getInt("glass_visualization_percent", GlassVisualization.default.percent))
+        set(v) { prefs.edit().putInt("glass_visualization_percent", v.percent).apply() }
     var designDynamicColor: Boolean get() = prefs.getBoolean("design_dynamic_color", false)
         set(value) { prefs.edit().putBoolean("design_dynamic_color", value).apply() }
     var designSharedMotion: Boolean get() = prefs.getBoolean("design_shared_motion", true)

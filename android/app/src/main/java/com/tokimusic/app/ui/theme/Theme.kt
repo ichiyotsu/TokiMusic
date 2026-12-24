@@ -1,6 +1,7 @@
 package com.tokimusic.app.ui.theme
 
 import com.tokimusic.app.data.AppearanceMode
+import com.tokimusic.app.data.GlassVisualization
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +46,8 @@ val LocalDarkTheme = staticCompositionLocalOf { false }
 // Custom navigation and modal transitions do not read Material's MotionScheme.
 internal val LocalReduceMotion = staticCompositionLocalOf { false }
 internal val LocalCustomAccent = staticCompositionLocalOf { false }
+/** Read only by common exterior glass chrome, so inner sheet cards retain their own recipe. */
+internal val LocalGlassVisualization = compositionLocalOf { GlassVisualization.default }
 
 data class ThemePreferences(
     val reduceMotion: Boolean = false,
@@ -53,6 +57,7 @@ data class ThemePreferences(
     val dynamicColor: Boolean = false,
     val sharedPageMotion: Boolean = true,
     val appearanceMode: AppearanceMode = if (lightMode) AppearanceMode.Light else AppearanceMode.Dark,
+    val glassVisualization: GlassVisualization = GlassVisualization.default,
     // 0.1.21 第 4 项：backdropBlur 字段已删——玻璃模糊开关与实色
     // 预设一并删除，外观固定玻璃，TokiMusicApp 统一传固定值 true。
 )
@@ -101,6 +106,7 @@ fun TokiMusicTheme(
     lightMode: Boolean = false,
     accentArgb: Int? = null,
     dynamicColor: Boolean = false,
+    glassVisualization: GlassVisualization = GlassVisualization.default,
     content: @Composable () -> Unit,
 ) {
     // 深色默认；lightMode 时整套换浅色方案（LocalDarkTheme 供 Glass.kt
@@ -127,6 +133,7 @@ fun TokiMusicTheme(
         LocalDarkTheme provides dark,
         LocalReduceMotion provides reduceMotion,
         LocalCustomAccent provides (dynamicColor || accentArgb != null),
+        LocalGlassVisualization provides glassVisualization,
         LocalContentColor provides colorScheme.onBackground,
     ) {
         MaterialExpressiveTheme(
