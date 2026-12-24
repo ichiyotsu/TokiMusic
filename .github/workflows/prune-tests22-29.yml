@@ -1,0 +1,52 @@
+name: Prune superseded Android Test releases
+on:
+  push:
+    branches: [maintenance/prune-tests22-29-20261224]
+    paths: ['.github/workflows/prune-tests22-29.yml']
+permissions:
+  contents: write
+jobs:
+  prune:
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/maintenance/prune-tests22-29-20261224'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify Test.30 and remove only the eight explicitly superseded prereleases
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_commit=be57846da73ab8ee726014aaa731ebaa3c74a6b6
+          expected_sha=c67797a2c789952edc38f7848b04248ea147e5c5d03b5c7060b4c620cff77999
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/preview-Test.30" --jq .object.sha)" = "$expected_commit"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = 0.2.1
+          gh api "repos/$GH_REPO/releases/tags/preview-Test.30" | jq -e --arg sha "sha256:$expected_sha" '.id==495737707 and .prerelease and (.draft|not) and (.assets|any(.name=="TokiMusicTest.30.apk" and .state=="uploaded" and .digest==$sha))'
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp | jq 'add' > before.json
+          cat > targets.tsv <<'EOF'
+          preview-Test.22 492304277
+          preview-Test.23 493988960
+          preview-Test.24 494243746
+          preview-Test.25 494303357
+          preview-Test.26 495494958
+          preview-Test.27 495562540
+          preview-Test.28 495627993
+          preview-Test.29 495698376
+          EOF
+          while read -r tag id; do
+            jq -e --arg tag "$tag" --argjson id "$id" 'any(.[]; .id==$id and .tag_name==$tag and .prerelease and (.draft|not))' before.json >/dev/null
+            gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha > "$tag.sha"
+          done < targets.tsv
+          while read -r tag id; do
+            gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            echo "Removed release $tag (source tag preserved)"
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$(cat "$tag.sha")"
+          done < targets.tsv
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp | jq 'add' > after.json
+          jq -S '[.[]|select(.prerelease|not)|{id,tag_name}]|sort_by(.id)' before.json > stable_before.json
+          jq -S '[.[]|select(.prerelease|not)|{id,tag_name}]|sort_by(.id)' after.json > stable_after.json
+          cmp stable_before.json stable_after.json
+          jq -e '[.[]|select(.prerelease and (.tag_name|startswith("preview-Test.")))|.tag_name]==["preview-Test.30"]' after.json
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = 0.2.1
+          echo "Test.30 is the only public Test prerelease; every stable release and all source tags retained."
