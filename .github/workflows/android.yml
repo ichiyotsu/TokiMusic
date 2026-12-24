@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       release_test:
-        description: 'Publish the verified Android Test.29 prerelease (Test branch only)'
+        description: 'Publish the verified Android Test.30 prerelease (Test branch only)'
         required: true
         type: boolean
         default: false
@@ -96,7 +96,7 @@ jobs:
           if-no-files-found: error
 
   release_test:
-    name: Verify and publish Android Test.29
+    name: Verify and publish Android Test.30
     if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && github.event_name == 'workflow_dispatch' && inputs.release_test
     needs: build
     runs-on: ubuntu-latest
@@ -104,12 +104,12 @@ jobs:
     permissions:
       contents: write
     env:
-      TAG: preview-Test.29
-      ASSET: TokiMusicTest.29.apk
+      TAG: preview-Test.30
+      ASSET: TokiMusicTest.30.apk
       PACKAGE_ID: com.tokimusic.test.next
       EXPECTED_CERT_SHA256: 35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d
-      EXPECTED_VERSION_NAME: Test.29
-      EXPECTED_VERSION_CODE: "261231"
+      EXPECTED_VERSION_NAME: Test.30
+      EXPECTED_VERSION_CODE: "261232"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -132,25 +132,25 @@ jobs:
           name: tokimusic-test-unsigned
           path: incoming
 
-      - name: Check prior Test.28 identity and published artifact
+      - name: Check prior Test.29 identity and published artifact
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release download preview-Test.28 --pattern TokiMusicTest.28.apk --dir prior
-          printf '%s\n' '6db6952089c2f56976456ad5f2ed4bba24196bcda5e468a7624757f88b85545b  prior/TokiMusicTest.28.apk' | sha256sum -c -
+          gh release download preview-Test.29 --pattern TokiMusicTest.29.apk --dir prior
+          printf '%s\n' '70b23b1f1a94dd1470c98adda5826d6856b56d398ce67e71d7e78765656375e3  prior/TokiMusicTest.29.apk' | sha256sum -c -
           tools_dir="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.28.apk | tee prior/cert.txt
+          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.29.apk | tee prior/cert.txt
           awk -v expected="$EXPECTED_CERT_SHA256" -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
-          "$tools_dir/aapt" dump badging prior/TokiMusicTest.28.apk > prior/badging.txt
+          "$tools_dir/aapt" dump badging prior/TokiMusicTest.29.apk > prior/badging.txt
           package_line="$(grep '^package:' prior/badging.txt)"
           printf '%s\n' "$package_line"
           test "$(grep -c '^package:' prior/badging.txt)" = "1"
           grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
-          grep -F " versionCode='261230'" <<< "$package_line"
-          grep -F " versionName='Test.28'" <<< "$package_line"
+          grep -F " versionCode='261231'" <<< "$package_line"
+          grep -F " versionName='Test.29'" <<< "$package_line"
           gh release view 0.2.1 --json tagName,isPrerelease --jq 'select(.tagName=="0.2.1" and (.isPrerelease|not)).tagName' | grep -Fx 0.2.1
 
       - name: Sign and verify the Android APK with the existing Test-next key
@@ -193,11 +193,11 @@ jobs:
           grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" release/permissions.txt
           sha256sum "release/$ASSET"
 
-      - name: Upload signed Test.29 APK (verified artifact)
+      - name: Upload signed Test.30 APK (verified artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: tokimusic-Test.29-signed
-          path: release/TokiMusicTest.29.apk
+          name: tokimusic-Test.30-signed
+          path: release/TokiMusicTest.30.apk
           if-no-files-found: error
 
       - name: Create draft release and verify downloaded bytes before publishing
@@ -217,7 +217,7 @@ jobs:
           gh release create "$TAG" "release/$ASSET" \
             --target "$GITHUB_SHA" --title "$EXPECTED_VERSION_NAME" \
             --draft --prerelease --latest=false \
-            --notes $'恢复主页网易云与 QQ 的四张推荐卡原有设计；探索分类改为悬浮胶囊。小型唱片歌单卡沿用原字号、封面和边距，作者置上，真实曲目数字与标题同行，超长标题在数字前渐隐。默认头像灰色渐变并缩小图标，自定义头像支持预览、拖动与缩放裁切，确认后保存。QQ 账户核验、资料库读取和播放权限分离，播放失败不再误清登录状态；局部资料读取失败支持保留和重试。悬浮歌词贴合状态栏下沿的系统安全区域，修复定位和边缘裁切；保留系统媒体歌词。回忆封面采用原有 Inter 字体自适应日期，探索首分类改为最近（播放、歌单、添加），更多弹窗内外圆角与间距统一。网易云听歌上报仅累计实际收听，区分请求确认与未确认，关闭或退出时停止上报；真实平台历史入库仍待确认。听歌上报与算法推荐标明功能测试中，保留独立开关；未选择上报的用户默认关闭。我的页、媒体库和同类设置栏位统一8dp间距。\n\n自动化测试与构建通过。QQ 实际账号播放和手机视觉仍需实机确认；测试包可能包含 Bug，普通使用者建议常规版。'
+            --notes $'主页四张推荐卡单行横向滑动，保留原设计和拖动排序；真实播放满10首不同歌曲后显示 Mix，每月满10首显示该月回忆。已使用任意音源后不重复提示开始登录。欢迎页更新为左对齐标题和悬浮胶囊导航，区分首次使用和版本升级；探索分类采用同款悬浮模糊设计，我的页七项合并。QQ 登录凭据过滤无效可选标识，细化核验与播放异常诊断；服务端10006和真实账户播放仍需实机复核。\n\n自动化测试及原签名验证通过；常规版不变，保留 Test.29 回滚。'
           gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets \
             | jq -e --arg name "$EXPECTED_VERSION_NAME" --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" \
             '.isDraft and .isPrerelease and .name == $name and .tagName == $tag and (.assets | length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'
@@ -232,5 +232,5 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
           printf '%s  %s\n' "$digest" public.apk | sha256sum -c -
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
-          gh release view preview-Test.28 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.28" and .isPrerelease).tagName' | grep -Fx preview-Test.28
+          gh release view preview-Test.29 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.29" and .isPrerelease).tagName' | grep -Fx preview-Test.29
           echo "Published and re-downloaded: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
