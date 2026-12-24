@@ -10,6 +10,7 @@ import com.tokimusic.app.BuildConfig
 import com.tokimusic.app.TokiMusicApplication
 import com.tokimusic.app.data.api.ApiErrorKind
 import com.tokimusic.app.data.AppStrings
+import com.tokimusic.app.data.QqSourceAvailability
 import com.tokimusic.app.R
 import com.tokimusic.app.data.api.ApiException
 import com.tokimusic.app.data.api.LyricPayload
@@ -239,7 +240,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Persist both switches before any request is resumed. Switching sources is not login/logout. */
-    fun setMusicSourcesEnabled(netease: Boolean, qq: Boolean) {
+    fun setMusicSourcesEnabled(netease: Boolean, requestedQq: Boolean) {
+        val qq = QqSourceAvailability.effectiveEnabled(requestedQq)
         val previousLocal = isLocalModeNow()
         val oldNe = _neteaseEnabled.value
         val oldQq = _qqEnabled.value
@@ -936,7 +938,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recentExplorePlaylists: StateFlow<List<Playlist>> = exploreRecentHistory.playlists
 
     internal fun recordRecentExplorePlaylist(playlist: Playlist) {
-        if (!isSourceDisabled(playlist.source)) exploreRecentHistory.record(playlist)
+        if (isSourceDisabled(playlist.source)) return
+        val home = _home.value
+        val knownCreator = (_myPlaylists.value + home.playlistsFull + home.playlists + home.qqPlaylists +
+            home.searchPlaylists).firstOrNull {
+            it.source == playlist.source && it.id == playlist.id && it.creatorId > 0L
+        }?.creatorId ?: 0L
+        exploreRecentHistory.record(if (playlist.creatorId > 0L) playlist else playlist.copy(creatorId = knownCreator))
     }
 
     private suspend fun resolveLocalRecent(limit: Int = 60, allowRemote: Boolean = true): List<Song> {
@@ -3034,6 +3042,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 0.1.12：手机号短信登录——发送验证码。手机号先做 11 位校验；
      * CAPTCHA 时把 securityURL 交给 UI 的 WebView，验证完返回重新发送。 */
     fun sendQqSmsCode() {
+        if (QqSourceAvailability.underMaintenance) return
         val phone = qqSmsPhone.value.trim()
         if (!isValidCnPhone(phone)) {
             _qqSmsError.value = AppStrings.getOrFallback(R.string.msg_phone_invalid, "请输入 11 位手机号"); return
@@ -3061,6 +3070,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 0.1.12：手机号短信登录——提交验证码换凭证，成功后走 onQqLoginSuccess。 */
     fun verifyQqSmsCode() {
+        if (QqSourceAvailability.underMaintenance) return
         val phone = qqSmsPhone.value.trim()
         val code = qqSmsCode.value.trim()
         if (code.isBlank()) {
@@ -3105,6 +3115,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 网易云登录不受影响。大排查 S7：退出后也刷新主页，否则 QQ
      * 歌单/新歌/排行榜的旧内容一直留在主页上（开关已关）。 */
     fun qqLogout() {
+        if (QqSourceAvailability.underMaintenance) return
         officialQqRecommendations.clear()
         qqSessionCheckJob?.cancel()
         qqLibraryLoadJob?.cancel()

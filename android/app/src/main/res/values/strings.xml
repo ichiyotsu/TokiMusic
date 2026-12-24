@@ -223,6 +223,7 @@
     <string name="library_albums">专辑</string>
     <string name="library_songs">歌曲</string>
     <string name="library_local">本地</string>
+    <string name="playlist_creator_id_unavailable">ID 暂无</string>
     <string name="library_ranking">听歌排行</string>
     <string name="library_recently_added">最近添加</string>
     <string name="library_followed_days">已关注 %1$d 天</string>

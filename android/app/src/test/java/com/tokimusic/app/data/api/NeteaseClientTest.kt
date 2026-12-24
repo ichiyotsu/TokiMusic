@@ -66,6 +66,14 @@ class NeteaseClientTest {
         server.shutdown()
     }
 
+    @Test fun playlistCreatorIdReadsExplicitMetadataAndVerifiedOwnFallback() {
+        assertEquals(66L, client.parsePlaylist(JSONObject("""{"id":999,"creator":{"userId":66},"subscribed":false}"""), 77L).creatorId)
+        assertEquals(88L, client.parsePlaylist(JSONObject("""{"id":999,"userId":88}""")).creatorId)
+        assertEquals(77L, client.parsePlaylist(JSONObject("""{"id":999,"subscribed":false}"""), 77L).creatorId)
+        assertEquals(0L, client.parsePlaylist(JSONObject("""{"id":999,"subscribed":true}"""), 77L).creatorId)
+        assertEquals(0L, client.parsePlaylist(JSONObject("""{"id":999}"""), 77L).creatorId)
+    }
+
     private fun json(body: String, setCookie: String? = null): MockResponse {
         val r = MockResponse().setBody(body).addHeader("Content-Type", "application/json")
         if (setCookie != null) r.addHeader("Set-Cookie", setCookie)

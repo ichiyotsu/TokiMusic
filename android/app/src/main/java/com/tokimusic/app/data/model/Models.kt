@@ -51,6 +51,11 @@ object QqPlaylistIds {
     fun dissidOf(id: Long): Long? = if (id <= -DISS_OFFSET) -id - DISS_OFFSET else null
     fun topIdOf(id: Long): Long? = if (id in (-DISS_OFFSET + 1)..-TOP_OFFSET) -id - TOP_OFFSET else null
 }
+/** Creator identity is distinct from a playlist's navigation ID. Only callers
+ * with explicit ownership evidence may pass a verified account ID as fallback. */
+internal fun playlistCreatorId(actual: Long, verifiedOwner: Long = 0L): Long =
+    actual.takeIf { it > 0L } ?: verifiedOwner.takeIf { it > 0L } ?: 0L
+
 data class BannerItem(val picUrl: String, val title: String, val targetId: Long = 0)
 data class UserProfile(val uid: Long, val nickname: String, val avatarUrl: String = "", val follows: Int = 0, val followeds: Int = 0, val signature: String = "")
 data class RecordItem(val song: Song, val playCount: Int, val score: Int = 0)

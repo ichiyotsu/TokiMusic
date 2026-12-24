@@ -21,11 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.tokimusic.app.R
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 
@@ -74,11 +72,9 @@ internal fun MusicSourceCard(
                     } else {
                         TokiText(title, style = MaterialTheme.typography.titleMedium)
                     }
-                    val status = stringResource(if (enabled) R.string.settings_source_enabled else R.string.settings_source_disabled)
-                    TokiText(
-                        if (statusNote == null) status else "$status · $statusNote",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    if (statusNote != null) {
+                        TokiText(statusNote, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 TokiSwitch(
                     checked = enabled,

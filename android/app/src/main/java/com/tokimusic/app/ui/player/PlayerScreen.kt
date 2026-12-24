@@ -2093,7 +2093,17 @@ private fun PlayerControlCluster(
     // Ins adds its two timed lyric lines above the unchanged Toki metadata row.
     // They must not change the placement of the cover, queue arrow or More action.
     if (insTransport) {
-        InsPlayerInlineLyrics(vm, song, state.isPlaying, titleColor, titleDimColor)
+        val titleFontSizeDp = with(LocalDensity.current) {
+            MaterialTheme.typography.headlineSmall.fontSize.toPx().toDp().value
+        }
+        val lyricsGap = insLyricsToTitleGapDp(
+            titleFontSizeDp, compactControls || insTightHeight || queueOpen || playerView != PlayerView.Cover,
+        ).dp
+        InsPlayerInlineLyrics(
+            vm, song, state.isPlaying, titleColor, titleDimColor,
+            // Arrangement already contributes clusterGap between the lyric block and title.
+            (lyricsGap - clusterGap).coerceAtLeast(0.dp),
+        )
     }
     // 0.1.13 第 13 项：标题行（迷你条 / 大标题）用 AnimatedContent
     // 切换——迷你条淡入 + 从 0.94 放大（封面“缩到左下”的落点），
@@ -2147,7 +2157,7 @@ private fun PlayerControlCluster(
                 buttonTint = keyTheme?.onContainer ?: onCover,
                 buttonBg = buttonBg,
                 showFavoriteAction = !insTransport,
-                onLyrics = if (showLyricsAction && !insTransport) {
+                onLyrics = if (showLyricsAction) {
                     { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
                 } else null,
                 lyricsSelected = playerView == PlayerView.Lyrics,
@@ -2503,6 +2513,16 @@ internal fun marqueeWrappedOffset(offsetPx: Float, cyclePx: Float): Float {
 /** Main player metadata is identical in Toki and Ins, independent of current lyrics. */
 internal fun playerTitleMetadata(song: Song): Pair<String, String> = song.name to song.artistText
 
+/** Keep Ins inline lyrics on the exact same typography token as the artist line. */
+@Composable
+internal fun playerArtistTypography(): TextStyle = MaterialTheme.typography.titleMedium
+
+/** Total clear space between lyric block and song title, including cluster spacing. */
+internal fun insLyricsToTitleGapDp(titleFontSizeDp: Float, constrained: Boolean): Float =
+    if (constrained) (titleFontSizeDp * 0.8f).coerceIn(0f, 20f)
+    else (titleFontSizeDp * 2.5f).coerceIn(0f, 72f)
+
+
 @Composable
 private fun InsPlayerInlineLyrics(
     vm: AppViewModel,
@@ -2510,6 +2530,7 @@ private fun InsPlayerInlineLyrics(
     isPlaying: Boolean,
     textColor: Color,
     dimColor: Color,
+    extraMetadataGap: Dp,
 ) {
     val lyricDocument by vm.playerTitleLyricDocument.collectAsState()
     val lyrics = lyricDocument.takeIf { it?.first == lyricDocumentKey(song) }?.second.orEmpty()
@@ -2526,7 +2547,7 @@ private fun InsPlayerInlineLyrics(
         lyrics, effectivePosition, textColor, dimColor,
         distanceBlurEnabled = vm.store.lyricDistanceBlur,
         karaokeHighlight = vm.store.karaokeHighlight,
-        metadataGap = 0.dp, // The player cluster owns the shared metadata/progress gap.
+        metadataGap = extraMetadataGap,
     )
 }
 
@@ -2660,7 +2681,7 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
         }
         ConditionalFadeMarqueeText(
             secondaryText,
-            style = MaterialTheme.typography.titleMedium,
+            style = playerArtistTypography(),
             fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(secondaryText),
             color = dimColor,
             modifier = artistModifier,

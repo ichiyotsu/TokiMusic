@@ -14,6 +14,12 @@ interface ApiSettings {
 /** Persists the login cookie and the anonymous device id. (Swap SharedPreferences for EncryptedSharedPreferences before release.) */
 class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.QqSettings {
     private val prefs = context.getSharedPreferences("tokimusic_settings", Context.MODE_PRIVATE)
+    init {
+        // Turn off existing enabled installations too, without clearing credentials or library data.
+        if (QqSourceAvailability.underMaintenance && prefs.getBoolean("qq_enabled", false)) {
+            prefs.edit().putBoolean("qq_enabled", false).apply()
+        }
+    }
     var legacyMigrationNoticeDismissed: Boolean
         get() = prefs.getBoolean("legacy_migration_notice_dismissed", false)
         set(value) { prefs.edit().putBoolean("legacy_migration_notice_dismissed", value).apply() }
@@ -292,8 +298,9 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
      * 时自动打开 QQ。设置里的开关与主页/资料库下拉菜单翻同一个标志。 */
     override var neteaseEnabled: Boolean get() = prefs.getBoolean(NETEASE_ENABLED_KEY, true)
         set(v) { prefs.edit().putBoolean(NETEASE_ENABLED_KEY, v).apply() }
-    override var qqEnabled: Boolean get() = prefs.getBoolean("qq_enabled", false)
-        set(v) { prefs.edit().putBoolean("qq_enabled", v).apply() }
+    override var qqEnabled: Boolean
+        get() = QqSourceAvailability.effectiveEnabled(prefs.getBoolean("qq_enabled", false))
+        set(v) { prefs.edit().putBoolean("qq_enabled", QqSourceAvailability.effectiveEnabled(v)).apply() }
     /** 上次播放队列（第六轮第二批第 2 项）：JSON 数组，元素 {id,name,artist,album,pic,duration,source,sourceId}；冷启动恢复队列不自动播放，MiniPlayer 显示最后一首。 */
     var lastQueueJson: String get() = prefs.getString("last_queue_json", "") ?: ""
         set(v) { prefs.edit().putString("last_queue_json", v).apply() }
@@ -364,7 +371,10 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
 
     fun applySyncSettings(json: org.json.JSONObject) {
         val e = prefs.edit()
-        for (key in SYNC_BOOLEAN_KEYS) if (json.has(key)) e.putBoolean(key, json.optBoolean(key))
+        for (key in SYNC_BOOLEAN_KEYS) if (json.has(key)) {
+            val value = json.optBoolean(key)
+            e.putBoolean(key, if (key == "qq_enabled") QqSourceAvailability.effectiveEnabled(value) else value)
+        }
         for (key in SYNC_STRING_KEYS) if (json.has(key)) e.putString(key, json.optString(key))
         for (key in SYNC_INT_KEYS) if (json.has(key)) e.putInt(key, json.optInt(key))
         for (key in SYNC_FLOAT_KEYS) if (json.has(key)) e.putFloat(key, json.optDouble(key).toFloat())

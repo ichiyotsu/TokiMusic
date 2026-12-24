@@ -1099,6 +1099,13 @@ class QqClient(
      * id——L-1124 的 SongList.id 接受 id/tid/dissid 三个别名，之前
      * 只认前两个，25 条推荐歌单全被丢弃（dissid=0 → null），主页 QQ
      * 歌单区一直是空的。实测确认：basic.tid=7572223780 时解析出歌单。 */
+    internal fun explicitQqCreatorId(obj: JSONObject): Long =
+        listOf(
+            obj.optJSONObject("creator")?.optLong("uin", 0L) ?: 0L,
+            obj.optLong("creator_uin", 0L),
+            obj.optLong("uin", 0L),
+        ).firstOrNull { it > 0L } ?: 0L
+
     internal fun parseQqPlaylist(obj: JSONObject): Playlist? {
         val dissid = obj.optLong("dissid", obj.optLong("id", obj.optLong("tid", 0)))
         if (dissid == 0L) return null
@@ -1113,6 +1120,7 @@ class QqClient(
             coverUrl = cover,
             trackCount = obj.optLong("song_cnt", obj.optLong("songnum", 0)).toInt(),
             creatorName = creator,
+            creatorId = explicitQqCreatorId(obj),
             source = MusicSource.QQ,
             sourceId = dissid.toString(),
         )
@@ -1278,8 +1286,12 @@ class QqClient(
         val arr = data.optJSONArray("List") ?: data.optJSONArray("songlists") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val item = arr.optJSONObject(i) ?: return@mapNotNull null
-            val basic = item.optJSONObject("Playlist")?.optJSONObject("basic") ?: item
-            parseQqPlaylist(basic)
+            val enclosing = item.optJSONObject("Playlist") ?: item
+            val basic = enclosing.optJSONObject("basic") ?: item
+            parseQqPlaylist(basic)?.let { playlist ->
+                if (playlist.creatorId > 0L) playlist
+                else playlist.copy(creatorId = explicitQqCreatorId(enclosing))
+            }
         }
     }
 
@@ -1580,6 +1592,7 @@ class QqClient(
             coverUrl = firstString(info, "picurl", "cover", "imgurl", "logo").orEmpty(),
             trackCount = data.optLong("total_song_num", 0).toInt(),
             creatorName = info.optJSONObject("creator")?.optString("nick", "").orEmpty(),
+            creatorId = explicitQqCreatorId(info),
             source = MusicSource.QQ,
             sourceId = dissid.toString(),
         )
@@ -1678,7 +1691,7 @@ class QqClient(
      * id/tid/dissid, title/dissname/name, picurl/cover/logo, songnum).
      * [subscribed] decides the library group (self-created vs
      * favourited); creator comes from the item's own uin/nick. */
-    internal fun parseQqUserPlaylist(obj: JSONObject, subscribed: Boolean): Playlist? {
+    internal fun parseQqUserPlaylist(obj: JSONObject, subscribed: Boolean, verifiedOwner: Long = 0L): Playlist? {
         val dissid = obj.optLong("dissid", obj.optLong("id", obj.optLong("tid", 0)))
         if (dissid == 0L) return null
         val name = firstString(obj, "title", "dissname", "name", "dirName").orEmpty()
@@ -1688,9 +1701,9 @@ class QqClient(
         val creatorObj = obj.optJSONObject("creator")
         val creatorName = creatorObj?.optString("nick", "").orEmpty().takeIf { it.isNotBlank() }
             ?: firstString(obj, "nick", "nickname").orEmpty()
-        val creatorId = creatorObj?.optString("uin", "")?.toLongOrNull()
-            ?: obj.optString("uin", "").toLongOrNull()
-            ?: 0L
+        val creatorId = com.tokimusic.app.data.model.playlistCreatorId(
+            explicitQqCreatorId(obj), if (subscribed) 0L else verifiedOwner,
+        )
         return Playlist(
             id = QqPlaylistIds.dissPlaylistId(dissid),
             name = name,
@@ -1721,7 +1734,8 @@ class QqClient(
                 if (arr != null) {
                     onReceived(LibrarySection.Created)
                     for (i in 0 until arr.length()) {
-                        parseQqUserPlaylist(arr.optJSONObject(i) ?: continue, subscribed = false)?.let { out += it }
+                        parseQqUserPlaylist(arr.optJSONObject(i) ?: continue, subscribed = false,
+                            verifiedOwner = credential.musicId.toString().toLongOrNull() ?: 0L)?.let { out += it }
                     }
                 }
             }

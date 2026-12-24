@@ -192,6 +192,7 @@
     <string name="library_albums">專輯</string>
     <string name="library_songs">歌曲</string>
     <string name="library_local">本地</string>
+    <string name="playlist_creator_id_unavailable">ID 暫無</string>
     <string name="library_ranking">聽歌排行</string>
     <string name="library_recently_added">最近新增</string>
     <string name="library_followed_days">已關注 %1$d 天</string>

@@ -220,6 +220,7 @@
     <string name="library_albums">Albums</string>
     <string name="library_songs">Songs</string>
     <string name="library_local">Local</string>
+    <string name="playlist_creator_id_unavailable">ID unavailable</string>
     <string name="library_ranking">Top played</string>
     <string name="library_recently_added">Recently added</string>
     <string name="library_followed_days">Followed for %1$d days</string>

@@ -65,6 +65,7 @@ import com.tokimusic.app.ui.components.ExpressiveActionShape
 import com.tokimusic.app.ui.components.ExpressiveActionWidth
 import com.tokimusic.app.BuildConfig
 import com.tokimusic.app.R
+import com.tokimusic.app.data.QqSourceAvailability
 import com.tokimusic.app.ui.settings.LoginDialog
 import com.tokimusic.app.ui.settings.QqSmsLoginDialog
 import com.tokimusic.app.ui.components.TokiText
@@ -172,7 +173,9 @@ fun OnboardingOverlay(
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
     var netease by remember { mutableStateOf(neteaseEnabled) }
-    var qq by remember { mutableStateOf(qqEnabled) }
+    var qq by remember { mutableStateOf(QqSourceAvailability.effectiveEnabled(qqEnabled)) }
+    val qqMaintenance = QqSourceAvailability.underMaintenance
+    val qqLabel = if (qqMaintenance) "QQMusic · " + stringResource(R.string.settings_qq_maintenance) else "QQMusic"
     var showNeteaseLogin by remember { mutableStateOf(false) }
     var showQqLogin by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
@@ -203,15 +206,16 @@ fun OnboardingOverlay(
             ) { index ->
                 val page = pages[index]
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    // Scroll is outside the viewport minimum, so short pages are
-                    // vertically centered; tall pages grow and remain scrollable.
+                    // The logo's initial center stays at the same viewport anchor
+                    // on every page. Long text/actions scroll through the common layout.
+                    val logoSize = if (short) 48.dp else 68.dp
+                    val logoTop = maxOf(0.dp, (maxHeight - logoSize) / 2)
                     Column(
                         Modifier.fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .heightIn(min = maxHeight)
-                            .padding(vertical = if (short) 8.dp else 16.dp),
+                            .padding(top = logoTop, bottom = if (short) 8.dp else 16.dp),
                         horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.Center,
+                        verticalArrangement = Arrangement.Top,
                     ) {
                         OnboardingStepLogo(page, small = short)
                         Spacer(Modifier.height(if (short) 10.dp else 20.dp))
@@ -257,7 +261,7 @@ fun OnboardingOverlay(
                                             netease = it
                                             onSourceChange(it, qq)
                                         }
-                                        OnboardingToggleCard("QQMusic", qq, Modifier.weight(1f)) {
+                                        OnboardingToggleCard(qqLabel, qq, Modifier.weight(1f), enabled = !qqMaintenance) {
                                             qq = it
                                             onSourceChange(netease, it)
                                         }
@@ -267,7 +271,7 @@ fun OnboardingOverlay(
                                         netease = it
                                         onSourceChange(it, qq)
                                     }
-                                    OnboardingToggle("QQMusic", qq) {
+                                    OnboardingToggle(qqLabel, qq, enabled = !qqMaintenance) {
                                         qq = it
                                         onSourceChange(netease, it)
                                     }
@@ -277,9 +281,9 @@ fun OnboardingOverlay(
                                 Spacer(Modifier.height(if (short) 16.dp else 24.dp))
                                 if (wideCards) {
                                     OnboardingToggleCard(stringResource(R.string.onboarding_light_mode), lightMode,
-                                        Modifier.fillMaxWidth(0.5f), onLightModeChange)
+                                        Modifier.fillMaxWidth(0.5f), onChange = onLightModeChange)
                                 } else {
-                                    OnboardingToggle(stringResource(R.string.onboarding_light_mode), lightMode, onLightModeChange)
+                                    OnboardingToggle(stringResource(R.string.onboarding_light_mode), lightMode, onChange = onLightModeChange)
                                 }
                             }
                             OnboardingPage.Login -> {
@@ -293,7 +297,7 @@ fun OnboardingOverlay(
                                         OnboardingActionText("NeteaseMusic · " + stringResource(R.string.onboarding_saved_login))
                                     }
                                 }
-                                if (qq) {
+                                if (qq && !qqMaintenance) {
                                     if (qqAuth == AuthState.LoggedIn) {
                                         OnboardingActionText("QQMusic · " + stringResource(R.string.settings_logged_in))
                                     } else if (!qqConfigured && !qqAccepted) {
@@ -328,7 +332,7 @@ fun OnboardingOverlay(
                         FilledIconButton(
                             onClick = { scope.launch { pagerState.animateScrollToPage(currentPage - 1) } },
                             modifier = Modifier.size(width = actionWidth, height = ExpressiveActionHeight),
-                            shape = ExpressiveActionShape,
+                            shape = RoundedCornerShape(percent = 50),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = scheme.primary.copy(alpha = 0.12f),
                                 contentColor = scheme.onSurfaceVariant,
@@ -346,7 +350,7 @@ fun OnboardingOverlay(
                     onClick = { if (currentPage >= pages.lastIndex) onFinish()
                         else scope.launch { pagerState.animateScrollToPage(currentPage + 1) } },
                     modifier = Modifier.size(width = actionWidth, height = ExpressiveActionHeight),
-                    shape = ExpressiveActionShape,
+                    shape = RoundedCornerShape(percent = 50),
                 ) {
                     Icon(if (currentPage >= pages.lastIndex) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = stringResource(if (currentPage >= pages.lastIndex) R.string.onboarding_start
@@ -357,7 +361,7 @@ fun OnboardingOverlay(
     }
     // Reuse the existing authorized login dialogs; no request is sent merely by opening onboarding.
     if (showNeteaseLogin) LoginDialog(vm) { showNeteaseLogin = false }
-    if (showQqLogin) QqSmsLoginDialog(vm) { showQqLogin = false }
+    if (showQqLogin && !qqMaintenance) QqSmsLoginDialog(vm) { showQqLogin = false }
 }
 
 @Composable
@@ -403,14 +407,14 @@ private fun OnboardingStepLogo(page: OnboardingPage, small: Boolean) {
 }
 
 @Composable
-private fun OnboardingToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun OnboardingToggle(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TokiText(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 
@@ -421,6 +425,7 @@ private fun OnboardingToggleCard(
     label: String,
     checked: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -431,6 +436,6 @@ private fun OnboardingToggleCard(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TokiText(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }

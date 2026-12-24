@@ -16,6 +16,13 @@ class MiniPlayerLyricTextTest {
         assertEquals("Song" to "", playerTitleMetadata(song.copy(artists = emptyList())))
     }
 
+    @Test fun insLyricMetadataGapUsesTitleSizeAndProtectsShortPlayer() {
+        assertEquals(60f, insLyricsToTitleGapDp(24f, false), 0.01f)
+        assertEquals(19.2f, insLyricsToTitleGapDp(24f, true), 0.01f)
+        assertEquals(72f, insLyricsToTitleGapDp(48f, false), 0.01f)
+        assertEquals(20f, insLyricsToTitleGapDp(48f, true), 0.01f)
+    }
+
     @Test fun insShowsCurrentAndNextTimedRowsWithoutFabricatingBlanks() {
         assertEquals(listOf(0, 1), insInlineLyricIndices(lines, 500))
         assertEquals(listOf(0, 1), insInlineLyricIndices(lines, 1_000))

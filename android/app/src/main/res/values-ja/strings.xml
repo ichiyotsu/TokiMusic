@@ -220,6 +220,7 @@
     <string name="library_albums">アルバム</string>
     <string name="library_songs">曲</string>
     <string name="library_local">ローカル</string>
+    <string name="playlist_creator_id_unavailable">ID 不明</string>
     <string name="library_ranking">再生ランキング</string>
     <string name="library_recently_added">最近追加</string>
     <string name="library_followed_days">フォローして %1$d 日</string>

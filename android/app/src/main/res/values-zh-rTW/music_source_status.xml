@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_qq_maintenance">正在修復，暫不可用</string>
     <string name="settings_source_enabled">已啟用</string>
     <string name="settings_source_disabled">未啟用</string>
     <string name="settings_source_login_expired">登入已過期</string>

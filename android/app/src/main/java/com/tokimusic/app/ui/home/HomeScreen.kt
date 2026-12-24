@@ -540,7 +540,7 @@ private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
     val song = songs.firstOrNull()
     val palette = detailCoverThemeFor(rememberCoverColors(song?.id ?: 0L, song?.picUrl.orEmpty()), lightMode = !LocalDarkTheme.current)
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        shape = RoundedCornerShape(30.dp),
+        shape = RoundedCornerShape(percent = 50),
         colors = CardDefaults.cardColors(containerColor = palette.containerStrong, contentColor = palette.onContainer)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

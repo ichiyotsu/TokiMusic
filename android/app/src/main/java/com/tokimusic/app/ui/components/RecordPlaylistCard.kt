@@ -65,12 +65,9 @@ internal fun RecordPlaylistCard(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 val density = LocalDensity.current
                 val bodyStyle = MaterialTheme.typography.bodySmall
-                // A missing creator must not reserve a line: the card wraps its
-                // real content, retaining the same title baseline-to-bottom inset.
-                if (creator.isNotBlank()) {
-                    TokiText(creator, style = bodyStyle, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, color = palette.onContainer.copy(alpha = .8f))
-                }
+                // Keep the creator ID line even when no real account exists.
+                TokiText(creator.ifBlank { stringResource(R.string.library_local) }, style = bodyStyle,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onContainer.copy(alpha = .8f))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     var titleOverflow by remember(title) { mutableStateOf(false) }

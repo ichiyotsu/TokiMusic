@@ -20,7 +20,9 @@ internal fun recentSourceVisible(source: MusicSource, neteaseEnabled: Boolean, q
 
 /** Only explicit detail visits are recorded, not recommendation prefetches. */
 internal fun pushRecentPlaylist(history: List<Playlist>, playlist: Playlist): List<Playlist> =
-    (listOf(playlist) + history.filterNot { it.source == playlist.source && it.id == playlist.id }).take(40)
+    (listOf(if (playlist.creatorId > 0L) playlist else playlist.copy(creatorId =
+        history.firstOrNull { it.source == playlist.source && it.id == playlist.id }?.creatorId ?: 0L)) +
+        history.filterNot { it.source == playlist.source && it.id == playlist.id }).take(40)
 
 internal class ExploreRecentHistory(context: Context) {
     private val prefs = context.getSharedPreferences("explore_recent_history", Context.MODE_PRIVATE)
@@ -36,7 +38,7 @@ internal class ExploreRecentHistory(context: Context) {
             val id = o.optLong("id", 0)
             if (id == 0L || name.isBlank()) null else Playlist(id, name,
                 coverUrl = o.optString("cover"), trackCount = o.optInt("count"),
-                creatorName = o.optString("creator"), source = source, sourceId = o.optString("sourceId"))
+                creatorName = o.optString("creator"), creatorId = o.optLong("creatorId", 0L), source = source, sourceId = o.optString("sourceId"))
         }
     }.getOrDefault(emptyList())
 
@@ -48,7 +50,7 @@ internal class ExploreRecentHistory(context: Context) {
         val array = JSONArray()
         next.forEach { entry -> array.put(JSONObject()
             .put("id", entry.id).put("name", entry.name).put("cover", entry.coverUrl)
-            .put("count", entry.trackCount).put("creator", entry.creatorName)
+            .put("count", entry.trackCount).put("creator", entry.creatorName).put("creatorId", entry.creatorId)
             .put("source", entry.source.name).put("sourceId", entry.sourceId)) }
         prefs.edit().putString("playlists", array.toString()).apply()
     }

@@ -361,9 +361,13 @@ class NeteaseClient(
         val al = o.optJSONObject("al") ?: o.optJSONObject("album")
         return Song(o.optLong("id"), o.optString("name"), artists, al?.optString("name") ?: "", al?.optString("picUrl") ?: "", o.optLong("dt", o.optLong("duration")), o.optInt("fee"), publishTime = o.optLong("publishTime", 0), genre = explicitGenre(o), albumId = al?.optLong("id", 0) ?: 0L)
     }
-    private fun parsePlaylist(o: JSONObject): Playlist {
+    internal fun parsePlaylist(o: JSONObject, verifiedOwner: Long = 0L): Playlist {
         val creator = o.optJSONObject("creator")
-        return Playlist(o.optLong("id"), o.optString("name"), o.optString("coverImgUrl", o.optString("picUrl")), o.optInt("trackCount"), creator?.optString("nickname") ?: "", creator?.optLong("userId") ?: 0, o.optBoolean("subscribed"), o.optLong("playCount"), o.optString("description"))
+        val creatorId = com.tokimusic.app.data.model.playlistCreatorId(
+            creator?.optLong("userId")?.takeIf { it > 0L } ?: o.optLong("userId", 0L),
+            if (o.has("subscribed") && !o.isNull("subscribed") && !o.optBoolean("subscribed", true)) verifiedOwner else 0L,
+        )
+        return Playlist(o.optLong("id"), o.optString("name"), o.optString("coverImgUrl", o.optString("picUrl")), o.optInt("trackCount"), creator?.optString("nickname") ?: "", creatorId, o.optBoolean("subscribed"), o.optLong("playCount"), o.optString("description"))
     }
     private fun parseAlbum(o: JSONObject): Album {
         val ar = o.optJSONArray("artists") ?: JSONArray()
@@ -464,7 +468,7 @@ class NeteaseClient(
 
     override suspend fun userPlaylists(uid: Long): List<Playlist> =
         post("/api/user/playlist", obj("uid" to uid, "limit" to 100, "offset" to 0, "includeVideo" to true), Crypto.WEAPI)
-            .body.arr("playlist").let { a -> (0 until a.length()).map { parsePlaylist(a.getJSONObject(it)) } }
+            .body.arr("playlist").let { a -> (0 until a.length()).map { parsePlaylist(a.getJSONObject(it), verifiedOwner = uid) } }
 
     override suspend fun playlistDetail(id: Long): Pair<Playlist, List<Song>> {
         val o = post("/api/v6/playlist/detail", obj("id" to id, "n" to 100000, "s" to 8), Crypto.EAPI).body

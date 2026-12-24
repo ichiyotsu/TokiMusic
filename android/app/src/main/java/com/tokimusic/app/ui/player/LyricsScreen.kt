@@ -576,7 +576,7 @@ private fun LyricLineRow(
             Modifier.fillMaxWidth().padding(vertical = if (compactInline) 0.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val primaryStyle = if (compactInline) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
+            val primaryStyle = if (compactInline) playerArtistTypography() else MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
             val secondaryStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp)
             val measurePrimary: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { result ->
                 textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0

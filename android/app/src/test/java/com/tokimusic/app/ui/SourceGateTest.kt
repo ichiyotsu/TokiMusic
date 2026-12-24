@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui
 
+import com.tokimusic.app.data.QqSourceAvailability
 import com.tokimusic.app.data.model.Artist
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Song
@@ -16,6 +17,21 @@ class SourceGateTest {
         id = 42L, name = "歌", artists = listOf(Artist(1L, "歌手")),
         source = source, sourceId = if (source == MusicSource.QQ) "mid42" else "",
     )
+
+    @Test
+    fun maintenanceForcesQqOffWithoutDisablingOtherSourcesOrLocalFiles() {
+        assertTrue(QqSourceAvailability.underMaintenance)
+        assertFalse(QqSourceAvailability.effectiveEnabled(false))
+        // A prior saved enabled preference and a new enable attempt are both forced off.
+        val effective = QqSourceAvailability.effectiveEnabled(true)
+        assertFalse(effective)
+        assertFalse(isLocalMode(neteaseEnabled = true, qqEnabled = effective))
+        assertTrue(isLocalMode(neteaseEnabled = false, qqEnabled = effective))
+        assertEquals("源已关闭暂不可用", songBlockedReason(song(MusicSource.QQ), true, effective, false))
+        assertNull(songBlockedReason(song(MusicSource.NETEASE), true, effective, false))
+        assertNull(songBlockedReason(song(MusicSource.LOCAL), false, effective, false))
+        assertNull(songBlockedReason(song(MusicSource.QQ), false, effective, locallyAvailable = true))
+    }
 
     @Test
     fun localModeOnlyWhenBothOff() {

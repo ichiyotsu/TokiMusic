@@ -1453,6 +1453,16 @@ class QqClientTest {
     //   抓 encryptUin，抓不到再用明文 UIN 探 GetHomepageHeader
     //   （data.Info.BaseInfo.EncryptedUin，见 UserHomepageBaseInfo）。
 
+    @Test fun creatorIdUsesActualMetadataOrExplicitOwnedFallback() {
+        val existing = JSONObject("""{"tid":999,"creator":{"uin":"66"}}""")
+        val missing = JSONObject("""{"tid":999}""")
+        assertEquals(66L, client.parseQqPlaylist(existing)?.creatorId)
+        assertEquals(66L, client.parseQqUserPlaylist(existing, false, 77L)?.creatorId)
+        assertEquals(77L, client.parseQqUserPlaylist(missing, false, 77L)?.creatorId)
+        assertEquals(0L, client.parseQqUserPlaylist(missing, true, 77L)?.creatorId)
+        assertEquals(0L, client.parseQqPlaylist(missing)?.creatorId)
+    }
+
     @Test
     fun createdPlaylistsUsePlainUin() = runBlocking {
         loggedIn()

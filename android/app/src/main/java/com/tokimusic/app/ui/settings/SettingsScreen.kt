@@ -157,6 +157,7 @@ import com.tokimusic.app.player.clampFloatingTextSizeSp
 import com.tokimusic.app.player.clampFloatingTopFraction
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.data.AppearanceMode
+import com.tokimusic.app.data.QqSourceAvailability
 import com.tokimusic.app.data.PlayerTheme
 import com.tokimusic.app.data.SettingsStore
 import com.tokimusic.app.ui.AuthState
@@ -509,7 +510,7 @@ private fun SettingsPageContent(
                 // list item，spacedBy(12.dp) 下会在列表底多出空隙；
                 // AlertDialog 是独立窗口，放哪里渲染都一样。
                 if (showLogin) LoginDialog(vm) { showLogin = false }
-                if (showQqLogin) QqSmsLoginDialog(vm, onDismiss = { showQqLogin = false })
+                if (showQqLogin && !QqSourceAvailability.underMaintenance) QqSmsLoginDialog(vm, onDismiss = { showQqLogin = false })
                 // 第六轮第 19 项：开关 / 退出登录的二次确认弹窗（AlertDialog，
                 // 默认内容边距 24dp 横向，与页边距一致）。
                 sourceConfirm?.let { confirm ->
@@ -865,12 +866,13 @@ private fun LazyListScope.sourceSections(
             } else null,
             enabled = qqEnabled,
             localMode = localMode,
+            maintenance = QqSourceAvailability.underMaintenance,
             onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
             onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
             onLogin = onShowQqLogin,
         )
     }
-    if (vm.officialQqRecommendations.featureEnabled) item(key = "qq-official-recommendations") {
+    if (!QqSourceAvailability.underMaintenance && vm.officialQqRecommendations.featureEnabled) item(key = "qq-official-recommendations") {
         val official by vm.officialQqRecommendations.state.collectAsState()
         var show by remember { mutableStateOf(false) }
         SettingsSubCard(onClick = { show = true }) {
@@ -2012,13 +2014,14 @@ private fun SourceRow(
     @StringRes statusOverride: Int? = null,
     diagnosticText: String? = null,
     onVerify: (() -> Unit)? = null,
+    maintenance: Boolean = false,
 ) {
     MusicSourceCard(
         title = name,
-        enabled = enabled,
+        enabled = enabled && !maintenance,
         // Users may enable public content or disable an already enabled source
         // independently of account authentication, including entering/leaving local mode.
-        canToggle = true,
+        canToggle = !maintenance,
         onToggle = onToggle,
         icon = {
             Box(
@@ -2031,7 +2034,18 @@ private fun SourceRow(
     ) {
         // In local-only mode show the switches only. Turning on a source is an
         // explicit action; no account check, login dialog or import runs here.
-        if (!localMode) {
+        if (maintenance) {
+            TokiText(stringResource(R.string.settings_qq_maintenance), style = MaterialTheme.typography.bodyMedium)
+            SourceActionsRow {
+                if (loggedIn) FilledTonalButton(onClick = {}, enabled = false, shape = CircleShape) {
+                    TokiText(stringResource(R.string.settings_source_session_retry))
+                }
+                FilledTonalButton(onClick = {}, enabled = false, shape = CircleShape) {
+                    SourceActionIcon(Icons.AutoMirrored.Rounded.Login)
+                    TokiText(stringResource(R.string.settings_login))
+                }
+            }
+        } else if (!localMode) {
             TokiText(
                 stringResource(statusOverride ?: when {
                     expired -> R.string.settings_source_login_expired
