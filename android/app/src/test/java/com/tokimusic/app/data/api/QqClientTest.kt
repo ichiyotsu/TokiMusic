@@ -133,6 +133,42 @@ class QqClientTest {
     }
 
     @Test
+    fun absentOrSentinelOptionalLoginIdentityNeverPersistsAsCredential() = runBlocking {
+        for (value in listOf("null", "\"null\"", "\"0\"", "\" \"")) {
+            server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{
+                "musicid":123456,"musickey":"SYNTHETIC_KEY","str_musicid":$value,
+                "refresh_key":null,"refresh_token":"null","encryptUin":null
+            }}}"""))
+            val accepted = client.phoneAuthorize("13800000000", "123456")
+            assertEquals("123456", accepted.strMusicId)
+            assertEquals("123456", settings.qqStrMusicId)
+            assertEquals("SYNTHETIC_KEY", settings.qqMusicKey)
+            assertEquals("", settings.qqRefreshKey)
+            assertEquals("", settings.qqRefreshToken)
+            assertEquals("", settings.qqEncryptUin)
+        }
+    }
+
+    @Test
+    fun oldInvalidStoredOptionalIdentityUsesSameRealStoredAccountOnly() = runBlocking {
+        loggedIn()
+        for ((value, expected) in listOf("null" to "123456", "0" to "123456", "" to "123456",
+            "original-string-id" to "original-string-id")) {
+            settings.qqStrMusicId = value
+            if (server.requestCount == 0) server.enqueue(json(sessionResponse()))
+            server.enqueue(json(cgiOk("""{"nickname":"Mock"}""")))
+            assertTrue(client.checkSession() is QqSessionCheck.Valid)
+            if (server.requestCount == 2 && value == "null") server.takeRequest()
+            val request = server.takeRequest()
+            assertTrue(request.getHeader("Cookie").orEmpty().contains("qqmusic_uin=$expected;"))
+            val body = JSONObject(request.body.readUtf8())
+            assertEquals("123456", body.getJSONObject("comm").getString("qq"))
+            assertEquals("KEY123", settings.qqMusicKey)
+        }
+        assertEquals("original-string-id", settings.qqStrMusicId)
+    }
+
+    @Test
     fun profileCheckKeepsFullStoredIdentity() = runBlocking {
         loggedIn()
         settings.qqStrMusicId = "original-string-id"

@@ -150,6 +150,11 @@ data class QqCredential(
  * 响应没给 loginType 时按 musickey 前缀推——W_X 开头 = 1（微信），
  * 其余 = 2（QQ）。手机号登录走的也是这条推断（其 musickey 非 W_X）。
  */
+/** Provider/legacy JSON may encode missing optional fields as literal null.
+ * Do not send those sentinel strings as account identity or refresh material. */
+internal fun qqOptionalCredentialValue(value: String?): String =
+    value?.takeIf { it.isNotBlank() && !it.trim().equals("null", ignoreCase = true) && it.trim() != "0" }.orEmpty()
+
 internal fun qqInferLoginType(musicKey: String, explicit: Int): Int =
     if (explicit > 0) explicit else if (musicKey.startsWith("W_X")) 1 else 2
 
@@ -167,7 +172,7 @@ internal fun qqCredentialExpired(cred: QqCredential, nowSec: Long): Boolean =
  * 在 L-1124 的三种刷新参数里都成对出现；全空 = 存量登录没落库，
  * 刷新无从谈起，只能重新登录补存）。 */
 internal fun qqHasRefreshMaterial(cred: QqCredential): Boolean =
-    cred.refreshKey.isNotBlank() || cred.refreshToken.isNotBlank()
+    qqOptionalCredentialValue(cred.refreshKey).isNotBlank() || qqOptionalCredentialValue(cred.refreshToken).isNotBlank()
 
 /**
  * 刷新参数组装（L-1124 refresh_credential 的三分支，loginMode=2；
@@ -176,7 +181,7 @@ internal fun qqHasRefreshMaterial(cred: QqCredential): Boolean =
  */
 internal fun qqRefreshParam(cred: QqCredential): JSONObject? {
     if (!qqHasRefreshMaterial(cred)) return null
-    val strId = cred.strMusicId.ifBlank { cred.musicId }
+    val strId = qqOptionalCredentialValue(cred.strMusicId).ifBlank { cred.musicId }
     val p = JSONObject()
     when (cred.loginType) {
         1 -> p.put("openid", cred.openId)
@@ -461,9 +466,9 @@ class QqClient(
             )
         }
         val data = resp.optJSONObject("data") ?: resp
-        val musicId = data.opt("musicid")?.toString().orEmpty()
-        val musicKey = data.optString("musickey", "")
-        if (musicId.isBlank() || musicId == "0" || musicId == "null" || musicKey.isBlank() || musicKey == "null") {
+        val musicId = qqOptionalCredentialValue(data.opt("musicid")?.toString())
+        val musicKey = qqOptionalCredentialValue(data.optString("musickey", ""))
+        if (musicId.isBlank() || musicKey.isBlank()) {
             throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_no_credential, "%1\$s：服务端未返回凭证", failurePrefix))
         }
         // 0147：全量字段落库。旧实现只取 musicid/musickey/str_musicid
@@ -472,23 +477,24 @@ class QqClient(
         // musickeyCreateTime、keyExpiresIn）全丢，凭证过期不可预判、
         // 不可刷新。fallback（刷新路径传入旧凭证）：响应没回的字段
         // 沿用旧值，不把已有材料洗掉。
+        val sameAccount = fallback?.takeIf { it.musicId == musicId }
         fun str(key: String, old: String): String =
-            data.optString(key, "").ifBlank { old }
+            qqOptionalCredentialValue(data.optString(key, "")).ifBlank { qqOptionalCredentialValue(old) }
         fun num(key: String, old: Long): Long =
             if (data.has(key)) data.optLong(key, old) else old
         val credential = QqCredential(
             musicId = musicId,
             musicKey = musicKey,
-            strMusicId = str("str_musicid", fallback?.strMusicId ?: musicId),
-            openId = str("openid", fallback?.openId.orEmpty()),
-            accessToken = str("access_token", fallback?.accessToken.orEmpty()),
-            refreshToken = str("refresh_token", fallback?.refreshToken.orEmpty()),
-            refreshKey = str("refresh_key", fallback?.refreshKey.orEmpty()),
-            unionId = str("unionid", fallback?.unionId.orEmpty()),
-            expiredAtSec = data.optLong("expired_at", data.optLong("expiredAt", fallback?.expiredAtSec ?: 0)),
-            musickeyCreateTimeSec = num("musickeyCreateTime", fallback?.musickeyCreateTimeSec ?: 0),
-            keyExpiresInSec = num("keyExpiresIn", fallback?.keyExpiresInSec ?: 0),
-            loginType = qqInferLoginType(musicKey, data.optInt("loginType", fallback?.loginType ?: 0)),
+            strMusicId = str("str_musicid", sameAccount?.strMusicId.orEmpty()).ifBlank { musicId },
+            openId = str("openid", sameAccount?.openId.orEmpty()),
+            accessToken = str("access_token", sameAccount?.accessToken.orEmpty()),
+            refreshToken = str("refresh_token", sameAccount?.refreshToken.orEmpty()),
+            refreshKey = str("refresh_key", sameAccount?.refreshKey.orEmpty()),
+            unionId = str("unionid", sameAccount?.unionId.orEmpty()),
+            expiredAtSec = data.optLong("expired_at", data.optLong("expiredAt", sameAccount?.expiredAtSec ?: 0)),
+            musickeyCreateTimeSec = num("musickeyCreateTime", sameAccount?.musickeyCreateTimeSec ?: 0),
+            keyExpiresInSec = num("keyExpiresIn", sameAccount?.keyExpiresInSec ?: 0),
+            loginType = qqInferLoginType(musicKey, data.optInt("loginType", sameAccount?.loginType ?: 0)),
         )
         // A successful fresh login starts a new account session. Do not reuse
         // anonymous session or encrypted-account metadata from the old account.
@@ -698,8 +704,9 @@ class QqClient(
      * 该字段是常态）。 */
     private fun captureEncryptUin(obj: JSONObject?) {
         if (obj == null) return
-        val euin = firstString(obj, "encryptUin", "EncryptUin", "encrypted_uin", "EncryptedUin")
-            ?.takeIf { it.isNotBlank() } ?: return
+        val euin = listOf("encryptUin", "EncryptUin", "encrypted_uin", "EncryptedUin")
+            .firstNotNullOfOrNull { key -> qqOptionalCredentialValue(obj.optString(key, "")).takeIf { it.isNotBlank() } }
+            ?: return
         store.qqEncryptUin = euin
     }
 
@@ -717,18 +724,18 @@ class QqClient(
 
     /** Stored login credential (full field set, 0147), if logged in to QQ. */
     private fun storedCredential(): QqCredential? {
-        val id = store.qqMusicId
-        val key = store.qqMusicKey
+        val id = qqOptionalCredentialValue(store.qqMusicId)
+        val key = qqOptionalCredentialValue(store.qqMusicKey)
         if (id.isBlank() || key.isBlank()) return null
         return QqCredential(
             musicId = id,
             musicKey = key,
-            strMusicId = store.qqStrMusicId,
-            openId = store.qqOpenId,
-            accessToken = store.qqAccessToken,
-            refreshToken = store.qqRefreshToken,
-            refreshKey = store.qqRefreshKey,
-            unionId = store.qqUnionId,
+            strMusicId = qqOptionalCredentialValue(store.qqStrMusicId),
+            openId = qqOptionalCredentialValue(store.qqOpenId),
+            accessToken = qqOptionalCredentialValue(store.qqAccessToken),
+            refreshToken = qqOptionalCredentialValue(store.qqRefreshToken),
+            refreshKey = qqOptionalCredentialValue(store.qqRefreshKey),
+            unionId = qqOptionalCredentialValue(store.qqUnionId),
             expiredAtSec = store.qqExpiredAtSec,
             musickeyCreateTimeSec = store.qqMusickeyCreateTimeSec,
             keyExpiresInSec = store.qqKeyExpiresInSec,
@@ -1647,9 +1654,9 @@ class QqClient(
 
     private suspend fun resolveEuinUncached(): String? {
         if (storedCredential() == null) return null
-        store.qqEncryptUin.takeIf { it.isNotBlank() }?.let { return it }
+        qqOptionalCredentialValue(store.qqEncryptUin).takeIf { it.isNotBlank() }?.let { return it }
         runCatching { getLoginUserInfo() }
-        store.qqEncryptUin.takeIf { it.isNotBlank() }?.let { return it }
+        qqOptionalCredentialValue(store.qqEncryptUin).takeIf { it.isNotBlank() }?.let { return it }
         val musicId = store.qqMusicId
         val resp = runCatching {
             cgi(
@@ -1952,7 +1959,7 @@ class QqClient(
 
     /** Credential cookies (L-1124 core/executor.py: uin / qqmusic_uin / qm_keyst / qqmusic_key). */
     private fun credentialCookies(credential: QqCredential): String {
-        val uin = credential.strMusicId.ifBlank { credential.musicId }
+        val uin = qqOptionalCredentialValue(credential.strMusicId).ifBlank { credential.musicId }
         return "uin=$uin; qqmusic_uin=$uin; qm_keyst=${credential.musicKey}; qqmusic_key=${credential.musicKey}"
     }
 
