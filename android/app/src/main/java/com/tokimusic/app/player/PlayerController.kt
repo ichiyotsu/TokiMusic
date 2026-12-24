@@ -1044,6 +1044,18 @@ class PlaybackService : MediaSessionService() {
                     if (!store.qqEnabled) return emptyList()
                     app.qqClient.lyric(extras.getString(SESSION_SOURCE_ID)?.takeIf(String::isNotBlank) ?: return emptyList())
                 }
+                MusicSource.LOCAL.name -> {
+                    val uri = extras.getString(SESSION_SOURCE_ID)?.takeIf { it.isNotBlank() } ?: return emptyList()
+                    val text = withContext(Dispatchers.IO) {
+                        val track = com.tokimusic.app.data.local.LocalLibraryStore(this@PlaybackService).all().firstOrNull { it.uri == uri }
+                        val stored = track?.lyric?.takeIf { it.isNotBlank() }?.let {
+                            runCatching { java.io.File(it).readText(Charsets.UTF_8) }.getOrNull()
+                        }
+                        stored?.takeIf { it.isNotBlank() }
+                            ?: com.tokimusic.app.data.local.LocalImporter(this@PlaybackService).plainLocalLyric(uri)
+                    }
+                    com.tokimusic.app.data.api.LyricPayload(lrc = text)
+                }
                 else -> return emptyList()
             }
             if (payload.qrc != null) QrcParser.parse(payload.qrc, payload.tlyric, payload.romalrc)

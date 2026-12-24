@@ -83,6 +83,21 @@ class QqClientTest {
         MockResponse().setBody(body).addHeader("Content-Type", "application/json")
 
     @Test
+    fun disabledQqSourceDoesNotReachMockServer() = runBlocking {
+        val base = server.url("/").toString().trimEnd('/')
+        settings.qqMusicId = "123456"
+        settings.qqMusicKey = "TESTKEY"
+        var enabled = false
+        val gated = QqClient(settings, QqHosts(base, base, base), networkAllowed = { enabled })
+        runCatching { gated.getLoginUserInfo() }
+        assertEquals(0, server.requestCount)
+        enabled = true
+        server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{"NickName":"Test","Avatar":""}}}"""))
+        gated.getLoginUserInfo()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun getLoginUserInfoParsesProfile() = runBlocking {
         settings.qqMusicId = "123456"
         settings.qqMusicKey = "KEY123"

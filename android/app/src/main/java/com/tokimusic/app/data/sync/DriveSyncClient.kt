@@ -23,6 +23,8 @@ class DriveSyncClient(
         .readTimeout(30, TimeUnit.SECONDS)
         .build(),
 ) {
+    internal fun cancelRequests() { http.dispatcher.cancelAll() }
+
     private fun authed(builder: Request.Builder, token: String): Request.Builder =
         builder.header("Authorization", "Bearer $token")
 

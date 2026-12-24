@@ -196,10 +196,14 @@ fun TokiMusicApp(
     val startupNe by vm.neteaseEnabled.collectAsState()
     val startupQq by vm.qqEnabled.collectAsState()
     LaunchedEffect(startupNe || startupQq) {
-        if (!startupNe && !startupQq) { pendingUpdate = null; return@LaunchedEffect }
+        if (!startupNe && !startupQq) {
+            UpdateChecker.cancelAutomaticChecks()
+            pendingUpdate = null
+            return@LaunchedEffect
+        }
         delay(5000)
         if (!vm.store.checkUpdateOnLaunch || (!vm.store.neteaseEnabled && !vm.store.qqEnabled)) return@LaunchedEffect
-        when (val r = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID)) {
+        when (val r = UpdateChecker.checkForUpdate(vm.versionName, BuildConfig.APPLICATION_ID, automatic = true)) {
             is UpdateCheckResult.UpdateAvailable -> pendingUpdate = r.release
             else -> Unit
         }

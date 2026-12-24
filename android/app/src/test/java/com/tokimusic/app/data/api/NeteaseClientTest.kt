@@ -86,6 +86,19 @@ class NeteaseClientTest {
     }
 
     @Test
+    fun sourceSwitchBlocksRequestUntilEnabled() = runBlocking {
+        val base = server.url("/").toString().trimEnd('/')
+        var enabled = false
+        val gated = NeteaseClient(settings, NeteaseHosts(base, base), networkAllowed = { enabled })
+        runCatching { gated.banners() }
+        assertEquals(0, server.requestCount)
+        enabled = true
+        server.enqueue(json("""{"code":200,"banners":[]}"""))
+        gated.banners()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun loginStatusThrowsNotLoggedInOn301() = runBlocking {
         server.enqueue(json("""{"code":301}"""))
         try {

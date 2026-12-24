@@ -62,6 +62,12 @@ private fun guardedClient(): OkHttpClient.Builder = OkHttpClient.Builder()
 private val requestClient = guardedClient().callTimeout(3500, TimeUnit.MILLISECONDS).build()
 private val playbackClient = guardedClient().build()
 
+/** Stop only outstanding LX requests when entering fully local mode. */
+internal fun cancelLxNetworkRequests() {
+    requestClient.dispatcher.cancelAll()
+    playbackClient.dispatcher.cancelAll()
+}
+
 internal fun buildLxRequest(entry: JSONObject): Request? {
     val url = lxHttpsUrl(entry.optString("url")) ?: return null
     val options = entry.optJSONObject("options") ?: JSONObject()

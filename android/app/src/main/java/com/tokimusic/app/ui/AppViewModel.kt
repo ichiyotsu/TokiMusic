@@ -220,9 +220,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val local = !netease && !qq
         if (local) {
+            if (autoSyncJob?.isActive == true) driveClient.cancelRequests()
             autoSyncJob?.cancel()
+            com.tokimusic.app.lx.cancelLxNetworkRequests()
             container.cancelImageRequests()
             _localCoverOverrides.value = emptyMap()
+            _localTracks.value = emptyList()
+            _localKeys.value = emptySet()
             homeRawRecommend = null
             _toplist.value = emptyList()
             toplistLoaded = false
@@ -433,9 +437,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 把合并后的同步包落到本机各 store。liked 只携带身份、不回写服务商账号（v1 限制，见 NOTES）。 */
     fun applySyncBundle(bundle: com.tokimusic.app.data.sync.SyncBundle) {
         bundle.sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_SETTINGS]?.let {
+            // Music source switches are device-local intent. A cloud settings merge
+            // must never silently reopen providers on an offline device.
+            val ne = _neteaseEnabled.value
+            val qq = _qqEnabled.value
             store.applySyncSettings(it.data)
-            _neteaseEnabled.value = store.neteaseEnabled
-            _qqEnabled.value = store.qqEnabled
+            store.neteaseEnabled = ne
+            store.qqEnabled = qq
         }
         bundle.sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_LEVEL]?.let {
             player.levelStore.importStateJson(it.data)
@@ -560,7 +568,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun recordAlbumView(artistName: String) {
         viewModelScope.launch(Dispatchers.IO) { runCatching { tasteSignals.recordAlbumView(artistName) } }
     }
-    private val _localTracks = MutableStateFlow(localLibraryStore.all())
+    private val _localTracks = MutableStateFlow(if (!store.neteaseEnabled && !store.qqEnabled) emptyList() else localLibraryStore.all())
     /** 已导入的本地文件登记（本地页展示 + 第 8 项匹配的数据源）。 */
     val localTracks: StateFlow<List<com.tokimusic.app.data.local.LocalTrack>> = _localTracks
     private val downloadBadgeDirectory = java.io.File(getApplication<android.app.Application>().filesDir, "local_import/download")
@@ -575,7 +583,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         .distinctUntilChanged()
         .flowOn(Dispatchers.IO)
-    private val _localKeys = MutableStateFlow(com.tokimusic.app.data.local.localTrackKeys(localLibraryStore.all()))
+    private val _localKeys = MutableStateFlow(com.tokimusic.app.data.local.localTrackKeys(_localTracks.value))
     /** 已导入登记的匹配键集合（列表置灰判断用，与 findFor 同口径；随登记表刷新）。 */
     val localKeys: StateFlow<Set<String>> = _localKeys
     private val _localImportReport = MutableStateFlow<com.tokimusic.app.data.local.ImportReport?>(null)
@@ -872,7 +880,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .map { it.songId }
             .filter { (MusicSource.NETEASE to it) !in byKey }
             .distinct()
-        val fetched = if (allowRemote && missingNetease.isNotEmpty() && !isLocalModeNow()) {
+        val fetched = if (allowRemote && missingNetease.isNotEmpty() && _neteaseEnabled.value) {
             runCatching { api.songDetail(missingNetease.take(200)) }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -1449,9 +1457,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 删歌只在自己的歌单里出现，歌单详情页靠 playlistVersion 刷新。
     private val _songActions = MutableStateFlow<SongActionsContext?>(null); val songActions: StateFlow<SongActionsContext?> = _songActions
     fun openSongActions(song: Song, playlistId: Long? = null, isOwnPlaylist: Boolean = false) {
+        if (isLocalModeNow()) return
         _songActions.value = SongActionsContext(song, playlistId, isOwnPlaylist)
     }
     fun openAddSongToPlaylist(song: Song) {
+        if (isLocalModeNow()) return
         _songActions.value = SongActionsContext(song, startWithAdd = true)
     }
     fun closeSongActions() { _songActions.value = null }
@@ -1775,7 +1785,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            _authState.value = AuthState.Offline
+            if (_neteaseEnabled.value) _authState.value = AuthState.Offline
         }
         return null
     }
@@ -1997,7 +2007,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sixth round, batch 2, item 20: scans on-device audio files (after the permission grant) for the local player. */
     fun scanLocalSongs() = viewModelScope.launch {
-        val songs = withContext(Dispatchers.IO) { runCatching { LocalMusicScanner.scan(getApplication()) }.getOrDefault(emptyList()) }
+        val songs = withContext(Dispatchers.IO) {
+            runCatching { LocalMusicScanner.scan(getApplication()).filter { localImporter.exists(it.sourceId) } }.getOrDefault(emptyList())
+        }
         scannedLocalSongs = songs
         // 0.1.20：本地池 = 扫描 ∪ 已导入登记。
         _home.value = _home.value.copy(localSongs = mergedLocalPool())

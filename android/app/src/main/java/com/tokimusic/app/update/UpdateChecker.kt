@@ -181,10 +181,17 @@ object UpdateChecker {
      * 比较；测试版读 releases 列表，从 Test.N 与旧 test-数字预发布中
      * 挑选可下载的新版。apiUrl 仅供测试注入。
      */
+    internal fun cancelAutomaticChecks() {
+        for (call in http.dispatcher.runningCalls() + http.dispatcher.queuedCalls()) {
+            if (call.request().tag(String::class.java) == "automatic") call.cancel()
+        }
+    }
+
     suspend fun checkForUpdate(
         currentVersion: String,
         packageName: String = "com.tokimusic.app",
         apiUrl: String? = null,
+        automatic: Boolean = false,
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         val channel = updateChannelForPackage(packageName)
         try {
@@ -192,6 +199,7 @@ object UpdateChecker {
                 .url(apiUrl ?: if (channel == UpdateChannel.STANDARD) LATEST_URL else RELEASES_URL)
                 .header("User-Agent", "TokiMusic-Android")
                 .header("Accept", "application/vnd.github+json")
+                .tag(String::class.java, if (automatic) "automatic" else "manual")
                 .build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext UpdateCheckResult.Failed

@@ -102,6 +102,13 @@ internal class LxSourceStore(private val context: Context) {
     }
 
     suspend fun resolve(song: Song, preferred: String): String? {
+        val musicSettings = com.tokimusic.app.data.SettingsStore(context)
+        fun sourceEnabled() = when (song.source) {
+            MusicSource.NETEASE -> musicSettings.neteaseEnabled
+            MusicSource.QQ -> musicSettings.qqEnabled
+            else -> false
+        }
+        if (!sourceEnabled()) return null
         initialize()
         val current = _installed.value?.takeIf { it.enabled } ?: return null
         val source = when (song.source) {
@@ -131,9 +138,9 @@ internal class LxSourceStore(private val context: Context) {
             .put("meta", JSONObject().put("songId", id).put("strMediaMid", mediaMid))
         val payload = JSONObject().put("source", source).put("action", "musicUrl")
             .put("info", JSONObject().put("type", quality).put("musicInfo", musicInfo))
-        return runtime.resolve(current.script, payload) { _installed.value === current }
-            ?.takeIf { _installed.value === current }?.let { raw ->
-                toLxPlaybackUri(raw) { _installed.value === current }
+        return runtime.resolve(current.script, payload) { sourceEnabled() && _installed.value === current }
+            ?.takeIf { sourceEnabled() && _installed.value === current }?.let { raw ->
+                toLxPlaybackUri(raw) { sourceEnabled() && _installed.value === current }
             }
     }
 }
