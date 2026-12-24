@@ -54,7 +54,7 @@ import com.tokimusic.app.ui.AppViewModel
 import androidx.compose.runtime.collectAsState
 import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.isCurrentOf
-import com.tokimusic.app.ui.components.formatTotalDurationMs
+import com.tokimusic.app.ui.components.DetailMetadataLine
 import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailPagePalette
@@ -139,8 +139,8 @@ fun AlbumDetailScreen(
     val likedIds by vm.likedIds.collectAsState()
     val playMode by vm.player.playMode.collectAsState()
     var expandedIndex by remember(tracks) { mutableStateOf<Int?>(null) }
-    val totalMs = tracks.sumOf { it.durationMs }
-    val count = if (tracks.isNotEmpty()) tracks.size else album.trackCount
+    val totalMs = tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+    val count = maxOf(tracks.size, album.trackCount.coerceAtLeast(0))
     // 2026-12-11 第 11 项：专辑页迁入统一「详情页」模板
     // （DetailScaffold，与歌单/歌手同一骨架）：折叠封面、标题块、
     // 播放行（播放/顺序模式，玻璃+莫奈主题色）、行内展开歌曲行。
@@ -215,12 +215,11 @@ fun AlbumDetailScreen(
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            TokiText(
-                stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
-                style = MaterialTheme.typography.bodyMedium,
+            DetailMetadataLine(
+                songCount = count,
+                durationMs = totalMs,
+                durationComplete = tracks.size == count && tracks.all { it.durationMs > 0L },
                 color = detailTheme.titleDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         },
         listContent = {

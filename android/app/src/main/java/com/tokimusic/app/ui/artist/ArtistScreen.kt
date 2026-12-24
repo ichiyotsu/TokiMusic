@@ -57,7 +57,7 @@ import com.tokimusic.app.ui.components.DetailScaffold
 import com.tokimusic.app.ui.components.DetailSongRow
 import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.DetailTitle
-import com.tokimusic.app.ui.components.formatTotalDurationMs
+import com.tokimusic.app.ui.components.DetailMetadataLine
 import com.tokimusic.app.player.DetailPlayButtonState
 import com.tokimusic.app.player.detailPlayButtonState
 import com.tokimusic.app.ui.components.TokiDialog
@@ -311,36 +311,36 @@ fun ArtistScreen(
                     } else {
                         DetailTitle(stringResource(R.string.common_loading), detailTheme.title)
                     }
-                    val counts = a?.let {
-                        listOf(
-                            if (it.musicSize > 0) stringResource(R.string.artist_song_count, it.musicSize) else "",
-                            if (it.albumSize > 0) stringResource(R.string.artist_album_count, it.albumSize) else "",
-                            if (totalMs > 0L) {
-                                val duration = formatTotalDurationMs(totalMs)
-                                if ((it.musicSize > 0 && allSongs.size != it.musicSize) ||
-                                    allSongs.any { song -> song.durationMs <= 0L }
-                                ) {
-                                    stringResource(R.string.artist_loaded_duration, duration)
-                                } else duration
-                            } else "",
-                            // 0.1.18 第 21 项 a：已关注（仅网易云；QQ 无关注接口）
-                            // 时在统计行末尾加"已关注 X 天"——天数按本地记录的
-                            // 关注时间算（服务端 sublist 没有关注时间字段，见
-                            // SettingsStore.artistFollowTimeMs 的注释）。
-                            if (isFollowed && !isQq) {
-                                val followMs = vm.artistFollowTimeMs(it.id)
-                                // 本轮（0136）第 4 条：补记（seeded）的记录是首次
-                                // 同步时刻、不是真实关注时刻，算出的天数是错的
-                                // ——不显示（网易云无关注时间字段、真实时长无法
-                                // 同步，结论见 NOTES 第 4 条）。只有在 App 内点
-                                // 关注写下的真实记录才显示天数。
-                                if (followMs > 0L && !vm.artistFollowSeeded(it.id)) stringResource(R.string.artist_followed_days, followDays(followMs, System.currentTimeMillis())) else ""
-                            } else "",
-                        ).filter { s -> s.isNotBlank() }.joinToString(" · ")
-                    } ?: ""
-                    if (counts.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = detailTheme.titleDim)
+                    a?.let { artist ->
+                        val songsCount = artist.musicSize.takeIf { it > 0 }
+                            ?: allSongs.size.takeIf { it > 0 }
+                        val albumsCount = artist.albumSize.takeIf { it > 0 }
+                            ?: albums.size.takeIf { it > 0 }
+                        if (songsCount != null || albumsCount != null || totalMs > 0L) {
+                            Spacer(Modifier.height(8.dp))
+                            DetailMetadataLine(
+                                songCount = songsCount,
+                                albumCount = albumsCount,
+                                durationMs = totalMs,
+                                durationComplete = artist.musicSize > 0 &&
+                                    allSongs.size == artist.musicSize &&
+                                    allSongs.all { it.durationMs > 0L },
+                                color = detailTheme.titleDim,
+                            )
+                        }
+                        // Preserve separately verified follow-day information without
+                        // mixing it into counts or representing seeded dates as real.
+                        if (isFollowed && !isQq) {
+                            val followMs = vm.artistFollowTimeMs(artist.id)
+                            if (followMs > 0L && !vm.artistFollowSeeded(artist.id)) {
+                                Spacer(Modifier.height(4.dp))
+                                TokiText(
+                                    stringResource(R.string.artist_followed_days, followDays(followMs, System.currentTimeMillis())),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = detailTheme.titleDim,
+                                )
+                            }
+                        }
                     }
                     a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
                         Spacer(Modifier.height(8.dp))

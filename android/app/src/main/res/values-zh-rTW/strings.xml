@@ -566,4 +566,7 @@
     <string name="settings_system_lyrics_group">在系統中顯示</string>
     <string name="queue_inline_download">下載</string>
     <string name="sheet_playlist_write_unavailable">此音源暫不支援寫入歌單或尚未登入</string>
+    <string name="detail_metadata_songs">歌曲 %1$d</string>
+    <string name="detail_metadata_albums">專輯 %1$d</string>
+    <string name="detail_metadata_duration">時長 %1$s</string>
 </resources>

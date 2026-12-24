@@ -41,7 +41,7 @@ import com.tokimusic.app.ui.components.DetailScaffold
 import com.tokimusic.app.ui.components.DetailSongRow
 import com.tokimusic.app.ui.components.isCurrentOf
 import com.tokimusic.app.ui.components.DetailTitle
-import com.tokimusic.app.ui.components.formatTotalDurationMs
+import com.tokimusic.app.ui.components.DetailMetadataLine
 import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailPagePalette
@@ -196,8 +196,8 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     val downloadedEntries by vm.downloadedPlaylists.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val indexWidth = rememberSongIndexWidth(tracks.size)
-    val totalMs = tracks.sumOf { it.durationMs }
-    val count = if (tracks.isNotEmpty()) tracks.size else pl.trackCount
+    val totalMs = tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+    val count = maxOf(tracks.size, pl.trackCount.coerceAtLeast(0))
     // 0.1.12：收藏态与播放模式（控制行用）。
     val favoriteIds by vm.favoritePlaylistIds.collectAsState()
     val subscribedIds by vm.subscribedPlaylistIds.collectAsState()
@@ -315,9 +315,10 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                     }
                 } else null,
                 metadata = {
-                    TokiText(
-                        stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
-                        style = MaterialTheme.typography.bodyMedium,
+                    DetailMetadataLine(
+                        songCount = count,
+                        durationMs = totalMs,
+                        durationComplete = tracks.size == count && tracks.all { it.durationMs > 0L },
                         color = detailTheme.titleDim,
                     )
                     if (pl.description.isNotBlank()) {

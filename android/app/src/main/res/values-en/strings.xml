@@ -618,4 +618,7 @@
     <string name="settings_system_lyrics_group">System display</string>
     <string name="queue_inline_download">Download</string>
     <string name="sheet_playlist_write_unavailable">Playlist editing is unavailable for this source or you are not signed in</string>
+    <string name="detail_metadata_songs">Songs %1$d</string>
+    <string name="detail_metadata_albums">Albums %1$d</string>
+    <string name="detail_metadata_duration">Duration %1$s</string>
 </resources>

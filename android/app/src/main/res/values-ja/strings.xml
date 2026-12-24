@@ -617,4 +617,7 @@
     <string name="settings_system_lyrics_group">システムに表示</string>
     <string name="queue_inline_download">ダウンロード</string>
     <string name="sheet_playlist_write_unavailable">この音源ではプレイリスト編集が未対応、またはログインしていません</string>
+    <string name="detail_metadata_songs">曲 %1$d</string>
+    <string name="detail_metadata_albums">アルバム %1$d</string>
+    <string name="detail_metadata_duration">時間 %1$s</string>
 </resources>

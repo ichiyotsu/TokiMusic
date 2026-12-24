@@ -12,6 +12,7 @@ on:
       - work/test-home-floating-qq-20261224
       - work/test30-home-welcome-qq-20261224
       - work/test31-qq-playback-audit-20261224
+      - work/detail-metadata-20261224
   workflow_dispatch:
     inputs:
       release_test:
