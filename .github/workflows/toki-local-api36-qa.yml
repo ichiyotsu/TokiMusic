@@ -1,0 +1,161 @@
+name: TokiMusic Test.27 offline local-player API36 audit
+on:
+  push:
+    branches: ['work/local-player-avd-final-20261224']
+    paths: ['.github/workflows/toki-local-api36-qa.yml', '.github/scripts/toki-local-api36-qa.py']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: toki-local-player-avd
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: ccc18287130fca85796d2453928fe03205085e84
+      CANDIDATE_RUN: '51505930169'
+      PKG: com.tokimusic.test.next
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: qa
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+          path: candidate
+      - name: Confirm tested source pin
+        run: |
+          mkdir -p evidence
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SHA"
+          git -C candidate rev-parse HEAD > evidence/candidate-sha.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Start isolated Android 16 emulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo chmod 666 /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/toki-local-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager list device -c > evidence/device-profiles.txt
+          if grep -Fxq pixel_8_pro evidence/device-profiles.txt; then profile=pixel_8_pro; else profile=pixel_7; fi
+          echo no | avdmanager create avd -f -n toki-local -p "$ANDROID_AVD_HOME/toki-local.avd" -k "system-images;android-36;google_apis;x86_64" -d "$profile"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd toki-local -no-window -no-audio -no-snapshot -wipe-data -partition-size 3072 -no-boot-anim -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          timeout 120 bash -c 'until adb shell pm path android >/dev/null; do sleep 3; done'
+          adb shell getprop ro.build.version.sdk | tee evidence/api.txt
+          adb shell wm size | tee evidence/display-size.txt
+          adb shell wm density | tee evidence/display-density.txt
+          adb shell cmd connectivity airplane-mode enable || true
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell input keyevent 82
+          adb root
+          timeout 120 adb wait-for-device
+          test "$(adb shell id -u | tr -d '\r')" = "0"
+          adb shell ip route > evidence/ip-route.txt
+          adb shell dumpsys connectivity > evidence/connectivity.txt
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put system screen_off_timeout 1200000
+      - name: Wait for exact candidate debug artifact, not a different revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 40); do
+            row="$(gh api "repos/ichiyotsu/TokiMusic/actions/runs/$CANDIDATE_RUN")"
+            test "$(jq -r .head_sha <<< "$row")" = "$CANDIDATE_SHA"
+            status="$(jq -r .status <<< "$row")"
+            conclusion="$(jq -r .conclusion <<< "$row")"
+            if [[ "$status" == completed ]]; then test "$conclusion" = success; exit 0; fi
+            sleep 15
+          done
+          echo 'Candidate Android CI did not complete successfully in allotted wait.' >&2
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: tokimusic-debug
+          path: debug-apk
+          run-id: ${{ env.CANDIDATE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Install exact debug APK and block its network before first launch
+        shell: bash
+        run: |
+          set -euxo pipefail
+          apk="$(find debug-apk -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          sha256sum "$apk" > evidence/apk-sha256.txt
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk" > evidence/package.txt
+          grep -F "package: name='$PKG'" evidence/package.txt
+          adb install -r "$apk" | tee evidence/install.txt
+          uid="$(adb shell cmd package list packages -U "$PKG" | tr -d '\r' | sed -n 's/.*uid:\([0-9]*\).*/\1/p' | head -1)"
+          test -n "$uid"
+          adb shell iptables -I OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          adb shell ip6tables -I OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          adb shell iptables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          adb shell ip6tables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
+          adb shell iptables -L OUTPUT -n -v > evidence/ipv4-block-before.txt
+          adb shell ip6tables -L OUTPUT -n -v > evidence/ipv6-block-before.txt
+          adb shell pm grant "$PKG" android.permission.READ_MEDIA_AUDIO
+          adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+          adb shell dumpsys package "$PKG" | grep READ_MEDIA_AUDIO > evidence/media-permission.txt
+      - name: Stage two nonaudible zero-PCM test data files and neutral timestamp text
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p fixture/scan fixture/saf
+          python - <<'PY'
+          import wave, pathlib
+          for folder, name in [("scan","TokiLocalQA-Scan"),("saf","TokiLocalQA-Lyrics")]:
+              base=pathlib.Path("fixture")/folder/name
+              with wave.open(str(base)+".wav","wb") as f:
+                  f.setnchannels(1);f.setsampwidth(2);f.setframerate(22050)
+                  f.writeframes(bytes(75*22050*2))
+              with wave.open(str(base)+".wav","rb") as f:
+                  assert f.getnframes()/f.getframerate()==75
+                  assert not any(f.readframes(f.getnframes()))
+              pathlib.Path(str(base)+".lrc").write_text("[00:01.00]Test line one\n[00:15.00]Test line two\n[00:30.00]Test line three",encoding="utf-8")
+          PY
+          adb shell mkdir -p /sdcard/Music/TokiLocalQA-Lyrics
+          adb shell touch /sdcard/Music/TokiLocalQA-Lyrics/.nomedia
+          adb push fixture/scan/TokiLocalQA-Scan.wav /sdcard/Music/TokiLocalQA-Scan.wav
+          adb push fixture/scan/TokiLocalQA-Scan.lrc /sdcard/Music/TokiLocalQA-Scan.lrc
+          adb push fixture/saf/TokiLocalQA-Lyrics.wav /sdcard/Music/TokiLocalQA-Lyrics/TokiLocalQA-Lyrics.wav
+          adb push fixture/saf/TokiLocalQA-Lyrics.lrc /sdcard/Music/TokiLocalQA-Lyrics/TokiLocalQA-Lyrics.lrc
+          adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/TokiLocalQA-Scan.wav
+          for i in $(seq 1 8); do
+            adb shell content query --uri content://media/external/audio/media --projection _id:title:_display_name:duration:is_music > evidence/mediastore.txt
+            if grep -F 'TokiLocalQA-Scan' evidence/mediastore.txt; then break; fi
+            sleep 3
+          done
+          grep -F 'TokiLocalQA-Scan' evidence/mediastore.txt
+          adb shell ls -l /sdcard/Music/TokiLocalQA-Scan.wav /sdcard/Music/TokiLocalQA-Lyrics/TokiLocalQA-Lyrics.wav > evidence/fixture-files.txt
+          adb shell am force-stop "$PKG"
+          adb logcat -c
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+          sleep 9
+      - name: Verify source switch, real import, playback and timed sidecar through UI
+        timeout-minutes: 8
+        run: python3 -u qa/.github/scripts/toki-local-api36-qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tokimusic-test27-offline-local-player-evidence
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn
