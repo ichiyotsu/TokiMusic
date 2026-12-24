@@ -100,19 +100,19 @@ jobs:
   release_test:
     name: Verify and publish Android Test.34
     # Release only on the manual input or the explicit one-time Test.34 publication commit.
-    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && ((github.event_name == 'workflow_dispatch' && inputs.release_test) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish verified Test.34 once'))
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && ((github.event_name == 'workflow_dispatch' && inputs.release_test) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish verified Test.34 revision 2 once'))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     env:
-      TAG: preview-Test.34
+      TAG: preview-Test.34-r2
       ASSET: TokiMusicTest.34.apk
       PACKAGE_ID: com.tokimusic.test.next
       EXPECTED_CERT_SHA256: 35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d
       EXPECTED_VERSION_NAME: Test.34
-      EXPECTED_VERSION_CODE: "261236"
+      EXPECTED_VERSION_CODE: "261237"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -135,25 +135,25 @@ jobs:
           name: tokimusic-test-unsigned
           path: incoming
 
-      - name: Check prior Test.33 identity and published artifact
+      - name: Check prior Test.34 identity and published artifact
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release download preview-Test.33 --pattern TokiMusicTest.33.apk --dir prior
-          printf '%s\n' 'caa57d89fbe482c63c960332bb521256631cbbb12c76c6a127e47b026a75b933  prior/TokiMusicTest.33.apk' | sha256sum -c -
+          gh release download preview-Test.34 --pattern TokiMusicTest.34.apk --dir prior
+          printf '%s\n' '9826a872fc57dcac1a06379f8de93477d5a17f84b7aa5beb71eeebb5250046fe  prior/TokiMusicTest.34.apk' | sha256sum -c -
           tools_dir="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.33.apk | tee prior/cert.txt
+          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.34.apk | tee prior/cert.txt
           awk -v expected="$EXPECTED_CERT_SHA256" -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
-          "$tools_dir/aapt" dump badging prior/TokiMusicTest.33.apk > prior/badging.txt
+          "$tools_dir/aapt" dump badging prior/TokiMusicTest.34.apk > prior/badging.txt
           package_line="$(grep '^package:' prior/badging.txt)"
           printf '%s\n' "$package_line"
           test "$(grep -c '^package:' prior/badging.txt)" = "1"
           grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
-          grep -F " versionCode='261235'" <<< "$package_line"
-          grep -F " versionName='Test.33'" <<< "$package_line"
+          grep -F " versionCode='261236'" <<< "$package_line"
+          grep -F " versionName='Test.34'" <<< "$package_line"
           gh release view 0.2.1 --json tagName,isPrerelease --jq 'select(.tagName=="0.2.1" and (.isPrerelease|not)).tagName' | grep -Fx 0.2.1
 
       - name: Sign and verify the Android APK with the existing Test-next key
@@ -220,7 +220,7 @@ jobs:
           gh release create "$TAG" "release/$ASSET" \
             --target "$GITHUB_SHA" --title "$EXPECTED_VERSION_NAME" \
             --draft --prerelease --latest=false \
-            --notes $'歌单小卡始终显示真实作者 ID；探索推荐歌单四行横滑；Mix 与欢迎页按钮最大圆角、欢迎页图标固定锚点；Ins 歌词与歌手字号一致，增大与歌名留白并恢复歌词按钮。QQMusic 暂不可用，保留账号数据，音源页去掉重复启用文字。关于页五连击解锁测试入口，动态取色移入，通用算法推荐、听歌记录默认关闭并锁定；外观选项去除多余展开标记。\n\n原签名及发布包回下载校验通过后发布；正式版不变，验证新版后仅清理旧 Test 发布记录。'
+            --notes $'新增测试页可视化：25/50/75/100 四档主玻璃色罩（默认50%），普通 MiniPlayer 固定85%，详情页保留原效果；本次为 Test.34 修订版（内部构建号261237）。歌单小卡始终显示真实作者 ID；探索推荐歌单四行横滑；Mix 与欢迎页按钮最大圆角、欢迎页图标固定锚点；Ins 歌词与歌手字号一致，增大与歌名留白并恢复歌词按钮。QQMusic 暂不可用，保留账号数据，音源页去掉重复启用文字。关于页五连击解锁测试入口，动态取色移入，通用算法推荐、听歌记录默认关闭并锁定；外观选项去除多余展开标记。\n\n原签名及发布包回下载校验通过后发布；正式版不变，验证新版后仅清理旧 Test 发布记录。'
           gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets \
             | jq -e --arg name "$EXPECTED_VERSION_NAME" --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" \
             '.isDraft and .isPrerelease and .name == $name and .tagName == $tag and (.assets | length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'
@@ -235,14 +235,14 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
           printf '%s  %s\n' "$digest" public.apk | sha256sum -c -
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
-          gh release view preview-Test.33 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.33" and .isPrerelease).tagName' | grep -Fx preview-Test.33
+          gh release view preview-Test.34 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.34" and .isPrerelease).tagName' | grep -Fx preview-Test.34
           echo "Published and re-downloaded: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
-          prior_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.33" --jq 'select(.prerelease and (.draft|not) and .tag_name=="preview-Test.33").id')"
+          prior_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.34" --jq 'select(.prerelease and (.draft|not) and .tag_name=="preview-Test.34").id')"
           [[ "$prior_id" =~ ^[0-9]+$ ]]
-          prior_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.33" --jq .object.sha)"
-          test "$prior_tag_sha" = "1ce21397ed9e1c0345b8cf96a834b31a7173bb6b"
+          prior_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.34" --jq .object.sha)"
+          test "$prior_tag_sha" = "941160d7935b47f138e40abdb8bbd19208310591"
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$prior_id"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.33" --jq .object.sha)" = "$prior_tag_sha"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.34" --jq .object.sha)" = "$prior_tag_sha"
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --slurp | jq -e --arg tag "$TAG" '[.[][] | select(.prerelease and (.tag_name|startswith("preview-Test."))) | .tag_name] == [$tag]'
           echo 'Previous Test prerelease removed; source tag and stable release preserved.'

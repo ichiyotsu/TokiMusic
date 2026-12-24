@@ -52,7 +52,7 @@ android {
         minSdk = 36
         targetSdk = 36
         // Independent Android identity for the new Test signing lineage.
-        versionCode = 261236
+        versionCode = 261237
         versionName = "Test.34"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
