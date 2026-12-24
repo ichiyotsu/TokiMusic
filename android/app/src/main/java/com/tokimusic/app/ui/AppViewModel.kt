@@ -33,7 +33,7 @@ import com.tokimusic.app.data.model.*
 import com.tokimusic.app.ui.home.interleavePlaylists
 import com.tokimusic.app.data.playlistFavoriteKey
 import com.tokimusic.app.player.PlayMode
-import com.tokimusic.app.player.shuffleStartIndex
+import com.tokimusic.app.player.queueStartIndexForMode
 import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SongActionsContext
 import kotlinx.coroutines.CancellationException
@@ -2402,6 +2402,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         preparePlayback(songs, index, sourceName, sourceKey)
     }
 
+    /** Whole-collection play respects the chosen mode. Tapping a song still uses play(index). */
+    fun playAll(songs: List<Song>, sourceName: String? = null, sourceKey: String? = null) {
+        if (songs.isEmpty()) return
+        play(songs, queueStartIndexForMode(player.playMode.value, songs.size), sourceName, sourceKey)
+    }
+
     private suspend fun preparePlayback(
         songs: List<Song>,
         index: Int,
@@ -2434,14 +2440,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 0.1.12 歌单页播放控制：大播放键顺序播放（默认），随机键先切随机模式
-     * 再从随机一首起播；模式与播放共用一套逻辑（队列顶栏 pill 同款）。
+     * 大播放键保留当前已选播放模式；只有显式的随机播放请求切换为随机。
+     * 倒序从尾首开始，列表仍保持原始顺序。
      */
     fun playPlaylist(songs: List<Song>, playlist: Playlist, shuffle: Boolean = false) {
         if (songs.isEmpty()) return
-        player.setPlayMode(if (shuffle) PlayMode.Shuffle else PlayMode.Sequential)
+        if (shuffle) player.setPlayMode(PlayMode.Shuffle)
         // 0.1.21：队列来源键 = 歌单 id，详情页大播放钮据此跟随播放态。
-        play(songs, if (shuffle) shuffleStartIndex(songs.size) else 0, playlist.name, sourceKey = "playlist:${playlist.id}")
+        playAll(songs, playlist.name, sourceKey = "playlist:${playlist.id}")
     }
 
     /**

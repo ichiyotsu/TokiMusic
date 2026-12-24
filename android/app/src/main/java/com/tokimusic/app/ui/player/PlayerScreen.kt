@@ -5,7 +5,6 @@ import com.tokimusic.shared.player.PadPlayerMainLayout
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
@@ -64,14 +63,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
-import com.tokimusic.app.ui.components.OverlayTitleHeader
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,6 +81,9 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -106,7 +108,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -116,7 +117,6 @@ import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -188,6 +188,9 @@ import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.player.LiveLyricLine
 import com.tokimusic.app.player.PlayMode
+import com.tokimusic.app.player.expandedQueuePlayModes
+import com.tokimusic.app.player.expandedQueueModeAfterTap
+import com.tokimusic.app.player.expandedQueueModeIndex
 import com.tokimusic.app.player.PlayerState
 import com.tokimusic.app.player.lyricDocumentKey
 import com.tokimusic.app.player.queueRowState
@@ -206,6 +209,7 @@ import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.moreSheetGlassVeil
 import com.tokimusic.app.ui.theme.detailCoverThemeFor
+import com.tokimusic.app.ui.theme.DetailCoverTheme
 import com.tokimusic.app.ui.theme.tokiContentGlassMiniPlayer
 import com.tokimusic.app.ui.components.fadingEdges
 import dev.chrisbanes.haze.HazeState
@@ -1464,7 +1468,7 @@ fun PlayerScreen(
                                             vm = vm, state = state, modifier = Modifier.fillMaxSize(),
                                             stage = PlayerQueueStage.Reveal, onStageChange = onQueueStageChange,
                                             allowPointer = queueStage == PlayerQueueStage.Reveal,
-                                            textColor = onCover, dimColor = onCoverDim,
+                                            textColor = onCover, dimColor = onCoverDim, playerTheme = playerTheme,
                                         )
                                     } else {
                                         padLyricsPane(false)
@@ -1484,7 +1488,7 @@ fun PlayerScreen(
                                         vm = vm, state = state, modifier = Modifier.fillMaxSize(),
                                         stage = PlayerQueueStage.Full, onStageChange = onQueueStageChange,
                                         allowPointer = queueStage == PlayerQueueStage.Full,
-                                        textColor = onCover, dimColor = onCoverDim, columns = 2,
+                                        textColor = onCover, dimColor = onCoverDim, playerTheme = playerTheme, columns = 2,
                                         horizontalInset = PadPlayerLayout.QUEUE_INSET_DP.dp,
                                         columnGap = PadPlayerLayout.QUEUE_GUTTER_DP.dp,
                                     )
@@ -1643,6 +1647,7 @@ fun PlayerScreen(
                         allowPointer = queueOpen,
                         textColor = onCover,
                         dimColor = onCoverDim,
+                        playerTheme = playerTheme,
                     )
                 }
             }
@@ -1949,6 +1954,7 @@ private fun LyricsPill(
     activeContainer: Color,
     activeContent: Color,
     iconOnly: Boolean = false,
+    radioSelection: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1961,7 +1967,14 @@ private fun LyricsPill(
     Row(
         Modifier.clip(RoundedCornerShape(percent = 50))
             .background(if (active) activeContainer else container)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .then(
+                if (radioSelection) Modifier.selectable(
+                    selected = active, interactionSource = interaction, indication = null,
+                    role = Role.RadioButton, onClick = onClick,
+                ) else Modifier.clickable(
+                    interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick,
+                ),
+            )
             .heightIn(min = 48.dp)
             .padding(horizontal = horizontalPadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2786,6 +2799,64 @@ private fun QueueCoverBackground(song: Song, strength: Float, coverTint: Color, 
     )
 }
 
+internal fun showExpandedQueueModeControls(stage: PlayerQueueStage, allowPointer: Boolean): Boolean =
+    stage == PlayerQueueStage.Full && allowPointer
+
+/** The same LyricsPill component and cover colors as the bottom-left lyrics actions. */
+@Composable
+private fun ExpandedQueueModeControls(
+    playMode: PlayMode,
+    playerTheme: DetailCoverTheme,
+    onSelect: (PlayMode) -> Unit,
+) {
+    val selectedIndex = expandedQueueModeIndex(playMode)
+    val actionScroll = rememberScrollState()
+    val (hasBefore, hasAfter) by remember(actionScroll) {
+        derivedStateOf {
+            val measured = actionScroll.maxValue in 1 until Int.MAX_VALUE
+            (measured && actionScroll.canScrollBackward) to (measured && actionScroll.canScrollForward)
+        }
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp)
+            .clipToBounds()
+            .then(
+                if (hasBefore || hasAfter) Modifier.fadingEdges(
+                    horizontal = true, edge = 16.dp,
+                    left = if (rtl) hasAfter else hasBefore,
+                    right = if (rtl) hasBefore else hasAfter,
+                ) else Modifier,
+            )
+            .horizontalScroll(actionScroll)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        expandedQueuePlayModes.forEachIndexed { index, mode ->
+            val (icon, label) = when (mode) {
+                PlayMode.Sequential -> Icons.Rounded.FormatListNumbered to R.string.player_mode_sequence
+                PlayMode.RepeatOne -> Icons.Rounded.RepeatOne to R.string.player_mode_loop
+                PlayMode.Shuffle -> Icons.Rounded.Shuffle to R.string.player_mode_shuffle
+                else -> return@forEachIndexed
+            }
+            LyricsPill(
+                icon = icon,
+                label = stringResource(label),
+                active = index == selectedIndex,
+                container = playerTheme.containerStrong,
+                content = playerTheme.onContainer,
+                activeContainer = playerTheme.accent,
+                activeContent = playerTheme.accentOn,
+                radioSelection = true,
+            ) {
+                // A radio option is idempotent; tapping the active pill does not deselect it.
+                expandedQueueModeAfterTap(index)?.let(onSelect)
+            }
+        }
+    }
+}
+
 /** The same LazyColumn instance stays below the changing playback area. */
 @Composable
 private fun InlinePlayerQueue(
@@ -2796,6 +2867,7 @@ private fun InlinePlayerQueue(
     allowPointer: Boolean,
     textColor: Color,
     dimColor: Color,
+    playerTheme: DetailCoverTheme,
     modifier: Modifier = Modifier,
     columns: Int = 1,
     horizontalInset: Dp = 20.dp,
@@ -2879,6 +2951,9 @@ private fun InlinePlayerQueue(
                 }
             }
         }
+        if (showExpandedQueueModeControls(stage, allowPointer)) {
+            ExpandedQueueModeControls(playMode, playerTheme, vm.player::setPlayMode)
+        }
     }
 }
 
@@ -2932,14 +3007,8 @@ private fun QueueListRow(
     }
 }
 
-internal enum class MoreSheetPage {
-    Menu, Lyrics;
-
-    fun parent(): MoreSheetPage? = when (this) {
-        Menu -> null
-        Lyrics -> Menu
-    }
-}
+internal fun moreSheetInsActionsAvailable(isIns: Boolean, hasSong: Boolean, canOpenLyrics: Boolean): Boolean =
+    isIns && hasSong && canOpenLyrics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2966,42 +3035,25 @@ internal fun MoreSheet(
         surfaceContainerHighest = palette.containerStrong,
         outline = palette.onContainer.copy(alpha = 0.55f),
     )
-    var page by remember { mutableStateOf(MoreSheetPage.Menu) }
-    fun showMenu() { page = MoreSheetPage.Menu }
-    val backToParent = page.parent()?.let { { showMenu() } }
     MaterialTheme(colorScheme = scheme) {
-        // Each route measures its own sheet height; keep the lyrics controls scrollable.
-        key(page) {
-            TokiFloatingGlassSheet(
-                onDismiss = onDismiss,
-                onBackToParent = backToParent,
-                hazeState = hazeState,
-                pageTint = palette.container,
-                initiallyExpanded = true,
-                quickEntrance = true,
-                gripHeight = 24.dp,
+        TokiFloatingGlassSheet(
+            onDismiss = onDismiss,
+            hazeState = hazeState,
+            pageTint = palette.container,
+            initiallyExpanded = true,
+            quickEntrance = true,
+        ) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    val column = Modifier.then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
+                Column(
+                    Modifier.then(if (pad) Modifier.widthIn(max = 640.dp) else Modifier)
                         .fillMaxWidth()
-                    when (page) {
-                        MoreSheetPage.Menu -> Column(
-                            column.verticalScroll(rememberScrollState()).reportFloatingSheetContentHeight(),
-                        ) {
-                            MoreSheetPanelContent(
-                                vm, onPlayNext, onListenTogether, onOpenLyrics,
-                                onOpenLyricsSettings = { page = MoreSheetPage.Lyrics },
-                            )
-                        }
-                        MoreSheetPage.Lyrics -> Column(
-                            column.verticalScroll(rememberScrollState()).reportFloatingSheetContentHeight(),
-                        ) {
-                            MoreSheetLyricsContent(vm, hazeState, onBack = { showMenu() })
-                        }
-                    }
+                        .verticalScroll(rememberScrollState())
+                        .reportFloatingSheetContentHeight(),
+                ) {
+                    MoreSheetPanelContent(vm, onPlayNext, onListenTogether, onOpenLyrics)
                 }
             }
         }
@@ -3010,75 +3062,69 @@ internal fun MoreSheet(
 
 /** MiniPlayer Pro 停靠宽（本轮 0132 第 12 条）：形态同「更多」页停靠面板，歌词需要更宽，自定 560dp。 */
 
-/** Main actions and settings entries under the floating sheet's shared grip. */
+/** Actions and lyric settings under the floating sheet's shared grip. */
 @Composable
 private fun MoreSheetPanelContent(
     vm: AppViewModel,
     onPlayNext: () -> Unit,
     onListenTogether: () -> Unit,
     onOpenLyrics: (() -> Unit)?,
-    onOpenLyricsSettings: () -> Unit,
 ) {
     // One rhythm for the space after the grip, between sections, and below the last card.
     val panelInset = 24.dp
-    Column(Modifier.padding(start = panelInset, end = panelInset, bottom = panelInset)) {
+    Column(Modifier.padding(panelInset)) {
         MoreSheetCard(SegmentPosition.Single) {
-            MoreSheetActionRow(
-                Icons.Rounded.Groups, stringResource(R.string.player_listen_together), onListenTogether,
-            )
-            MoreSheetRowDivider()
-            MoreSheetActionRow(
-                Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
-            )
-            if (vm.store.playerTheme.isIns) {
-                val player by vm.player.state.collectAsState()
-                val likedIds by vm.likedIds.collectAsState()
-                val song = player.current
-                if (song != null && onOpenLyrics != null) {
-                    val liked = song.id in likedIds
-                    MoreSheetRowDivider()
-                    MoreSheetActionRow(
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                MoreSheetActionCell(
+                    Icons.Rounded.Groups, stringResource(R.string.player_listen_together), onListenTogether,
+                    Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.width(1.dp).height(32.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
+                )
+                MoreSheetActionCell(
+                    Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
+                    Modifier.weight(1f).padding(start = 16.dp),
+                )
+            }
+        }
+        // The stable Toki pair stays untouched. Ins has the controls moved
+        // out of its compact player, so keep both in a second two-cell action card.
+        val player by vm.player.state.collectAsState()
+        val likedIds by vm.likedIds.collectAsState()
+        val song = player.current
+        if (moreSheetInsActionsAvailable(vm.store.playerTheme.isIns, song != null, onOpenLyrics != null)) {
+            val currentSong = checkNotNull(song)
+            val openLyrics = checkNotNull(onOpenLyrics)
+            val liked = currentSong.id in likedIds
+            Spacer(Modifier.height(4.dp))
+            MoreSheetCard(SegmentPosition.Single) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    MoreSheetActionCell(
                         if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         stringResource(if (liked) R.string.player_unlike else R.string.player_like),
-                        { vm.toggleLike(song.id) },
+                        { vm.toggleLike(currentSong.id) },
+                        Modifier.weight(1f),
                     )
-                    MoreSheetRowDivider()
-                    MoreSheetActionRow(
-                        Icons.Rounded.FormatQuote, stringResource(R.string.player_lyrics_label),
-                        onOpenLyrics,
+                    Box(
+                        Modifier.width(1.dp).height(32.dp)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
+                    )
+                    MoreSheetActionCell(
+                        Icons.Rounded.FormatQuote,
+                        stringResource(R.string.player_lyrics_label),
+                        openLyrics,
+                        Modifier.weight(1f).padding(start = 16.dp),
                     )
                 }
             }
-            MoreSheetRowDivider()
-            MoreSheetSubpageRow(Icons.Rounded.FormatQuote,
-                R.string.player_lyrics_label, onOpenLyricsSettings)
         }
-    }
-}
-
-@Composable
-private fun MoreSheetSubpageRow(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-        TokiText(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-private fun MoreSheetLyricsContent(vm: AppViewModel, hazeState: HazeState, onBack: () -> Unit) {
-    Column(Modifier.padding(bottom = 24.dp)) {
-        OverlayTitleHeader(
-            title = stringResource(R.string.player_lyrics_label),
-            onBack = onBack, onHeightMeasured = {}, hazeState = hazeState,
-            strong = true, includeStatusBarInset = false,
-        )
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 歌词设定组：翻译 / 罗马音 / 逐字高亮 / 歌词模糊四个开关
+        // + 逐字时序（行 + 滑杆 + 说明同属末项）。与设置里的歌词
+        // 开关同一批 store 值，改完立即生效。
+        Spacer(Modifier.height(panelInset))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
                 MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
             }
@@ -3128,6 +3174,7 @@ private fun MoreSheetLyricsContent(vm: AppViewModel, hazeState: HazeState, onBac
                 )
             }
         }
+        // The stable inline lyrics group ends the sheet for both themes.
     }
 }
 
@@ -3169,28 +3216,27 @@ private fun MoreSheetCard(
         glassVeilStrength = if (LocalDarkTheme.current) 0.21f else 0.29f,
         // Keep the glass outline fixed: Card already clips its own ripple to cardShape.
         animatePressScale = false,
-        contentPadding = PaddingValues(16.dp),
         content = content,
     )
 }
 
+/**
+ * 「更多」面板两列动作格（本轮 0126 第 4 项）：与单列行同规格——
+ * 64dp 高（第 7 项行高标准，与「我的」页设置行一致）、24dp 图标、
+ * titleMedium；整格可点，宽度由调用方 weight 分配。
+ */
 @Composable
-private fun MoreSheetRowDivider() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
-}
-
-/** One full-width action per row, for both Toki and Ins. */
-@Composable
-private fun MoreSheetActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun MoreSheetActionCell(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+        modifier.height(64.dp)
+            // Child clicks need their own clip; the parent clips only the shared capsule.
             .clip(RoundedCornerShape(20.dp))
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-        TokiText(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        TokiText(label, style = MaterialTheme.typography.titleMedium)
     }
 }
 

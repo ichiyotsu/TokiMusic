@@ -45,9 +45,7 @@ import com.tokimusic.app.data.model.Album
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.MusicSource
-import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.player.nextModeAfterSingleButtonTap
-import com.tokimusic.app.player.shuffleStartIndex
 import com.tokimusic.app.data.model.Artist
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.qqArtistId
@@ -383,7 +381,7 @@ fun ArtistScreen(
                             buttonState = detailButtonState,
                             onPlayAll = {
                                 if (detailButtonState == DetailPlayButtonState.Play) {
-                                    vm.play(allSongs, if (playMode == PlayMode.Shuffle) shuffleStartIndex(allSongs.size) else 0, a?.name, sourceKey = artistPageKey)
+                                    vm.playAll(allSongs, a?.name, sourceKey = artistPageKey)
                                 } else {
                                     vm.player.toggle()
                                 }

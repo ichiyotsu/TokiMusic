@@ -76,28 +76,39 @@ class PlayModeTest {
     }
 
     @Test
-    fun shuffleNextNeverRepeatsCurrent() {
-        val random = Random(42)
-        repeat(200) {
-            val next = nextShuffleIndex(queueSize = 5, currentIndex = 2, random = random)
-            assertTrue(next in 0 until 5)
-            assertNotEquals(2, next)
+    fun shuffleRoundIsACompletePermutationAndStopsAtEnd() {
+        for (size in 1..30) {
+            for (start in 0 until size) {
+                val order = createShuffleOrder(size, start, Random(size * 31 + start))
+                assertEquals(start, order.first())
+                assertEquals((0 until size).toSet(), order.toSet())
+                assertEquals(size, order.size)
+                val played = mutableListOf<Int>()
+                var index: Int? = start
+                while (index != null) {
+                    val current = index
+                    played.add(current)
+                    index = nextIndexForMode(PlayMode.Shuffle, size, current, order)
+                }
+                assertEquals(order, played)
+                assertNull(shuffleNextIndex(order, order.last()))
+                assertNull(shufflePreviousIndex(order, start))
+                if (size > 1) assertEquals(start, shufflePreviousIndex(order, order[1]))
+            }
         }
+        assertTrue(createShuffleOrder(0, 0).isEmpty())
+        assertTrue(createShuffleOrder(5, -1).isEmpty())
     }
 
     @Test
-    fun shuffleNextWithTwoSongsIsTheOtherOne() {
-        val random = Random(7)
-        repeat(50) {
-            assertEquals(1, nextShuffleIndex(queueSize = 2, currentIndex = 0, random = random))
-            assertEquals(0, nextShuffleIndex(queueSize = 2, currentIndex = 1, random = random))
-        }
-    }
-
-    @Test
-    fun shuffleNextWithOneSongIsNull() {
-        assertNull(nextShuffleIndex(queueSize = 1, currentIndex = 0))
-        assertNull(nextShuffleIndex(queueSize = 0, currentIndex = -1))
+    fun insertedNextTrackPreservesExistingShuffleHistoryAndIsNext() {
+        val order = listOf(2, 0, 4, 1, 3)
+        // At original index 0, insert new index 1 after current in original queue.
+        val inserted = shuffleOrderAfterInsertion(order, 1, 0)
+        assertEquals(listOf(3, 0, 1, 5, 2, 4), inserted)
+        assertEquals((0 until 6).toSet(), inserted.toSet())
+        assertEquals(1, shuffleNextIndex(inserted, 0))
+        assertEquals(3, shufflePreviousIndex(inserted, 0))
     }
 
     @Test
@@ -126,16 +137,15 @@ class PlayModeTest {
     }
 
     @Test
-    fun nextForShuffleNeverPicksCurrent() {
-        val random = Random(99)
-        repeat(200) {
-            val next = nextIndexForMode(PlayMode.Shuffle, queueSize = 6, currentIndex = 4, random = random)
-            assertTrue(next in 0 until 6)
-            assertNotEquals(4, next)
-        }
-        // 两首时必是另一首；一首时无处可跳。
-        assertEquals(1, nextIndexForMode(PlayMode.Shuffle, queueSize = 2, currentIndex = 0, random = Random(3)))
-        assertNull(nextIndexForMode(PlayMode.Shuffle, queueSize = 1, currentIndex = 0))
+    fun shuffleUsesTheExactPlannedRoute() {
+        val order = listOf(0, 1, 4, 5, 3, 2)
+        assertEquals(1, nextIndexForMode(PlayMode.Shuffle, 6, 0, order))
+        assertEquals(4, nextIndexForMode(PlayMode.Shuffle, 6, 1, order))
+        assertEquals(5, nextIndexForMode(PlayMode.Shuffle, 6, 4, order))
+        assertEquals(3, nextIndexForMode(PlayMode.Shuffle, 6, 5, order))
+        assertEquals(2, nextIndexForMode(PlayMode.Shuffle, 6, 3, order))
+        assertNull(nextIndexForMode(PlayMode.Shuffle, 6, 2, order))
+        assertNull(nextIndexForMode(PlayMode.Shuffle, 1, 0, listOf(0)))
     }
 
     @Test
@@ -183,5 +193,58 @@ class PlayModeTest {
             assertTrue(shuffleStartIndex(queueSize = 8, random = random) in 0 until 8)
         }
         assertEquals(0, shuffleStartIndex(queueSize = 0))
+    }
+
+    @Test
+    fun expandedQueueModesAreExclusiveAndKeepOtherModesHonest() {
+        val expected = listOf(PlayMode.Sequential, PlayMode.RepeatOne, PlayMode.Shuffle)
+        assertEquals(expected, expandedQueuePlayModes)
+        for (current in PlayMode.entries) {
+            assertEquals(expected.indexOf(current), expandedQueueModeIndex(current))
+            for (target in expected.indices) {
+                val selected = expandedQueueModeAfterTap(target)
+                assertEquals(expected[target], selected)
+                assertEquals(1, expected.count { it == selected })
+                assertEquals(target, expandedQueueModeIndex(selected!!))
+                assertEquals(selected, expandedQueueModeAfterTap(target))
+            }
+        }
+        assertNull(expandedQueueModeAfterTap(-1))
+        assertNull(expandedQueueModeAfterTap(expected.size))
+    }
+
+    @Test
+    fun syntheticSixSongQueueSequenceSingleAndShuffleAreDistinct() {
+        val original = listOf(1, 2, 3, 4, 5, 6)
+        assertEquals(0, queueStartIndexForMode(PlayMode.Sequential, original.size))
+        assertTrue(queueStartIndexForMode(PlayMode.Shuffle, original.size, Random(24)) in original.indices)
+        val played = mutableListOf<Int>()
+        var index: Int? = 0
+        while (index != null) {
+            val current = index
+            played += original[current]
+            index = nextIndexForMode(PlayMode.Sequential, original.size, current)
+        }
+        assertEquals(original, played)
+        var single = 3
+        repeat(20) { single = nextIndexForMode(PlayMode.RepeatOne, original.size, single)!! }
+        assertEquals(4, original[single])
+        val route = listOf(0, 1, 4, 5, 3, 2)
+        assertEquals(listOf(1, 2, 5, 6, 4, 3), route.map(original::get))
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), original)
+    }
+
+    @Test
+    fun mediaSessionDirectionalControlsFollowSameShuffleAndRepeatOne() {
+        val next = androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT
+        val prev = androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+        val route = listOf(0, 1, 4, 5, 3, 2)
+        assertEquals(4, sessionDirectionalSeekTarget(PlayMode.Shuffle, 6, 1, next, route))
+        assertEquals(1, sessionDirectionalSeekTarget(PlayMode.Shuffle, 6, 4, prev, route))
+        assertNull(sessionDirectionalSeekTarget(PlayMode.Shuffle, 6, 2, next, route))
+        assertNull(sessionDirectionalSeekTarget(PlayMode.Shuffle, 6, 0, prev, route))
+        assertEquals(3, sessionDirectionalSeekTarget(PlayMode.RepeatOne, 6, 3, next))
+        assertEquals(3, sessionDirectionalSeekTarget(PlayMode.RepeatOne, 6, 3, prev))
+        assertNull(sessionDirectionalSeekTarget(PlayMode.RepeatOne, 0, 0, next))
     }
 }

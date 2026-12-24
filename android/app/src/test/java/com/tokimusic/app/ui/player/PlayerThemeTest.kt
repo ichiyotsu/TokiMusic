@@ -26,10 +26,11 @@ class PlayerThemeTest {
     }
 
     @Test
-    fun moreSheetLyricsBackReturnsToMenuWithoutAnEditorRoute() {
-        assertEquals(null, MoreSheetPage.Menu.parent())
-        assertEquals(MoreSheetPage.Menu, MoreSheetPage.Lyrics.parent())
-        assertEquals(listOf(MoreSheetPage.Menu, MoreSheetPage.Lyrics), MoreSheetPage.entries.toList())
+    fun moreSheetInsActionsAppearOnlyWithInsThemeAndAvailableSongAndLyrics() {
+        assertFalse(moreSheetInsActionsAvailable(PlayerTheme.Toki.isIns, true, true))
+        assertFalse(moreSheetInsActionsAvailable(PlayerTheme.Ins.isIns, false, true))
+        assertFalse(moreSheetInsActionsAvailable(PlayerTheme.Ins.isIns, true, false))
+        assertTrue(moreSheetInsActionsAvailable(PlayerTheme.Ins.isIns, true, true))
     }
 
     @Test

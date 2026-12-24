@@ -264,7 +264,7 @@
     <string name="player_mode_sequence">順序播放</string>
     <string name="player_mode_shuffle">隨機播放</string>
     <string name="player_mode_reverse">倒序播放</string>
-    <string name="player_mode_loop">循環播放</string>
+    <string name="player_mode_loop">單曲循環</string>
     <string name="player_queue_title">繼續播放</string>
     <string name="player_from_source">來自 %1$s</string>
     <string name="player_play_next">下一首播放</string>

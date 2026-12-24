@@ -297,7 +297,7 @@
     <string name="player_mode_sequence">順次再生</string>
     <string name="player_mode_shuffle">シャッフル再生</string>
     <string name="player_mode_reverse">逆順再生</string>
-    <string name="player_mode_loop">ループ再生</string>
+    <string name="player_mode_loop">1曲リピート</string>
     <string name="player_queue_title">続けて再生</string>
     <string name="player_from_source">%1$s から</string>
     <string name="player_play_next">次に再生</string>

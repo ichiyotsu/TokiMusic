@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.player.DetailPlayButtonState
-import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.player.detailPlayButtonState
 import com.tokimusic.app.player.nextModeAfterSingleButtonTap
 import com.tokimusic.app.ui.AppViewModel
@@ -225,8 +224,7 @@ internal fun MixPlaylistScreen(
                                 buttonState = buttonState,
                                 onPlayAll = {
                                     if (buttonState == DetailPlayButtonState.Play) {
-                                        vm.player.setPlayMode(PlayMode.Sequential)
-                                        vm.play(playable, 0, title, sourceKey)
+                                        vm.playAll(playable, title, sourceKey)
                                     } else {
                                         vm.player.toggle()
                                     }

@@ -34,4 +34,12 @@ class PlayerQueueStagesTest {
         assertEquals(240f, playerQueueViewportDp(320f, true, 1f, 1f, header), 0.01f)
         assertEquals(0f, playerQueueViewportDp(40f, true, 1f, 1f, header), 0.01f)
     }
+
+    @Test
+    fun onlyFullyExpandedInteractiveQueueShowsModeControls() {
+        assertFalse(showExpandedQueueModeControls(PlayerQueueStage.Closed, true))
+        assertFalse(showExpandedQueueModeControls(PlayerQueueStage.Reveal, true))
+        assertFalse(showExpandedQueueModeControls(PlayerQueueStage.Full, false))
+        assertTrue(showExpandedQueueModeControls(PlayerQueueStage.Full, true))
+    }
 }

@@ -297,7 +297,7 @@
     <string name="player_mode_sequence">Sequential</string>
     <string name="player_mode_shuffle">Shuffle</string>
     <string name="player_mode_reverse">Reverse</string>
-    <string name="player_mode_loop">Loop</string>
+    <string name="player_mode_loop">Repeat one</string>
     <string name="player_queue_title">Up next</string>
     <string name="player_from_source">From %1$s</string>
     <string name="player_play_next">Play next</string>

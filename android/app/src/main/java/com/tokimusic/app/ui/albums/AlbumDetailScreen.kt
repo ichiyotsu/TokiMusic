@@ -206,7 +206,7 @@ fun AlbumDetailScreen(
                     modeIconTint = detailTheme.onContainer,
                     playButtonBg = detailTheme.accent,
                     playIconTint = detailTheme.accentOn,
-                    onPlayAll = { vm.play(tracks, 0, album.name) },
+                    onPlayAll = { vm.playAll(tracks, album.name) },
                     onToggleMode = {
                         vm.player.setPlayMode(
                             com.tokimusic.app.player.nextModeAfterSingleButtonTap(playMode),

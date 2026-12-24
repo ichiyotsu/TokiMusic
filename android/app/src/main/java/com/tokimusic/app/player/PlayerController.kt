@@ -45,6 +45,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -98,7 +99,7 @@ fun queueRowState(currentIndex: Int, rowIndex: Int, reverse: Boolean = false): Q
  * 映射到 Media3：RepeatAll → REPEAT_MODE_ALL、RepeatOne → REPEAT_MODE_ONE，
  * 其余 → REPEAT_MODE_OFF。Shuffle 与 Reverse 都不走 Media3 的 shuffle——
  * Media3 的 shuffle 会重排时间线下标，`state.index`（currentMediaItemIndex）
- * 就对不上 `_state.queue` 的原顺序；随机只在我们这一层实现（next() 随机跳），
+ * 就对不上 `_state.queue` 的原顺序；随机只在我们这一层实现（next() 按索引排列推进），
  * 倒序同样在我们这一层实现（next() 跳前一首，到队首停），Media3 的
  * shuffle 永远保持关闭。
  *
@@ -110,6 +111,12 @@ fun queueRowState(currentIndex: Int, rowIndex: Int, reverse: Boolean = false): Q
  * 只处理真正到时间线尽头的情形。
  */
 enum class PlayMode { Sequential, Shuffle, Reverse, RepeatAll, RepeatOne }
+
+/** The expanded queue exposes exactly these three modes, not aliases of other modes. */
+internal val expandedQueuePlayModes = listOf(PlayMode.Sequential, PlayMode.RepeatOne, PlayMode.Shuffle)
+internal fun expandedQueueModeIndex(mode: PlayMode): Int = expandedQueuePlayModes.indexOf(mode)
+internal fun expandedQueueModeAfterTap(index: Int): PlayMode? = expandedQueuePlayModes.getOrNull(index)
+
 
 /**
  * 队列顶栏 pill 的点按：点未激活的切到它，点已激活的回顺序播放。
@@ -139,17 +146,6 @@ fun queueModeSegment(mode: PlayMode): Int = when (mode) {
 fun nextModeAfterSingleButtonTap(current: PlayMode): PlayMode =
     if (current == PlayMode.Shuffle) PlayMode.Sequential else PlayMode.Shuffle
 
-/**
- * Shuffle 下一次要跳到的下标：队列里除当前曲外随机一首；只有一首（或
- * 为空）时返回 null（调用方不动）。纯函数，JVM 单测覆盖。
- */
-fun nextShuffleIndex(queueSize: Int, currentIndex: Int, random: kotlin.random.Random = kotlin.random.Random): Int? {
-    if (queueSize <= 1) return null
-    var next = random.nextInt(queueSize)
-    while (next == currentIndex) next = random.nextInt(queueSize)
-    return next
-}
-
 /** 倒序下一次要跳到的下标：当前曲的前一首；已到队首返回 null（调用方不动）。纯函数，JVM 单测覆盖。 */
 fun nextReverseIndex(queueSize: Int, currentIndex: Int): Int? =
     if (currentIndex > 0) currentIndex - 1 else null
@@ -162,6 +158,12 @@ fun prevReverseIndex(queueSize: Int, currentIndex: Int): Int? =
 fun shuffleStartIndex(queueSize: Int, random: kotlin.random.Random = kotlin.random.Random): Int =
     if (queueSize <= 0) 0 else random.nextInt(queueSize)
 
+/** Whole-collection playback starts at a random index only when Shuffle is selected. */
+internal fun queueStartIndexForMode(
+    mode: PlayMode, queueSize: Int, random: kotlin.random.Random = kotlin.random.Random,
+): Int = if (mode == PlayMode.Shuffle) shuffleStartIndex(queueSize, random) else 0
+
+
 /**
  * 「下一首」决策（本轮 0135，纯函数，JVM 单测覆盖）：从 [currentIndex]
  * 出发、按 [mode] 应该跳到哪一首；null = 不动（停在当前曲）。
@@ -170,7 +172,7 @@ fun shuffleStartIndex(queueSize: Int, random: kotlin.random.Random = kotlin.rand
  * 据返回值纠正落点）。
  *
  * - Sequential：下一首；到队尾 null（停下，与队列既有语义一致）。
- * - Shuffle：除当前曲外随机一首（[nextShuffleIndex]）；只有一首时 null。
+ * - Shuffle：沿同一个随机索引排列继续，整轮不重复；到排列末尾停止。
  * - Reverse：前一首；到队首 null。
  * - RepeatAll：下一首，队尾回绕到 0；只有一首时回绕到自己（重播）。
  * - RepeatOne（循环）：永远是当前曲自己——播完重播、手动 next 也重播
@@ -181,12 +183,12 @@ fun nextIndexForMode(
     mode: PlayMode,
     queueSize: Int,
     currentIndex: Int,
-    random: kotlin.random.Random = kotlin.random.Random,
+    shuffleOrder: List<Int> = emptyList(),
 ): Int? {
     if (queueSize <= 0 || currentIndex !in 0 until queueSize) return null
     return when (mode) {
         PlayMode.Sequential -> if (currentIndex + 1 < queueSize) currentIndex + 1 else null
-        PlayMode.Shuffle -> nextShuffleIndex(queueSize, currentIndex, random)
+        PlayMode.Shuffle -> shuffleNextIndex(shuffleOrder, currentIndex)?.takeIf { it in 0 until queueSize }
         PlayMode.Reverse -> nextReverseIndex(queueSize, currentIndex)
         PlayMode.RepeatAll -> (currentIndex + 1) % queueSize
         PlayMode.RepeatOne -> currentIndex
@@ -296,6 +298,17 @@ class PlayerController(context: Context) {
     private val _playMode = MutableStateFlow(PlayMode.Sequential)
     val playMode: StateFlow<PlayMode> = _playMode
 
+    private val _shuffleOrder = MutableStateFlow<List<Int>>(emptyList())
+    internal val shuffleOrder: StateFlow<List<Int>> = _shuffleOrder
+
+    private fun resetShuffleOrder(queueSize: Int, index: Int) {
+        _shuffleOrder.value = if (_playMode.value == PlayMode.Shuffle) createShuffleOrder(queueSize, index) else emptyList()
+    }
+
+    private fun currentModeNext(queueSize: Int, index: Int): Int? =
+        nextIndexForMode(_playMode.value, queueSize, index, _shuffleOrder.value)
+
+
     private var mediaController: MediaController? = null
     private val controllerFuture = MediaController.Builder(
         appContext,
@@ -361,8 +374,8 @@ class PlayerController(context: Context) {
             if (playbackState == Player.STATE_ENDED) {
                 when (_playMode.value) {
                     PlayMode.Shuffle, PlayMode.Reverse -> {
-                        val idx = nextIndexForMode(_playMode.value, player.mediaItemCount, player.currentMediaItemIndex)
-                        if (idx != null) jumpTo(idx) else finishPlayEvent()
+                        val idx = currentModeNext(player.mediaItemCount, player.currentMediaItemIndex)
+                        if (idx != null) seekQueueIndex(idx) else finishPlayEvent()
                     }
                     // 顺序模式播完队列：没有切歌事件，手动把最后一首的
                     // 播放事件落库（0.1.18 第 15 项）。
@@ -418,7 +431,7 @@ class PlayerController(context: Context) {
         if (count <= 0 || prevIndex !in 0 until count) return false
         val landed = player.currentMediaItemIndex
         if (landed == prevIndex) return false
-        return when (val target = nextIndexForMode(mode, count, prevIndex)) {
+        return when (val target = currentModeNext(count, prevIndex)) {
             null -> { player.pause(); player.seekTo(prevIndex, 0); true }
             landed -> false
             else -> { player.seekTo(target, 0); true }
@@ -562,12 +575,23 @@ class PlayerController(context: Context) {
                 if (!autoPlay) return@launch
                 unplayable.add(id)
                 onPlaybackError?.invoke(AppStrings.getOrFallback(R.string.err_play_skipped_no_url, "这首歌暂无播放地址（可能无版权或需 VIP），已跳过"))
-                if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.pause()
+                when (_playMode.value) {
+                    PlayMode.Shuffle -> {
+                        val target = currentModeNext(player.mediaItemCount, idx)
+                        if (target != null) player.seekTo(target, 0) else player.pause()
+                    }
+                    PlayMode.RepeatOne -> player.pause()
+                    else -> if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.pause()
+                }
             }
         }
-        // Prefetch the next track too, so skipping to it rarely hits the race above.
-        val nextIdx = idx + 1
-        if (nextIdx < player.mediaItemCount) {
+        // Prefetch the actual next planned track, without advancing the mode.
+        val nextIdx = when (_playMode.value) {
+            PlayMode.Shuffle -> currentModeNext(player.mediaItemCount, idx) ?: -1
+            PlayMode.RepeatOne -> -1
+            else -> idx + 1
+        }
+        if (nextIdx in 0 until player.mediaItemCount) {
             val next = player.getMediaItemAt(nextIdx)
             val nextId = next.mediaId.toLongOrNull()
             if (nextId != null && next.localConfiguration?.uri.toString().isBlank() && nextId !in unplayable) {
@@ -593,6 +617,7 @@ class PlayerController(context: Context) {
         urlLoader: (suspend (Long) -> String?)? = null,
     ) {
         this.urlLoader = urlLoader
+        resetShuffleOrder(songs.size, startIndex)
         unplayable.clear()
         val controller = mediaController
         if (controller == null) {
@@ -608,6 +633,7 @@ class PlayerController(context: Context) {
         controller: Player, songs: List<Song>, startIndex: Int, urls: Map<Long, String?>,
         sourceName: String?, sourceKey: String?, startPositionMs: Long, autoPlay: Boolean,
     ) {
+        if (_shuffleOrder.value.size != songs.size) resetShuffleOrder(songs.size, startIndex)
         // Pause before replacing the items, so a paused room never briefly autoplays.
         if (!autoPlay) controller.pause()
         controller.setMediaItems(songs.map { mediaItemForSong(it, urls[it.id]) }, startIndex, startPositionMs)
@@ -648,6 +674,7 @@ class PlayerController(context: Context) {
      */
     fun restoreQueue(songs: List<Song>, startIndex: Int, urls: Map<Long, String?>, sourceName: String? = null, sourceKey: String? = null, urlLoader: (suspend (Long) -> String?)? = null) {
         this.urlLoader = urlLoader
+        resetShuffleOrder(songs.size, startIndex)
         val controller = mediaController
         if (controller == null) {
             pendingRestore = PendingQueue(songs, startIndex, urls, sourceName, sourceKey)
@@ -658,6 +685,7 @@ class PlayerController(context: Context) {
     }
 
     private fun startRestore(controller: Player, songs: List<Song>, startIndex: Int, urls: Map<Long, String?>, sourceName: String? = null, sourceKey: String? = null) {
+        if (_shuffleOrder.value.size != songs.size) resetShuffleOrder(songs.size, startIndex)
         controller.setMediaItems(songs.map { mediaItemForSong(it, urls[it.id]) }, startIndex, 0)
         controller.prepare()
         _state.value = PlayerState(songs, startIndex, false, sourceName = sourceName, sourceKey = sourceKey)
@@ -691,16 +719,22 @@ class PlayerController(context: Context) {
 
     /**
      * 播放模式（0.1.12）：只改 repeatMode——RepeatAll / RepeatOne 交给
-     * Media3；Shuffle 是我们这一层的随机跳（next() 与播完回调），Media3
+     * Media3；Shuffle 是我们这一层的随机索引排列（next() 与播完回调），Media3
      * 的 shuffleMode 永远不开（见 PlayMode 注释：会打乱下标语义）。
      * 接通前调用只记下来，接通后立即应用（同空间音频）。
      */
     fun setPlayMode(mode: PlayMode) {
+        if (mode == _playMode.value) return
+        val state = _state.value
+        _shuffleOrder.value = if (mode == PlayMode.Shuffle) createShuffleOrder(state.queue.size, state.index)
+            else emptyList()
         _playMode.value = mode
         mediaController?.let { applyPlayMode(it, mode) }
     }
 
     private fun applyPlayMode(player: Player, mode: PlayMode) {
+        // The app owns the shuffled index plan. Media3 keeps the original timeline.
+        if (player.shuffleModeEnabled) player.shuffleModeEnabled = false
         player.repeatMode = when (mode) {
             PlayMode.RepeatAll -> Player.REPEAT_MODE_ALL
             PlayMode.RepeatOne -> Player.REPEAT_MODE_ONE
@@ -727,39 +761,62 @@ class PlayerController(context: Context) {
         // Media3 的 seekToNextMediaItem，RepeatOne 也会跟着往前跳
         // （REPEAT_MODE_ONE 只管自动播完、不管手动 seek），与「循环
         // 只能选中当前歌曲」相悖。统一后：顺序到队尾不动（与旧行为
-        // 一致）、随机抽非当前曲、倒序跳前一首、列表循环队尾回绕、
+        // 一致）、随机沿索引排列继续、倒序跳前一首、列表循环队尾回绕、
         // 单曲循环的目标是当前曲自己 → 回到开头重播。
         val controller = mediaController ?: return
-        val idx = nextIndexForMode(_playMode.value, _state.value.queue.size, _state.value.index) ?: return
+        val idx = currentModeNext(_state.value.queue.size, _state.value.index) ?: return
         if (idx == _state.value.index) {
             controller.seekTo(idx, 0); controller.play()
         } else {
-            jumpTo(idx)
+            seekQueueIndex(idx)
         }
     }
     fun previous() {
+        if (_playMode.value == PlayMode.Shuffle) {
+            shufflePreviousIndex(_shuffleOrder.value, _state.value.index)?.let(::seekQueueIndex)
+            return
+        }
         // 本轮（0135）：单曲循环下「上一首」同样只能落在当前曲——
         // 回到开头重播（与 next 的循环语义对称）。
         if (_playMode.value == PlayMode.RepeatOne) {
             val controller = mediaController ?: return
-            controller.seekTo(_state.value.index, 0); controller.play()
+            val index = _state.value.index
+            if (index in 0 until controller.mediaItemCount) {
+                controller.seekTo(index, 0); controller.play()
+            }
             return
         }
         // 0.1.18 第 10 项：倒序下“上一首”是队里的后一首（反向播放顺
         // 序里往回走），到队尾不动。
         if (_playMode.value == PlayMode.Reverse) {
             val idx = prevReverseIndex(_state.value.queue.size, _state.value.index)
-            if (idx != null) jumpTo(idx)
+            if (idx != null) seekQueueIndex(idx)
             return
         }
         mediaController?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() }
     }
-    /** Jump the queue sheet's tap target: index change flows back through onMediaItemTransition. */
-    fun jumpTo(index: Int) { mediaController?.let { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } } }
+    /** Explicit queue-row selection begins a new shuffle round from that chosen song. */
+    fun jumpTo(index: Int) {
+        val controller = mediaController ?: return
+        if (index !in 0 until controller.mediaItemCount) return
+        if (_playMode.value == PlayMode.Shuffle && index != _state.value.index) {
+            resetShuffleOrder(controller.mediaItemCount, index)
+        }
+        seekQueueIndex(index)
+    }
+
+    /** Internal advance follows the existing plan without regenerating it. */
+    private fun seekQueueIndex(index: Int) {
+        mediaController?.let { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }
+    }
     /** Insert [song] right after the current item so it plays next; the state queue mirrors ExoPlayer. */
     fun playNext(song: Song, url: String?) {
         val controller = mediaController ?: return
-        val at = (_state.value.index + 1).coerceIn(0, _state.value.queue.size)
+        val state = _state.value
+        val at = (state.index + 1).coerceIn(0, state.queue.size)
+        if (_playMode.value == PlayMode.Shuffle) {
+            _shuffleOrder.value = shuffleOrderAfterInsertion(_shuffleOrder.value, at, state.index)
+        }
         controller.addMediaItem(at, mediaItemForSong(song, url))
         _state.value = _state.value.copy(queue = _state.value.queue.toMutableList().apply { add(at, song) })
     }
@@ -883,6 +940,10 @@ class PlaybackService : MediaSessionService() {
         val app = application as TokiMusicApplication
         mediaCard = SystemMediaCard(this, store, app.playbackFavorites, serviceScope)
         systemLyricPlayer = SystemLyricSessionPlayer(player)
+        serviceScope.launch {
+            app.player.playMode.combine(app.player.shuffleOrder) { mode, order -> mode to order }
+                .collect { (mode, order) -> systemLyricPlayer.updatePlayMode(mode, order) }
+        }
         session = MediaSession.Builder(this, systemLyricPlayer)
             .setSessionActivity(sessionActivity)
             .setCallback(mediaCard)

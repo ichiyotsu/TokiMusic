@@ -300,7 +300,7 @@
     <string name="player_mode_sequence">顺序播放</string>
     <string name="player_mode_shuffle">随机播放</string>
     <string name="player_mode_reverse">倒序播放</string>
-    <string name="player_mode_loop">循环播放</string>
+    <string name="player_mode_loop">单曲循环</string>
     <string name="player_queue_title">继续播放</string>
     <string name="player_from_source">来自 %1$s</string>
     <string name="player_play_next">下一首播放</string>
