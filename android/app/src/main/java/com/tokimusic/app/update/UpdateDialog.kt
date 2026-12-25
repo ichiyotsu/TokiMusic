@@ -165,6 +165,7 @@ fun UpdatePrompt(
     // totalBytes 为 -1 表示服务端没给总量）。
     // 0127 第 9 条：Toast 文案先在组合作用域解析（回调 lambda 里用）。
     val allowInstallText = stringResource(R.string.update_allow_install)
+    val installFailedText = stringResource(R.string.update_install_failed)
     var downloadedBytes by remember { mutableLongStateOf(0L) }
     var totalBytes by remember { mutableLongStateOf(-1L) }
     UpdateDialog(
@@ -182,8 +183,8 @@ fun UpdatePrompt(
                 return@UpdateDialog
             }
             if (!UpdateInstaller.canInstallPackages(context)) {
-                UpdateInstaller.openUnknownSourcesSettings(context)
-                Toast.makeText(context, allowInstallText, Toast.LENGTH_LONG).show()
+                val opened = runCatching { UpdateInstaller.openUnknownSourcesSettings(context) }.isSuccess
+                Toast.makeText(context, if (opened) allowInstallText else installFailedText, Toast.LENGTH_LONG).show()
                 return@UpdateDialog
             }
             downloading = true
@@ -191,14 +192,14 @@ fun UpdatePrompt(
             downloadedBytes = 0L
             totalBytes = -1L
             scope.launch {
-                val apk = UpdateInstaller.downloadApk(context, apkUrl, release.version) { done, total ->
+                val apk = UpdateInstaller.downloadApk(context, apkUrl, release.version, release.apkSizeBytes) { done, total ->
                     downloadedBytes = done
                     totalBytes = total
                 }
                 downloading = false
                 if (apk != null) {
-                    onDismiss()
-                    UpdateInstaller.installApk(context, apk)
+                    if (UpdateInstaller.installApk(context, apk)) onDismiss()
+                    else Toast.makeText(context, installFailedText, Toast.LENGTH_LONG).show()
                 } else {
                     downloadError = true
                 }

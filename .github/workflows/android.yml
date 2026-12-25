@@ -60,6 +60,20 @@ jobs:
         working-directory: android
         run: chmod +x ./gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Report synthetic local queue lookup timing
+        if: github.ref == 'refs/heads/work/glass-motion-20261225'
+        run: |
+          python - <<'PYBENCH'
+          import pathlib, xml.etree.ElementTree as ET
+          p = pathlib.Path('android/app/build/test-results/testDebugUnitTest/TEST-com.tokimusic.app.data.local.LocalTrackLookupTest.xml')
+          root = ET.parse(p).getroot()
+          lines = [ln for node in root.iter('system-out') for ln in (node.text or '').splitlines() if 'LOCAL_LOOKUP_BENCHMARK' in ln]
+          if not lines:
+              print('No microbenchmark log found; timing unverified')
+          for ln in lines:
+              print(ln)
+          PYBENCH
+
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace

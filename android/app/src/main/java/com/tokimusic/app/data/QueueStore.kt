@@ -7,6 +7,27 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * The player emits position updates with the same immutable queue snapshot.
+ * Don't create a list of boxed IDs on every tick. Recompute IDs when the
+ * snapshot changes, while retaining the legacy IDs + index persistence rule.
+ */
+internal class QueuePersistenceChangeDetector {
+    private var lastQueue: List<Song>? = null
+    private var savedIds: List<Long> = emptyList()
+    private var savedIndex = -1
+
+    fun shouldPersist(queue: List<Song>, index: Int): Boolean {
+        if (queue === lastQueue && index == savedIndex) return false
+        val ids = if (queue === lastQueue) savedIds else queue.map { it.id }
+        val changed = ids != savedIds || index != savedIndex
+        lastQueue = queue
+        savedIds = ids
+        savedIndex = index
+        return changed && queue.isNotEmpty()
+    }
+}
+
+/**
  * Queue persistence (sixth round, batch 2, item 2): the last queue is
  * saved as a JSON array of {id,name,artist,album,pic,duration,source,
  * sourceId} and restored on cold start WITHOUT autoplay, so the

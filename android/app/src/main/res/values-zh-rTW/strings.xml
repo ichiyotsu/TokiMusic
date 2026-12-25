@@ -409,6 +409,7 @@
     <string name="update_download_failed">下載失敗，請稍後重試</string>
     <string name="update_now">立即更新</string>
     <string name="update_later">稍後提醒</string>
+    <string name="update_install_failed">無法開啟系統安裝程式，請檢查安裝權限後重試</string>
     <string name="update_allow_install">請允許安裝未知應用後重試</string>
     <string name="update_downloaded_bytes">已下載 %1$s</string>
     <string name="msg_google_unbound">已解綁 Google 賬號</string>

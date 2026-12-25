@@ -138,12 +138,12 @@ class LocalLibraryStore(context: Context) {
             }
             MusicSource.LOCAL -> return null
         }
-        val wantTitle = normalize(song.name)
+        val wantTitle = normalizeKeyText(song.name)
         if (wantTitle.isBlank()) return null
-        val wantArtist = normalize(song.artists.firstOrNull()?.name ?: "")
+        val wantArtist = normalizeKeyText(song.artists.firstOrNull()?.name ?: "")
         return tracks.firstOrNull { track ->
-            normalize(track.title) == wantTitle &&
-                (wantArtist.isBlank() || normalize(track.artist.substringBefore(" / ").substringBefore(",")) == wantArtist)
+            normalizeKeyText(track.title) == wantTitle &&
+                (wantArtist.isBlank() || normalizeKeyText(track.artist.substringBefore(" / ").substringBefore(",")) == wantArtist)
         }
     }
 
@@ -160,11 +160,62 @@ class LocalLibraryStore(context: Context) {
         sourceId = track.uri,
     )
 
-    private fun normalize(text: String): String =
-        text.lowercase().replace(Regex("\\s+"), "")
+    /** One decoded registration snapshot for a bulk local queue match. */
+    internal fun lookupSnapshot(): LocalTrackLookup = LocalTrackLookup(all())
 
     private companion object {
         const val KEY = "tracks"
+    }
+}
+
+/**
+ * Ephemeral index for a single batch. The original first registered match wins
+ * (including duplicates), exact source/id beats title/artist, and blank queried
+ * artist permits any artist for a matching title, as in findFor. No index is
+ * retained by the store after the batch, and file accessibility remains the
+ * caller's responsibility.
+ */
+internal class LocalTrackLookup(private val tracks: List<LocalTrack>) {
+    private val ids by lazy(LazyThreadSafetyMode.NONE) {
+        HashMap<Pair<String, String>, LocalTrack>().apply {
+            for (track in tracks) {
+                if (track.originId.isNotBlank()) putIfAbsent(track.originSource to track.originId, track)
+            }
+        }
+    }
+
+    // Exact-ID batches need no title/artist normalization or fallback maps.
+    private class Fallback(
+        val titles: Map<String, LocalTrack>,
+        val titleArtists: Map<Pair<String, String>, LocalTrack>,
+    )
+    private val fallback by lazy(LazyThreadSafetyMode.NONE) {
+        val titles = HashMap<String, LocalTrack>()
+        val titleArtists = HashMap<Pair<String, String>, LocalTrack>()
+        for (track in tracks) {
+            val title = normalizeKeyText(track.title)
+            if (title.isNotBlank()) {
+                titles.putIfAbsent(title, track)
+                val artist = normalizeKeyText(track.artist.substringBefore(" / ").substringBefore(","))
+                titleArtists.putIfAbsent(title to artist, track)
+            }
+        }
+        Fallback(titles, titleArtists)
+    }
+
+    fun findFor(song: Song): LocalTrack? {
+        if (song.source == MusicSource.LOCAL) return null
+        val originId = when (song.source) {
+            MusicSource.NETEASE -> song.id.toString()
+            else -> song.sourceId
+        }
+        if (originId.isNotBlank()) {
+            ids[song.source.name to originId]?.let { return it }
+        }
+        val title = normalizeKeyText(song.name)
+        if (title.isBlank()) return null
+        val artist = normalizeKeyText(song.artists.firstOrNull()?.name.orEmpty())
+        return if (artist.isBlank()) fallback.titles[title] else fallback.titleArtists[title to artist]
     }
 }
 
@@ -201,5 +252,7 @@ internal fun isLocallyAvailable(song: Song, keys: Set<String>): Boolean {
     return "ta:$title|${normalizeKeyText(song.artists.firstOrNull()?.name ?: "")}" in keys
 }
 
+private val LOCAL_MATCH_WHITESPACE = Regex("\\s+")
+
 private fun normalizeKeyText(text: String): String =
-    text.lowercase().replace(Regex("\\s+"), "")
+    text.lowercase().replace(LOCAL_MATCH_WHITESPACE, "")

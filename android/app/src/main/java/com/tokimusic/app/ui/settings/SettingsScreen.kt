@@ -1034,24 +1034,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
         val scrobble by vm.scrobbleEnabled.collectAsState()
         val context = LocalContext.current
         val previewMessage = stringResource(R.string.settings_feature_testing)
-        SettingsSubCard(
+        SettingsSimpleSwitchRow(
+            label = stringResource(R.string.settings_scrobble),
+            checked = scrobble,
+            enabled = !PreviewFeatureLocks.scrobbleLocked,
             locked = PreviewFeatureLocks.scrobbleLocked,
-            onClick = if (PreviewFeatureLocks.scrobbleLocked) null else ({
+            onCardClick = if (PreviewFeatureLocks.scrobbleLocked) null else ({
                 Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
             }),
-        ) {
-            Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                TokiText(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                TokiSwitch(
-                    checked = scrobble,
-                    enabled = !PreviewFeatureLocks.scrobbleLocked,
-                    onCheckedChange = {
-                        vm.setScrobbleEnabled(it)
-                        Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
-                    },
-                )
-            }
-        }
+            onChange = {
+                vm.setScrobbleEnabled(it)
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            },
+        )
     }
     item {
         val status by vm.scrobbleStatus.collectAsState()
@@ -1075,31 +1070,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
         val context = LocalContext.current
         val algorithm by vm.algorithmRecommendEnabled.collectAsState()
         val previewMessage = stringResource(R.string.settings_feature_testing)
-        SettingsSubCard(
+        SettingsSimpleSwitchRow(
+            label = stringResource(R.string.settings_algo),
+            checked = algorithm,
+            enabled = !PreviewFeatureLocks.algorithmLocked,
             locked = PreviewFeatureLocks.algorithmLocked,
-            onClick = if (PreviewFeatureLocks.algorithmLocked) null else ({
+            onCardClick = if (PreviewFeatureLocks.algorithmLocked) null else ({
                 Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
             }),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().height(64.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TokiText(
-                    stringResource(R.string.settings_algo),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                TokiSwitch(
-                    checked = algorithm,
-                    enabled = !PreviewFeatureLocks.algorithmLocked,
-                    onCheckedChange = {
-                        vm.setAlgorithmRecommendEnabled(it)
-                        Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
-                    },
-                )
-            }
-        }
+            onChange = {
+                vm.setAlgorithmRecommendEnabled(it)
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            },
+        )
     }
     item {
         TokiText(
@@ -1115,15 +1098,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
     item {
         // 第五轮第 15 项：启动时检查更新（默认开）；关掉后只在设置里手动检查。
         var checkOnLaunch by remember { mutableStateOf(vm.store.checkUpdateOnLaunch) }
-        SettingsSubCard(onClick = { val nv = !checkOnLaunch; checkOnLaunch = nv; vm.store.checkUpdateOnLaunch = nv }) {
-            Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                TokiText(stringResource(R.string.settings_check_update_on_start), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                TokiSwitch(
-                    checked = checkOnLaunch,
-                    onCheckedChange = { checkOnLaunch = it; vm.store.checkUpdateOnLaunch = it },
-                )
-            }
-        }
+        SettingsSimpleSwitchRow(
+            label = stringResource(R.string.settings_check_update_on_start),
+            checked = checkOnLaunch,
+            onCardClick = { val nv = !checkOnLaunch; checkOnLaunch = nv; vm.store.checkUpdateOnLaunch = nv },
+            onChange = { checkOnLaunch = it; vm.store.checkUpdateOnLaunch = it },
+        )
     }
     item {
         TokiText(
@@ -1354,7 +1334,49 @@ private fun LazyListScope.testingSection(
     }
 }
 
-/** Same Codesign dropdown as the appearance setting, with four exact strength presets. */
+/** One settings trigger and popup implementation for every Codesign dropdown row. */
+@Composable
+private fun <T> SettingsDropdownRow(
+    title: String,
+    selected: T,
+    options: List<T>,
+    optionLabel: @Composable (T) -> String,
+    dropdownRegion: () -> IntRect?,
+    hazeState: HazeState,
+    position: SegmentPosition = SegmentPosition.Single,
+    showSelectedArrow: Boolean = true,
+    onSelect: (T) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val valueColor = MaterialTheme.colorScheme.onSurfaceVariant
+    SettingsSubCard(position) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).clickable { menuOpen = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TokiText(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Box {
+                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TokiText(optionLabel(selected), style = MaterialTheme.typography.bodyLarge, color = valueColor)
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = valueColor)
+                }
+                TokiGlassDropdown(
+                    expanded = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    options = options,
+                    selected = selected,
+                    optionLabel = optionLabel,
+                    region = dropdownRegion(),
+                    hazeState = hazeState,
+                    expandFromValue = true,
+                    showSelectedArrow = showSelectedArrow,
+                    onSelect = onSelect,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun VisualizationRow(
     selected: GlassVisualization,
@@ -1362,34 +1384,16 @@ private fun VisualizationRow(
     hazeState: HazeState,
     onSelect: (GlassVisualization) -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    SettingsSubCard(SegmentPosition.Single) {
-        Row(
-            Modifier.fillMaxWidth().height(64.dp).clickable { menuOpen = true },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TokiText(stringResource(R.string.settings_glass_visualization), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Box {
-                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(stringResource(R.string.settings_glass_visualization_percent, selected.percent),
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TokiGlassDropdown(
-                    expanded = menuOpen,
-                    onDismiss = { menuOpen = false },
-                    options = GlassVisualization.entries.toList(),
-                    selected = selected,
-                    optionLabel = { stringResource(R.string.settings_glass_visualization_percent, it.percent) },
-                    region = dropdownRegion(),
-                    hazeState = hazeState,
-                    expandFromValue = true,
-                    showSelectedArrow = false,
-                    onSelect = onSelect,
-                )
-            }
-        }
-    }
+    SettingsDropdownRow(
+        title = stringResource(R.string.settings_glass_visualization),
+        selected = selected,
+        options = GlassVisualization.entries,
+        optionLabel = { stringResource(R.string.settings_glass_visualization_percent, it.percent) },
+        dropdownRegion = dropdownRegion,
+        hazeState = hazeState,
+        showSelectedArrow = false,
+        onSelect = onSelect,
+    )
 }
 
 @Composable
@@ -1399,79 +1403,41 @@ private fun AppearanceModeRow(
     hazeState: HazeState,
     onSelect: (AppearanceMode) -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val labels = mapOf(
-        AppearanceMode.Light to stringResource(R.string.settings_appearance_light),
-        AppearanceMode.Dark to stringResource(R.string.settings_appearance_dark),
-        AppearanceMode.System to stringResource(R.string.settings_appearance_system),
+    SettingsDropdownRow(
+        title = stringResource(R.string.settings_appearance_mode),
+        selected = selected,
+        options = AppearanceMode.entries,
+        optionLabel = {
+            stringResource(when (it) {
+                AppearanceMode.Light -> R.string.settings_appearance_light
+                AppearanceMode.Dark -> R.string.settings_appearance_dark
+                AppearanceMode.System -> R.string.settings_appearance_system
+            })
+        },
+        dropdownRegion = dropdownRegion,
+        hazeState = hazeState,
+        position = SegmentPosition.First,
+        showSelectedArrow = false,
+        onSelect = onSelect,
     )
-    SettingsSubCard(SegmentPosition.First) {
-        Row(
-            Modifier.fillMaxWidth().height(64.dp).clickable { menuOpen = true },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TokiText(stringResource(R.string.settings_appearance_mode), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Box {
-                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(labels.getValue(selected), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TokiGlassDropdown(
-                    expanded = menuOpen,
-                    onDismiss = { menuOpen = false },
-                    options = AppearanceMode.entries.toList(),
-                    selected = selected,
-                    optionLabel = { labels.getValue(it) },
-                    region = dropdownRegion(),
-                    hazeState = hazeState,
-                    expandFromValue = true,
-                    showSelectedArrow = false,
-                    onSelect = onSelect,
-                )
-            }
-        }
-    }
 }
 
 private fun LazyListScope.languageSettingsItem(dropdownRegion: () -> IntRect?, hazeState: HazeState) {
     item {
         val context = LocalContext.current
         var language by remember { mutableStateOf(AppLocale.currentTag(context)) }
-        var languageMenuOpen by remember { mutableStateOf(false) }
-        val currentLabel = AppLocale.OPTIONS.firstOrNull { it.first == language }?.second
-            ?: AppLocale.OPTIONS.first().second
-        SettingsSubCard(SegmentPosition.Single) {
-            Row(
-                Modifier.fillMaxWidth().height(64.dp).clickable { languageMenuOpen = true },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TokiText(stringResource(R.string.settings_language), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Box {
-                    Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TokiText(currentLabel, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Icon(
-                            Icons.Rounded.ArrowDropDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TokiGlassDropdown(
-                        expanded = languageMenuOpen,
-                        onDismiss = { languageMenuOpen = false },
-                        options = AppLocale.OPTIONS,
-                        selected = AppLocale.OPTIONS.firstOrNull { it.first == language } ?: AppLocale.OPTIONS.first(),
-                        optionLabel = { it.second },
-                        region = dropdownRegion(),
-                        hazeState = hazeState,
-                        expandFromValue = true,
-                        onSelect = { (tag, _) ->
-                            language = tag
-                            AppLocale.set(context, tag)
-                        },
-                    )
-                }
-            }
-        }
+        SettingsDropdownRow(
+            title = stringResource(R.string.settings_language),
+            selected = AppLocale.OPTIONS.firstOrNull { it.first == language } ?: AppLocale.OPTIONS.first(),
+            options = AppLocale.OPTIONS,
+            optionLabel = { it.second },
+            dropdownRegion = dropdownRegion,
+            hazeState = hazeState,
+            onSelect = { (tag, _) ->
+                language = tag
+                AppLocale.set(context, tag)
+            },
+        )
     }
 }
 
@@ -1490,6 +1456,27 @@ private fun DesignHint(label: String) {
     )
 }
 
+/** Shared label + switch card. Preserve fixed vs minimum row heights and locked-card semantics. */
+@Composable
+private fun SettingsSimpleSwitchRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    position: SegmentPosition = SegmentPosition.Single,
+    fixedHeight: Boolean = true,
+    enabled: Boolean = true,
+    locked: Boolean = false,
+    onCardClick: (() -> Unit)? = { onChange(!checked) },
+) {
+    SettingsSubCard(position, locked = locked, onClick = onCardClick) {
+        val height = if (fixedHeight) Modifier.height(64.dp) else Modifier.heightIn(min = 64.dp)
+        Row(Modifier.fillMaxWidth().then(height), verticalAlignment = Alignment.CenterVertically) {
+            TokiText(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            TokiSwitch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+        }
+    }
+}
+
 @Composable
 private fun DesignSwitchRow(
     label: String,
@@ -1497,12 +1484,7 @@ private fun DesignSwitchRow(
     position: SegmentPosition = SegmentPosition.Single,
     onChange: (Boolean) -> Unit,
 ) {
-    SettingsSubCard(position, onClick = { onChange(!checked) }) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-            TokiText(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            TokiSwitch(checked = checked, onCheckedChange = onChange)
-        }
-    }
+    SettingsSimpleSwitchRow(label, checked, onChange, position, fixedHeight = false)
 }
 
 @Composable
@@ -1732,28 +1714,24 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             // 0.1.13 第 20 项：二级页每行都有底色（SettingsSubCard）。
             // 0.1.15 第 21 项：与罗马音显示同组（首项）。
             // 0.1.17 第 8 项：歌词字体入口已删（歌词默认 Inter），本组只剩两张卡。
-            SettingsSubCard(SegmentPosition.First, onClick = { val nv = !showTranslation; showTranslation = nv; vm.store.showTranslation = nv }) {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(stringResource(R.string.settings_lyric_translation), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    TokiSwitch(
-                        checked = showTranslation,
-                        onCheckedChange = { showTranslation = it; vm.store.showTranslation = it },
-                    )
-                }
-            }
+            SettingsSimpleSwitchRow(
+                label = stringResource(R.string.settings_lyric_translation),
+                checked = showTranslation,
+                position = SegmentPosition.First,
+                onCardClick = { val nv = !showTranslation; showTranslation = nv; vm.store.showTranslation = nv },
+                onChange = { showTranslation = it; vm.store.showTranslation = it },
+            )
             // 第五轮第 26 项：罗马音显示（默认关；日语歌有服务端 romalrc 才显示，
             // 无数据不显示），与“翻译显示”同款 64dp 开关行。
             var showRomaji by remember { mutableStateOf(vm.store.showRomaji) }
             // 0.1.15 第 21 项：歌词组末项。
-            SettingsSubCard(SegmentPosition.Last, onClick = { val nv = !showRomaji; showRomaji = nv; vm.store.showRomaji = nv }) {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TokiText(stringResource(R.string.settings_lyric_romaji), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    TokiSwitch(
-                        checked = showRomaji,
-                        onCheckedChange = { showRomaji = it; vm.store.showRomaji = it },
-                    )
-                }
-            }
+            SettingsSimpleSwitchRow(
+                label = stringResource(R.string.settings_lyric_romaji),
+                checked = showRomaji,
+                position = SegmentPosition.Last,
+                onCardClick = { val nv = !showRomaji; showRomaji = nv; vm.store.showRomaji = nv },
+                onChange = { showRomaji = it; vm.store.showRomaji = it },
+            )
         }
     }
     item { DesignHeading(stringResource(R.string.settings_system_lyrics_group)) }
@@ -1782,15 +1760,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             vm.store.registerLiveLyricsListener(listener)
             onDispose { vm.store.unregisterLiveLyricsListener(listener) }
         }
-        SettingsSubCard(onClick = { setLiveLyrics(!liveLyrics) }) {
-            Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                TokiText(stringResource(R.string.settings_live_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                TokiSwitch(
-                    checked = liveLyrics,
-                    onCheckedChange = setLiveLyrics,
-                )
-            }
-        }
+        SettingsSimpleSwitchRow(
+            label = stringResource(R.string.settings_live_lyrics),
+            checked = liveLyrics,
+            onCardClick = { setLiveLyrics(!liveLyrics) },
+            onChange = setLiveLyrics,
+        )
     }
     item {
         TokiText(
