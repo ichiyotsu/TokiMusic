@@ -30,6 +30,8 @@ import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.LOCAL_DOWNLOAD_PLAYLIST_ID
 import com.tokimusic.app.ui.LOCAL_NETEASE_PLAYLIST_ID
 import com.tokimusic.app.ui.home.PUBLIC_RECOMMEND_PLAYLIST_ID
+import com.tokimusic.app.ui.home.PRIVATE_RADAR_VIRTUAL_ID
+import com.tokimusic.app.ui.home.visiblePrivateRadarTracks
 import com.tokimusic.app.ui.home.publicRecommendationSongs
 import com.tokimusic.app.ui.LOCAL_QQ_PLAYLIST_ID
 import com.tokimusic.app.ui.components.DetailPlayControls
@@ -93,7 +95,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     onScrolledChange: (Boolean) -> Unit = {},
     onShowDownloadStatus: (Playlist, Int) -> Unit,
 ) {
-    var detail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
+    var fetchedDetail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
     // 第 6 项：加歌 / 删歌成功后 AppViewModel  bump playlistVersion，这里重新拉取。
@@ -119,10 +121,12 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
         // 歌单详情接口，直接用主页已加载的歌曲拼出歌单。
         // 0.1.15 第 15 项：QQ 每日推荐 -3 / QQ 私人雷达 -4 同款
         // （主页已加载的 QQ 列表；creatorName 标 QQ 音乐，source 标 QQ）。
-        if (playlistId == -1L || playlistId == -2L || playlistId == -3L || playlistId == -4L || playlistId == PUBLIC_RECOMMEND_PLAYLIST_ID) {
+        // Radar detail is derived from live account-scoped Home metadata below,
+        // so an account/source change can't leave another account's stale rows.
+        if (playlistId == PRIVATE_RADAR_VIRTUAL_ID) return@LaunchedEffect
+        if (playlistId == -1L || playlistId == -3L || playlistId == -4L || playlistId == PUBLIC_RECOMMEND_PLAYLIST_ID) {
             val songs = when (playlistId) {
                 -1L -> vm.home.value.daily
-                -2L -> vm.home.value.radar
                 -3L -> vm.home.value.qqDaily
                 PUBLIC_RECOMMEND_PLAYLIST_ID -> publicTracks.orEmpty()
                 else -> vm.home.value.qqRadar
@@ -137,7 +141,7 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                 else -> radarLabel
             }
             val isQq = playlistId == -3L || playlistId == -4L
-            detail = Playlist(
+            fetchedDetail = Playlist(
                 id = playlistId,
                 name = name,
                 coverUrl = songs.firstOrNull()?.picUrl ?: "",
@@ -146,12 +150,28 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
                 source = if (isQq) MusicSource.QQ else MusicSource.NETEASE,
             ) to songs
         } else {
-            detail = runCatching { vm.playlistDetail(playlistId) }.onFailure { loadError = true }.getOrNull()
+            fetchedDetail = runCatching { vm.playlistDetail(playlistId) }.onFailure { loadError = true }.getOrNull()
         }
     }
-    // Save only a detail the user actually opened (not background prefetch).
+    val detail = if (playlistId == PRIVATE_RADAR_VIRTUAL_ID) {
+        val songs = visiblePrivateRadarTracks(
+            neteaseEnabled, home.localMode, profile?.uid, home.radarAccountUid, home.radar,
+        )
+        Playlist(
+            id = PRIVATE_RADAR_VIRTUAL_ID,
+            name = radarLabel,
+            coverUrl = songs.firstOrNull()?.picUrl.orEmpty(),
+            trackCount = songs.size,
+            creatorName = "NeteaseMusic",
+            source = MusicSource.NETEASE,
+        ) to songs
+    } else fetchedDetail
+    // Save only a detail the user actually opened. The personalized virtual
+    // radar has no public snapshot; don't persist its personal cover/count
+    // into the unscoped recent-playlist list.
     LaunchedEffect(playlistId, detail?.first) {
-        detail?.first?.takeIf { !loadError && it.id == playlistId }?.let(vm::recordRecentExplorePlaylist)
+        detail?.first?.takeIf { playlistId != PRIVATE_RADAR_VIRTUAL_ID && !loadError && it.id == playlistId }
+            ?.let(vm::recordRecentExplorePlaylist)
     }
     val (pl, tracks) = detail ?: (Playlist(playlistId, stringResource(R.string.common_loading)) to emptyList())
     // 0.1.21 播放门控的展示侧：源开关 / 本地登记变化时重算每首的
@@ -175,7 +195,8 @@ import com.tokimusic.app.ui.home.MemoryDetailCover
     // 和“我喜欢的音乐”（取消喜欢走 /like，不走删歌接口）不算。
     val isOwnPlaylist = pl.creatorId != 0L && pl.creatorId == profile?.uid && !pl.name.contains("喜欢的音乐")
     LaunchedEffect(pl.name) { onTitle(pl.name) }
-    val artworkHint = rememberOpenedPlaylistArtwork(playlistId)
+    val artworkHint = if (playlistId == PRIVATE_RADAR_VIRTUAL_ID) detail?.first?.coverUrl.orEmpty()
+        else rememberOpenedPlaylistArtwork(playlistId)
     val paletteUrl = detail?.first?.coverUrl?.takeIf(String::isNotBlank) ?: artworkHint
     val imageCoverColors = rememberCoverColors(playlistId, paletteUrl, placeholderUrl = artworkHint)
     // 2026-12-11 第 1 项：封面主题色板；批次 A 第 3 项起恒有

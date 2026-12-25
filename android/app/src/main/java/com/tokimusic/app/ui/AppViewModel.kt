@@ -37,6 +37,8 @@ import com.tokimusic.app.data.lyric.YrcParser
 import com.tokimusic.app.data.lyric.LyricLine
 import com.tokimusic.app.data.model.*
 import com.tokimusic.app.ui.home.interleavePlaylists
+import com.tokimusic.app.ui.home.PRIVATE_RADAR_METADATA_ID
+import com.tokimusic.app.ui.home.resolvePrivateRadarResult
 import com.tokimusic.app.data.playlistFavoriteKey
 import com.tokimusic.app.player.PlayMode
 import com.tokimusic.app.player.ScrobbleTracker
@@ -63,6 +65,16 @@ import com.tokimusic.app.ui.search.SearchHistoryEntry
 import com.tokimusic.app.ui.search.decodeSearchHistory
 import com.tokimusic.app.ui.search.encodeSearchHistory
 import com.tokimusic.app.ui.search.pushSearchHistory
+import com.tokimusic.app.ui.search.removeSearchHistory
+import com.tokimusic.app.ui.search.SearchSuggestion
+import com.tokimusic.app.ui.search.SearchSuggestionGuard
+import com.tokimusic.app.ui.search.SearchSuggestionKey
+import com.tokimusic.app.ui.search.SearchSuggestionState
+import com.tokimusic.app.ui.search.SearchSuggestionToken
+import com.tokimusic.app.ui.search.SUGGESTION_DEBOUNCE_MS
+import com.tokimusic.app.ui.search.MAX_SEARCH_SUGGESTIONS
+import com.tokimusic.app.ui.search.mayLookupSuggestions
+import com.tokimusic.app.ui.search.mergeSearchSuggestions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -97,7 +109,12 @@ data class HomeUiState(val loading: Boolean = true, val error: Boolean = false, 
     /** 本轮（0134）第 5 条：网易云推荐全池（personalized 池按刷新计数整表旋转，不走 12 张窗口截断）——Pad 主页网格按宽度取数用；手机与详情主栏仍用 playlists 的 12 张窗口。 */
     val playlistsFull: List<Playlist> = emptyList(),
     /** 2026-12-11 大改版 Phase A：主页 Mix 推荐组合（本地生成，见 buildMixes）。 */
-    internal val favoriteMix: com.tokimusic.app.ui.home.FavoriteMix = com.tokimusic.app.ui.home.FavoriteMix())
+    internal val favoriteMix: com.tokimusic.app.ui.home.FavoriteMix = com.tokimusic.app.ui.home.FavoriteMix(),
+    // Personalized radar metadata is memory-only and belongs to this verified NetEase account.
+    val radarAccountUid: Long? = null,
+    val radarLoading: Boolean = false,
+    val radarStale: Boolean = false,
+)
 data class MineUiState(val profile: UserProfile? = null, val likeCount: Int = 0, val playlistCount: Int = 0, val record: List<RecordItem> = emptyList(), val recent: List<Song> = emptyList())
 
 /** Mix 种类（2026-12-11 大改版 Phase A）：全部本地数据生成，不造服务端数据。 */
@@ -306,6 +323,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false, isPullRefreshing = false,
                 loggedIn = netease && _profile.value != null,
                 daily = if (netease) h.daily else emptyList(), radar = if (netease) h.radar else emptyList(),
+                radarAccountUid = h.radarAccountUid.takeIf { netease },
+                radarLoading = netease && h.radarLoading, radarStale = netease && h.radarStale,
                 playlists = if (netease) h.playlists else emptyList(), playlistsFull = if (netease) h.playlistsFull else emptyList(),
                 newSongs = if (netease) h.newSongs else emptyList(),
                 qqDaily = if (qq) h.qqDaily else emptyList(), qqRadar = if (qq) h.qqRadar else emptyList(),
@@ -1626,6 +1645,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val searchBatches = SearchBatchGuard()
     // Keep the bound even when a canceled provider call is still unwinding.
     private val searchRequests = Semaphore(3)
+    private var suggestionJob: Job? = null
+    private val suggestionGuard = SearchSuggestionGuard()
+    private val suggestionRequests = Semaphore(1)
+    private val _searchSuggestions = MutableStateFlow(SearchSuggestionState())
+    internal val searchSuggestions: StateFlow<SearchSuggestionState> = _searchSuggestions
     private var qrJob: Job? = null
     private var qqSmsJob: Job? = null
     private var qqSmsCountdownJob: Job? = null
@@ -1987,7 +2011,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     ): Boolean {
         if (isLocalModeNow()) {
             val generation = ++homeLoadGeneration
-            _home.update { it.copy(localMode = true, loading = false, error = false, isPullRefreshing = refresh, loggedIn = false) }
+            _home.update { it.copy(localMode = true, loading = false, error = false, isPullRefreshing = refresh, loggedIn = false,
+                radar = emptyList(), radarAccountUid = null, radarLoading = false, radarStale = false) }
             try {
                 verifyLocalLibrary()
                 // A user pull must also refresh device MediaStore tracks, not just the
@@ -2018,8 +2043,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val profile = _profile.value
         val neEnabled = _neteaseEnabled.value
         val qqEnabledNow = _qqEnabled.value
-        val neAccount = profile?.uid?.takeIf { neEnabled }
+        val neAccount = profile?.uid?.takeIf { neEnabled && it > 0L }
         val qqAccount = store.qqMusicId.takeIf { qqEnabledNow }
+        _home.update { current ->
+            val sameRadarAccount = neAccount != null && current.radarAccountUid == neAccount
+            current.copy(
+                radarAccountUid = neAccount,
+                radar = current.radar.takeIf { sameRadarAccount }.orEmpty(),
+                radarStale = sameRadarAccount && current.radarStale,
+                radarLoading = neAccount != null,
+            )
+        }
         return coroutineScope {
             // 本轮（0127）第 19 条：推荐歌单拉满池（limit 30，原 12），
             // 可见窗口在下方 copy 时按 recommendRotation 滚动——服务
@@ -2029,17 +2063,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             fun homeRequestIsCurrent() =
                 generation == homeLoadGeneration && neEnabled == _neteaseEnabled.value &&
                     qqEnabledNow == _qqEnabled.value
-            val nePersonalD = async {
+            // Both personal sections wait for the same verified account but
+            // complete independently; radar failure never blocks daily songs.
+            val nePersonalAccountD = async {
                 val account = if (startupSession == null) profile else startupSession.await()
-                if (!neEnabled || account == null || !homeRequestIsCurrent() ||
-                    account.uid != _profile.value?.uid
-                ) return@async null
-                val daily = async { api.dailySongs() }
-                val radar = async {
-                    runCatching { api.userRecord(account.uid, weekly = true) }
-                        .getOrDefault(emptyList()).map { it.song }.take(20)
+                account?.takeIf { neEnabled && it.uid > 0L && homeRequestIsCurrent() &&
+                    it.uid == _profile.value?.uid }
+            }
+            val neDailyD = async {
+                val account = nePersonalAccountD.await() ?: return@async null
+                if (!homeRequestIsCurrent() || account.uid != _profile.value?.uid) return@async null
+                val daily = try {
+                    api.dailySongs()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
                 }
-                Triple(account.uid, daily.await(), radar.await())
+                ensureActive()
+                account.uid to daily
+            }
+            launch {
+                val account = nePersonalAccountD.await()
+                if (account == null) {
+                    if (homeRequestIsCurrent()) {
+                        _home.update { it.copy(radarLoading = false) }
+                    }
+                    return@launch
+                }
+                if (!homeRequestIsCurrent() || account.uid != _profile.value?.uid) return@launch
+                _home.update { current ->
+                    val sameAccount = current.radarAccountUid == account.uid
+                    current.copy(
+                        radarAccountUid = account.uid,
+                        radar = current.radar.takeIf { sameAccount }.orEmpty(),
+                        radarStale = sameAccount && current.radarStale,
+                        radarLoading = true,
+                    )
+                }
+                // Existing authenticated playlist-detail metadata only. Never
+                // substitute weekly listening history or obtain audio here.
+                val metadata = try {
+                    api.playlistDetail(PRIVATE_RADAR_METADATA_ID)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                ensureActive()
+                if (homeRequestIsCurrent() && account.uid == _profile.value?.uid) {
+                    _home.update { current ->
+                        val next = resolvePrivateRadarResult(
+                            account.uid, current.radarAccountUid, current.radar, metadata,
+                        )
+                        current.copy(
+                            radar = next.songs,
+                            radarAccountUid = account.uid,
+                            radarLoading = false,
+                            radarStale = next.stale,
+                        )
+                    }
+                }
             }
             // 本轮（0127）第 17 条：主页最近播放已删，loadHome 不再
             // 算 recentD；resolveLocalRecent 只剩资料库（loadMine）在用。
@@ -2104,9 +2188,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false,
                 isPullRefreshing = false,
                 error = failed,
-                loggedIn = _profile.value != null,
+                loggedIn = neEnabled && _profile.value != null,
                 daily = _home.value.daily.takeIf { keepNetease } ?: emptyList(),
-                radar = _home.value.radar.takeIf { keepNetease } ?: emptyList(),
                 qqDaily = _home.value.qqDaily.takeIf { keepQq } ?: emptyList(),
                 qqRadar = _home.value.qqRadar.takeIf { keepQq } ?: emptyList(),
                 localMode = !neEnabled && !qqEnabledNow,
@@ -2130,14 +2213,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 playlistsFull = _home.value.playlistsFull,
             )
             launch {
-                val personal = nePersonalD.await()
+                val personal = neDailyD.await()
                 if (homeRequestIsCurrent()) {
                     val currentProfile = _profile.value
                     if (personal != null && personal.first == currentProfile?.uid) {
                         homeNeteaseAccount = personal.first
-                        _home.update { it.copy(loggedIn = true, daily = personal.second, radar = personal.third) }
+                        _home.update { it.copy(loggedIn = true, daily = personal.second) }
                     } else if (startupSession != null) {
-                        _home.update { it.copy(loggedIn = currentProfile != null) }
+                        _home.update { it.copy(loggedIn = neEnabled && currentProfile != null) }
                     }
                 }
             }
@@ -2617,9 +2700,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     internal fun readSearchHistory() =
         decodeSearchHistory(store.searchHistoryJson)
 
+    internal fun deleteSearchHistory(entry: SearchHistoryEntry) {
+        store.searchHistoryJson = encodeSearchHistory(removeSearchHistory(readSearchHistory(), entry))
+    }
+
     internal fun submitSearch(request: SearchHistoryEntry) {
         val clean = request.copy(query = request.query.trim())
         if (clean.query.isEmpty() || isLocalModeNow()) return
+        cancelSearchSuggestions()
         val next = pushSearchHistory(readSearchHistory(), clean)
         store.searchHistoryJson = encodeSearchHistory(next)
         activeSearch = clean
@@ -2646,6 +2734,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun closeSearchResults() {
+        cancelSearchSuggestions()
         activeSearch = null
         cancelSearchJobs()
         _home.update {
@@ -2666,9 +2755,114 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val enabled = enabledSearchSources()
         val resolved = source.takeIf { it in enabled } ?: enabled.firstOrNull() ?: return
         if (resolved == _searchSource.value) return
+        cancelSearchSuggestions()
         _searchSource.value = resolved
         store.lastSearchSource = resolved.name
         activeSearch?.let { loadSearchResults(it) } ?: cancelSearchJobs()
+    }
+
+    internal fun cancelSearchSuggestions() {
+        suggestionGuard.clear()
+        suggestionJob?.cancel()
+        suggestionJob = null
+        _searchSuggestions.value = SearchSuggestionState()
+    }
+
+    private fun acceptsSuggestion(token: SearchSuggestionToken): Boolean =
+        suggestionGuard.accepts(token) && token.key.source == effectiveSearchSuggestionSource() && !isLocalModeNow()
+
+    /** Must use an enabled source even if the stored preference points at a disabled one. */
+    private fun effectiveSearchSuggestionSource(): MusicSource? = enabledSearchSources().let { enabled ->
+        _searchSource.value.takeIf { it in enabled } ?: enabled.firstOrNull()
+    }
+
+    internal fun requestSearchSuggestions(raw: String, filter: SearchFilter) {
+        val query = raw.trim()
+        val source = effectiveSearchSuggestionSource()
+        if (query.isBlank() || source == null || isLocalModeNow()) {
+            cancelSearchSuggestions()
+            return
+        }
+        val key = SearchSuggestionKey(query, filter, source)
+        val token = suggestionGuard.beginIfDifferent(key) ?: return
+        if (_searchSource.value != source) {
+            _searchSource.value = source
+            store.lastSearchSource = source.name
+        }
+        suggestionJob?.cancel()
+        val local = currentSuggestionMetadata(key)
+        val lookup = mayLookupSuggestions(query)
+        _searchSuggestions.value = SearchSuggestionState(key, mergeSearchSuggestions(query, readSearchHistory(), local), lookup)
+        if (!lookup) return
+        suggestionJob = viewModelScope.launch {
+            delay(SUGGESTION_DEBOUNCE_MS)
+            suggestionRequests.withPermit {
+                ensureActive()
+                if (!acceptsSuggestion(token)) return@withPermit
+                val remote = try {
+                    lookupSuggestionMetadata(key)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                ensureActive()
+                if (!acceptsSuggestion(token)) return@withPermit
+                // A network failure never hides usable local results, nor is it a
+                // failed four-scope submitted search. No history or taste writes.
+                _searchSuggestions.value = SearchSuggestionState(key,
+                    mergeSearchSuggestions(query, readSearchHistory(), local, remote), loading = false)
+            }
+        }
+    }
+
+    /** Bounded in-memory metadata only: no MediaStore, file reads, lyric or audio calls. */
+    private fun currentSuggestionMetadata(key: SearchSuggestionKey): List<SearchSuggestion> {
+        val h = _home.value
+        val sameSearchSource = h.searchSource == key.source
+        val songs = sequenceOf(
+            player.state.value.queue, h.localSongs, _mine.value.recent,
+            if (sameSearchSource) h.searchResults else emptyList(),
+            h.daily, h.radar, h.newSongs, h.qqDaily, h.qqRadar, h.qqNewSongs,
+        ).flatten().filter { it.source == key.source || it.source == MusicSource.LOCAL }.take(400)
+        fun hint(name: String, subtitle: String = "") = SearchSuggestion(SearchHistoryEntry(name, key.filter), subtitle)
+        return when (key.filter) {
+            SearchFilter.Songs, SearchFilter.Lyrics -> songs.map { hint(it.name, it.artistText) }.toList()
+            SearchFilter.Artists -> {
+                val current = if (!sameSearchSource) emptySequence() else if (key.source == MusicSource.QQ) {
+                    h.searchQqArtists.asSequence().map { hint(it.name) }
+                } else h.searchArtists.asSequence().map { hint(it.name) }
+                (current + songs.flatMap { it.artists.asSequence() }.map { hint(it.name) }).take(400).toList()
+            }
+            SearchFilter.Playlists -> sequenceOf(
+                _myPlaylists.value, if (sameSearchSource) h.searchPlaylists else emptyList(),
+                h.playlists, h.playlistsFull, h.qqPlaylists, h.qqToplist,
+            ).flatten().filter { it.source == key.source || it.source == MusicSource.LOCAL }
+                .take(400).map { hint(it.name, it.creatorName) }.toList()
+        }
+    }
+
+    /** Reuse only existing metadata endpoints. Lyrics scope suggestions intentionally
+     * use song names; the dedicated lyric lookup is reserved for explicit submission. */
+    private suspend fun lookupSuggestionMetadata(key: SearchSuggestionKey): List<SearchSuggestion> {
+        fun hint(name: String, subtitle: String = "") = SearchSuggestion(SearchHistoryEntry(name, key.filter), subtitle)
+        val query = key.query
+        val qq = key.source == MusicSource.QQ
+        return when (key.filter) {
+            SearchFilter.Songs, SearchFilter.Lyrics -> {
+                val songs = if (qq) qqClient.searchSongs(query, limit = MAX_SEARCH_SUGGESTIONS)
+                    else api.search(query, limit = MAX_SEARCH_SUGGESTIONS)
+                songs.take(MAX_SEARCH_SUGGESTIONS).map { hint(it.name, it.artistText) }
+            }
+            SearchFilter.Artists -> if (qq) qqClient.searchArtists(query, limit = MAX_SEARCH_SUGGESTIONS)
+                .take(MAX_SEARCH_SUGGESTIONS).map { hint(it.name) }
+            else api.searchArtists(query).take(MAX_SEARCH_SUGGESTIONS).map { hint(it.name) }
+            SearchFilter.Playlists -> {
+                val playlists = if (qq) qqClient.searchPlaylists(query, limit = MAX_SEARCH_SUGGESTIONS)
+                    else api.searchPlaylists(query)
+                playlists.take(MAX_SEARCH_SUGGESTIONS).map { hint(it.name, it.creatorName) }
+            }
+        }
     }
 
     /** An explicit retry replaces only the failed scope, never other cached/in-flight scopes. */

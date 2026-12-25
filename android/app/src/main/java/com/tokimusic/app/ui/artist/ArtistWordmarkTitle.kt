@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
@@ -19,12 +20,18 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -43,8 +50,10 @@ private class ArtistWordmark(
     val qqMid: String? = null,
 )
 
+private val wordmarkWhitespace = Regex("[\\s\\p{Z}]+")
 private fun wordmarkName(name: String): String =
-    Normalizer.normalize(name, Normalizer.Form.NFKC).trim().lowercase(Locale.ROOT)
+    Normalizer.normalize(name, Normalizer.Form.NFKC)
+        .replace(wordmarkWhitespace, " ").trim().lowercase(Locale.ROOT)
 
 private val artistWordmarks = listOf(
     ArtistWordmark(R.drawable.artist_wordmark_yoasobi, setOf("YOASOBI"), neteaseId = 33927412L),
@@ -81,6 +90,71 @@ internal fun artistWordmarkResource(name: String, neteaseId: Long, qqMid: String
     return match.image
 }
 
+/** Offline typesetting — not an official logo. Preserve scripts with joining
+ * or combining marks; only Latin and East Asian display faces are stylized. */
+internal enum class ArtistWordmarkScript { Latin, EastAsian, Native }
+
+internal fun artistWordmarkScript(name: String): ArtistWordmarkScript {
+    var latin = false
+    var eastAsian = false
+    var offset = 0
+    while (offset < name.length) {
+        val codePoint = name.codePointAt(offset)
+        if (Character.isLetter(codePoint)) {
+            when (Character.UnicodeScript.of(codePoint)) {
+                Character.UnicodeScript.LATIN -> latin = true
+                Character.UnicodeScript.HAN,
+                Character.UnicodeScript.HIRAGANA,
+                Character.UnicodeScript.KATAKANA,
+                Character.UnicodeScript.HANGUL -> eastAsian = true
+                Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED -> Unit
+                // Avoid applying Latin/CJK letterspacing to shaped scripts.
+                else -> return ArtistWordmarkScript.Native
+            }
+        }
+        offset += Character.charCount(codePoint)
+    }
+    return when {
+        eastAsian -> ArtistWordmarkScript.EastAsian
+        latin -> ArtistWordmarkScript.Latin
+        else -> ArtistWordmarkScript.Native
+    }
+}
+
+internal fun artistWordmarkTextStyle(base: TextStyle, script: ArtistWordmarkScript): TextStyle =
+    base.copy(
+        fontFamily = if (script == ArtistWordmarkScript.Latin) FontFamily.Serif else FontFamily.SansSerif,
+        fontWeight = FontWeight.Black,
+        fontStyle = if (script == ArtistWordmarkScript.Latin) FontStyle.Italic else FontStyle.Normal,
+        letterSpacing = when (script) {
+            ArtistWordmarkScript.Latin -> (-0.028).em
+            ArtistWordmarkScript.EastAsian -> (-0.018).em
+            ArtistWordmarkScript.Native -> 0.em
+        },
+        textGeometricTransform = when (script) {
+            ArtistWordmarkScript.Latin -> TextGeometricTransform(scaleX = 0.97f)
+            ArtistWordmarkScript.EastAsian -> TextGeometricTransform(scaleX = 0.94f, skewX = -0.10f)
+            ArtistWordmarkScript.Native -> TextGeometricTransform()
+        },
+        lineHeight = 1.18.em,
+    )
+
+internal data class ArtistWordmarkFrame(val widthDp: Float, val heightDp: Float)
+
+/** Scale intrinsic artwork without distortion, using the actual title pane. */
+internal fun artistWordmarkFrame(availableWidthDp: Float, aspect: Float): ArtistWordmarkFrame? {
+    if (!availableWidthDp.isFinite() || availableWidthDp <= 0f || !aspect.isFinite() || aspect <= 0f) return null
+    val maxHeight = if (availableWidthDp >= 360f) 88f else 72f
+    val width = minOf(availableWidthDp, 420f, maxHeight * aspect)
+    val height = width / aspect
+    // If the remaining pipe is too narrow for the logo to remain legible,
+    // the same display-name fallback is safer than a nearly invisible image.
+    if (!width.isFinite() || !height.isFinite() || width < 20f || height < 18f) return null
+    return ArtistWordmarkFrame(width, height)
+}
+
+private val wordmarkFontSizes = listOf(56, 52, 48, 44, 40, 36, 32)
+
 private fun Painter.wordmarkAspect(): Float? {
     val size = intrinsicSize
     return (size.width / size.height).takeIf { it.isFinite() && it > 0f }
@@ -107,40 +181,63 @@ internal fun ArtistWordmarkTitle(
             }
         }
     } else null
-    val resource = if (remote == null) artistWordmarkResource(name, neteaseId, qqMid) else null
+    val resource = if (remote == null) remember(name, neteaseId, qqMid) {
+        artistWordmarkResource(name, neteaseId, qqMid)
+    } else null
     val painter = remote ?: resource?.let { painterResource(it) }
     val aspect = painter?.wordmarkAspect()
     BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics(mergeDescendants = true) { heading() },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).semantics(mergeDescendants = true) { heading() },
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (painter != null && aspect != null) {
-            val width = minOf(maxWidth, 288.dp, 56.dp * aspect)
+        val availableWidth = if (constraints.hasBoundedWidth) maxWidth else 360.dp
+        val frame = aspect?.let { artistWordmarkFrame(availableWidth.value, it) }
+        if (painter != null && frame != null) {
             Image(
                 painter = painter,
                 contentDescription = name,
-                modifier = Modifier.width(width).height(width / aspect),
+                modifier = Modifier.width(frame.widthDp.dp).height(frame.heightDp.dp),
                 alignment = Alignment.CenterStart,
                 contentScale = ContentScale.Fit,
                 colorFilter = ColorFilter.tint(color),
             )
         } else {
-            // A native text treatment for every artist (including offline).
-            // It is not represented as an official/provider-supplied logo.
-            val compact = remember(name) { name.codePointCount(0, name.length) > 18 }
+            // Every unknown/offline artist gets an expressive display name,
+            // not the ordinary detail-title font and not a fabricated logo.
+            val script = remember(name) { artistWordmarkScript(name) }
+            val base = artistWordmarkTextStyle(MaterialTheme.typography.displayLarge, script)
+                .copy(color = color)
+            val density = LocalDensity.current
+            val measurer = rememberTextMeasurer(cacheSize = wordmarkFontSizes.size)
+            // Allow for italic/oblique glyph overhang instead of clipping it.
+            val inset = if (script == ArtistWordmarkScript.Native) 0.dp else 4.dp
+            val widthPx = with(density) { (availableWidth - inset * 2).roundToPx() }.coerceAtLeast(1)
+            val style = remember(name, base, widthPx, density, measurer) {
+                if (density.fontScale >= 1.35f) {
+                    // Respect a larger system text size by wrapping rather than
+                    // shrinking the text until it looks like the default size.
+                    base.copy(fontSize = 44.sp)
+                } else {
+                    val fittingSize = wordmarkFontSizes.firstOrNull { candidate ->
+                        !measurer.measure(
+                            text = name,
+                            style = base.copy(fontSize = candidate.sp),
+                            overflow = TextOverflow.Clip,
+                            maxLines = 2,
+                            constraints = Constraints(maxWidth = widthPx),
+                        ).hasVisualOverflow
+                    } ?: wordmarkFontSizes.last()
+                    base.copy(fontSize = fittingSize.sp)
+                }
+            }
             BasicText(
                 text = name,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    color = color,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Black,
-                    fontSize = if (compact) 32.sp else 42.sp,
-                    letterSpacing = (-0.018).em,
-                    lineHeight = 1.12.em,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
+                style = style,
+                // In very narrow panes or unusually long names, continue
+                // wrapping instead of concealing the artist name by ellipsis.
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip,
             )
         }
     }

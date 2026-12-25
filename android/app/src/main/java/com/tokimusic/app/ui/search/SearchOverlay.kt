@@ -1,6 +1,17 @@
 package com.tokimusic.app.ui.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,18 +29,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,6 +74,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.pressDim
+import com.tokimusic.app.ui.components.InlineSongActionSpec
+import com.tokimusic.app.ui.components.SharedInlineSongActions
+import com.tokimusic.app.ui.components.animateSongRowSelection
+import com.tokimusic.app.ui.components.detailListRowFrame
+import com.tokimusic.app.ui.components.positionOf
+import com.tokimusic.app.ui.theme.LocalReduceMotion
+import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.TokiFloatingFilterChip
 import com.tokimusic.app.ui.theme.tokiPageBackground
@@ -84,12 +106,18 @@ internal fun SearchPage(
     var query by rememberSaveable { mutableStateOf("") }
     var submittedQuery by rememberSaveable { mutableStateOf("") }
     var submittedFilter by rememberSaveable { mutableStateOf(SearchFilter.Songs) }
-    val history = remember(submittedQuery, submittedFilter) { vm.readSearchHistory() }
+    var history by remember { mutableStateOf(vm.readSearchHistory()) }
+    var expandedHistory by remember { mutableStateOf<SearchHistoryEntry?>(null) }
+    val suggestionState by vm.searchSuggestions.collectAsState()
+    val searchSource by vm.searchSource.collectAsState()
+    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
+    val qqEnabled by vm.qqEnabled.collectAsState()
     var filter by rememberSaveable {
         mutableStateOf(history.firstOrNull()?.filter ?: SearchFilter.Songs)
     }
     var openedOnce by rememberSaveable { mutableStateOf(false) }
     val submitted = submittedQuery.takeIf { it.isNotBlank() }?.let { SearchHistoryEntry(it, submittedFilter) }
+    val editingQuery = query.trim().takeIf { it.isNotBlank() && submitted == null && !home.localMode }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
@@ -111,6 +139,13 @@ internal fun SearchPage(
             vm.ensureSearchResults(submitted)
         }
     }
+    // Only unsubmitted edits request hints; a submitted query owns its four caches.
+    // VM token checks and the visible key below prevent stale suggestions from flashing.
+    LaunchedEffect(editingQuery, filter, searchSource, home.localMode, neteaseEnabled, qqEnabled) {
+        if (editingQuery != null) vm.requestSearchSuggestions(editingQuery, filter)
+        else vm.cancelSearchSuggestions()
+    }
+    DisposableEffect(vm) { onDispose { vm.cancelSearchSuggestions() } }
     val submit: (SearchHistoryEntry) -> Unit = { entry ->
         if (entry.query.isNotBlank() && !home.localMode) {
             keyboard?.hide()
@@ -120,12 +155,15 @@ internal fun SearchPage(
             filter = clean.filter
             submittedQuery = clean.query
             submittedFilter = clean.filter
+            expandedHistory = null
             vm.submitSearch(clean)
+            history = vm.readSearchHistory()
         }
     }
     val navigate: (() -> Unit) -> Unit = { action ->
         keyboard?.hide()
         focusManager.clearFocus()
+        vm.cancelSearchSuggestions()
         action()
     }
     // The scrolling body fills the page. Start/end content padding gives
@@ -138,7 +176,20 @@ internal fun SearchPage(
             // An independent source samples the body only. Do not sample the
             // ancestor Haze source containing the controls themselves.
             Box(Modifier.fillMaxSize().hazeSource(searchHaze).background(tokiPageBackground())) {
-                if (submitted != null) {
+                if (editingQuery != null) {
+                    val visible = suggestionState.takeIf { state ->
+                        state.key?.let { it.query == editingQuery && it.filter == filter && it.source == searchSource } == true
+                    }
+                    composeKey(editingQuery, filter) {
+                        SearchSuggestionsBody(
+                            suggestions = visible?.suggestions.orEmpty(),
+                            loading = visible == null || visible.loading,
+                            topContentInset = topContentInset,
+                            bottomContentInset = bottomContentInset,
+                            onSubmit = submit,
+                        )
+                    }
+                } else if (submitted != null) {
                     composeKey(submitted.query, submitted.filter) {
                         SearchResultsPage(
                             vm, submitted.query, submitted.filter, topContentInset, bottomContentInset,
@@ -151,25 +202,29 @@ internal fun SearchPage(
                     }
                 } else if (history.isNotEmpty()) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(start = 12.dp, end = 12.dp,
-                            top = topContentInset + 12.dp, bottom = bottomContentInset + 16.dp)) {
+                        .padding(top = topContentInset + 12.dp, bottom = bottomContentInset + 16.dp)) {
                         TokiText(
                             stringResource(R.string.search_history),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                         )
-                        history.forEach { entry ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                                    .clickable(enabled = !home.localMode) { submit(entry) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(20.dp))
-                                TokiText(entry.query, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                TokiText(stringResource(entry.filter.labelRes), style = MaterialTheme.typography.labelMedium)
+                        history.forEachIndexed { index, entry ->
+                            composeKey(entry.query, entry.filter) {
+                                SearchHistoryRow(
+                                    entry = entry,
+                                    index = index,
+                                    count = history.size,
+                                    expanded = expandedHistory == entry,
+                                    canSearch = !home.localMode,
+                                    onExpand = { expandedHistory = if (expandedHistory == entry) null else entry },
+                                    onSearch = { submit(entry) },
+                                    onDelete = {
+                                        vm.deleteSearchHistory(entry)
+                                        history = vm.readSearchHistory()
+                                        expandedHistory = null
+                                    },
+                                )
                             }
                         }
                     }
@@ -191,6 +246,8 @@ internal fun SearchPage(
                         onClick = {
                             if (filter != option) {
                                 filter = option
+                                expandedHistory = null
+                                vm.cancelSearchSuggestions()
                                 // Switch the visible category of the last submitted
                                 // keyword. This never adds history or reissues an
                                 // already active four-scope batch.
@@ -208,9 +265,15 @@ internal fun SearchPage(
                 TextField(
                     value = query,
                     onValueChange = {
+                        val keywordChanged = query.trim() != it.trim()
                         query = it
-                        if (it.isBlank() && submittedQuery.isNotBlank()) {
+                        expandedHistory = null
+                        // Whitespace-only edits keep the same normalized request key.
+                        if (keywordChanged) vm.cancelSearchSuggestions()
+                        if (submittedQuery.isNotBlank() && it.trim() != submittedQuery) {
                             submittedQuery = ""
+                            // An edited keyword is not the previous submitted search.
+                            // Stop outstanding metadata requests before showing hints.
                             vm.closeSearchResults()
                         }
                     },
@@ -242,6 +305,105 @@ internal fun SearchPage(
                     keyboardActions = KeyboardActions(onSearch = { submit(SearchHistoryEntry(query, filter)) }),
                 )
             }
+        }
+    }
+}
+
+/** Same segmented card, expansion motion and reusable action buttons as playlist rows. */
+@Composable
+private fun SearchHistoryRow(
+    entry: SearchHistoryEntry,
+    index: Int,
+    count: Int,
+    expanded: Boolean,
+    canSearch: Boolean,
+    onExpand: () -> Unit,
+    onSearch: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val selectProgress = animateSongRowSelection(expanded)
+    val container by animateColorAsState(
+        if (expanded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = if (LocalReduceMotion.current) snap() else TokiMotion.colorTween(),
+        label = "historySelectionTint",
+    )
+    Column(Modifier.detailListRowFrame(positionOf(index, count), selectProgress).background(container).pressDim(interaction)) {
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = { if (canSearch) onSearch() else onExpand() },
+                onLongClick = onExpand,
+            ).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(20.dp))
+            TokiText(entry.query, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TokiText(stringResource(entry.filter.labelRes), style = MaterialTheme.typography.labelMedium)
+        }
+        val reduceMotion = LocalReduceMotion.current
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reduceMotion) EnterTransition.None else expandVertically(TokiMotion.standard()) + fadeIn(TokiMotion.fade()),
+            exit = if (reduceMotion) ExitTransition.None else shrinkVertically(TokiMotion.exitTween()) + fadeOut(TokiMotion.exitTween()),
+        ) {
+            SharedInlineSongActions(theme = null, actions = listOf(
+                InlineSongActionSpec(stringResource(R.string.nav_search), Icons.Rounded.Search, enabled = canSearch, onClick = onSearch),
+                InlineSongActionSpec(stringResource(R.string.sheet_delete), Icons.Rounded.Delete, onClick = onDelete),
+            ))
+        }
+    }
+}
+
+@Composable
+private fun SearchSuggestionsBody(
+    suggestions: List<SearchSuggestion>,
+    loading: Boolean,
+    topContentInset: Dp,
+    bottomContentInset: Dp,
+    onSubmit: (SearchHistoryEntry) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(top = topContentInset + 12.dp, bottom = bottomContentInset + 16.dp)) {
+        TokiText(
+            stringResource(R.string.search_suggestions),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        suggestions.forEachIndexed { index, suggestion ->
+            val entry = suggestion.entry
+            Row(
+                Modifier.detailListRowFrame(positionOf(index, suggestions.size))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onSubmit(entry) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(if (suggestion.fromHistory) Icons.Rounded.History else Icons.Rounded.Search,
+                    contentDescription = null, modifier = Modifier.size(20.dp))
+                Column(Modifier.weight(1f)) {
+                    TokiText(entry.query, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (suggestion.subtitle.isNotBlank()) TokiText(suggestion.subtitle,
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TokiText(stringResource(entry.filter.labelRes), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        if (suggestions.isEmpty() && !loading) TokiText(
+            stringResource(R.string.search_no_suggestions),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+        )
+        if (loading) Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            TokiText(stringResource(R.string.search_searching), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

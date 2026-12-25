@@ -1,5 +1,6 @@
 package com.tokimusic.app.ui.theme
 
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
@@ -10,6 +11,7 @@ import androidx.compose.ui.geometry.Rect
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 全局 Motion 令牌（Phase C 第 3 步，2026-12-11：Cirro 校准第 1 步）。
@@ -106,14 +108,36 @@ object TokiMotion {
 
     // ---- 播放器 sheet ----
 
-    /** Shared phone sheet / Pad artwork opening clock, 40% shorter than the previous 325ms response. */
-    fun <T> playerOpen(): SpringSpec<T> = cirroSpring(195, -0.1f)
+    // One near-linear clock: ease gently into/out of constant-looking travel.
+    // No bounce or disproportionately fast first half on a tap.  The spring is
+    // reserved for a moving gesture/reversal, where velocity continuity matters.
+    const val PLAYER_TRAVEL_MS = 300
+    private val playerTravelEasing = CubicBezierEasing(.20f, 0f, .80f, 1f)
 
-    /** Pad page opening cross-fade tracks the same 40% reduction (200ms → 120ms). */
-    fun <T> playerOpenFade(): TweenSpec<T> = fade(120)
+    fun <T> playerOpen(distance: Float = 1f): TweenSpec<T> =
+        tween(durationMillis = playerTravelDuration(distance), easing = playerTravelEasing)
 
-    /** 播放器收起（350/0）：临界阻尼、stiffness≈322。 */
-    fun <T> playerClose(): SpringSpec<T> = cirroSpring(350, 0f)
+    fun <T> playerClose(distance: Float = 1f): TweenSpec<T> = playerOpen(distance)
+
+    fun <T> playerOpenFade(): TweenSpec<T> =
+        tween(durationMillis = PLAYER_TRAVEL_MS, easing = playerTravelEasing)
+
+    /** A small remaining travel settles faster; match the same clock in reverse. */
+    fun playerTravelDuration(distance: Float): Int =
+        (PLAYER_TRAVEL_MS * abs(distance).coerceIn(.35f, 1f)).roundToInt()
+
+    /** Keep a scrubbing fling smooth, without the former opening's stiff spring. */
+    fun playerSettleSpec(from: Float, target: Float, velocity: Float): AnimationSpec<Float> =
+        if (abs(velocity) > .05f) cirroSpring(300, 0f) else playerOpen(target - from)
+
+    /** Critical damping is monotonic towards a target for v ≤ ω × remaining travel.
+     *  Also bound away-from-target momentum to avoid crossing the other detent.
+     */
+    fun playerSettleVelocity(from: Float, velocity: Float): Float {
+        val p = from.coerceIn(0f, 1f)
+        val omega = (2.0 * PI / .300).toFloat()
+        return velocity.coerceIn(-omega * p, omega * (1f - p))
+    }
 
     /** 暂停封面缩（260/0）：PixelMusic 暂停缩 0.95 的 260ms 等值弹簧（第 2 步已落地）。 */
     fun <T> coverPause(): SpringSpec<T> = cirroSpring(260, 0f)
@@ -298,13 +322,26 @@ internal fun playerMorphRect(from: Rect, to: Rect, progress: Float): Rect {
         mix(from.right, to.right, p), mix(from.bottom, to.bottom, p))
 }
 
-/** Controls fade on a single smooth window; no extra scale spring. */
-internal fun playerMorphContentAlpha(progress: Float): Float = windowAlpha(progress, .20f, .82f)
+/** Controls use the same geometric clock, with a wide fade instead of a late pop. */
+internal fun playerMorphContentAlpha(progress: Float): Float = windowAlpha(progress, .08f, .90f)
 
-/** Fade the flying copy out while the measured destination takes over. */
+/** The destination is fully visible before the flying copy disappears, preventing a blank frame. */
 internal fun playerMorphCoverHandoff(progress: Float, fullBleed: Boolean): Float =
-    if (fullBleed) windowAlpha(progress, .50f, .82f)
-    else windowAlpha(progress, .82f, .96f)
+    if (fullBleed) windowAlpha(progress, .72f, .96f)
+    else windowAlpha(progress, .92f, .985f)
+
+internal fun playerMorphCoverFlightAlpha(progress: Float, fullBleed: Boolean): Float =
+    windowAlpha(progress, 0f, .08f) *
+        (1f - windowAlpha(progress, if (fullBleed) .96f else .985f, 1f))
+
+internal fun playerMorphMiniCoverAlpha(progress: Float): Float =
+    1f - windowAlpha(progress, .08f, .18f)
+
+/** Metadata uses actual source/destination layout bounds and an overlapping fade. */
+internal fun playerMorphMiniTitleAlpha(progress: Float): Float = 1f - windowAlpha(progress, .12f, .30f)
+internal fun playerMorphTitleHandoff(progress: Float): Float = windowAlpha(progress, .90f, .97f)
+internal fun playerMorphTitleFlightAlpha(progress: Float): Float =
+    windowAlpha(progress, .04f, .24f) * (1f - windowAlpha(progress, .97f, 1f))
 
 /** smoothstep：3t²−2t³，入参 clamp 到 [0,1]（Cirro 内容窗口曲线）。 */
 fun smoothstep(p: Float): Float {
@@ -322,13 +359,8 @@ fun windowAlpha(p: Float, start: Float, end: Float): Float {
     return smoothstep((p - start) / (end - start))
 }
 
-/**
- * MiniPlayer 内容 alpha 窗口（Cirro 校准）：0–0.3 smoothstep 快退完，
- * 比 MeiloX 的 0.8 窗口早——并集取法是 mini 退场用 Cirro 快退、
- * player 内容入场保留 MeiloX 0.3–0.9，中间靠封面 overlay 衔接。
- */
-fun miniContentAlpha(p: Float): Float =
-    (1f - smoothstep(p / 0.3f)).coerceIn(0f, 1f)
+/** Mini controls remain briefly while the shared artwork/title begins moving. */
+fun miniContentAlpha(p: Float): Float = 1f - windowAlpha(p, .08f, .48f)
 
 /** 播放器内容 alpha 窗口：easeInCubic((p−0.3)/0.6)，0.3 才开始、0.9 到齐。 */
 fun playerContentAlpha(p: Float): Float =

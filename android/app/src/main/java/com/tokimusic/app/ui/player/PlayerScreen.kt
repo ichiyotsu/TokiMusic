@@ -330,6 +330,7 @@ fun MiniPlayer(
     onSurfaceBounds: ((Rect) -> Unit)? = null,
     onArtworkBounds: ((Rect) -> Unit)? = null,
     onMetadataBounds: ((Rect) -> Unit)? = null,
+    metadataAlpha: () -> Float = { 1f },
 ) {
     val song = state.current ?: return
     val playbackPosition = rememberPlaybackPosition(
@@ -492,7 +493,10 @@ fun MiniPlayer(
                 ) {
                     AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 }
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f)
+                    .then(if (onMetadataBounds == null) Modifier else Modifier.onGloballyPositioned {
+                        onMetadataBounds(it.boundsInRoot())
+                    }.graphicsLayer { alpha = metadataAlpha() })) {
                     // 本轮（0127）第 11 条：第一行 = 实时歌词行（无歌词
                     // 回退歌名，见 miniPlayerLyricText），长行走跑马灯；
                     // 第二行 =「歌名 · 歌手」。
@@ -1718,7 +1722,7 @@ fun PlayerScreen(
             val to = padArtworkTarget
             if (from != null && to != null) {
                 val progress = padArtworkProgress.value.coerceIn(0f, 1f)
-                val rect = com.tokimusic.app.ui.theme.coverTrajectoryRect(from, to, progress)
+                val rect = com.tokimusic.app.ui.theme.playerMorphRect(from, to, progress)
                 Box(
                     Modifier.offset { IntOffset(
                         (rect.left - playerRootTopLeft.x).roundToInt(),

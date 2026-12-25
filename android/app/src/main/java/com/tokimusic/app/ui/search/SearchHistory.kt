@@ -12,10 +12,12 @@ internal fun pushSearchHistory(
 ): List<SearchHistoryEntry> {
     val clean = entry.copy(query = entry.query.trim())
     if (clean.query.isEmpty()) return history
-    return (listOf(clean) + history.filterNot {
-        it.filter == clean.filter && it.query.equals(clean.query, ignoreCase = true)
-    }).take(MAX_SEARCH_HISTORY)
+    return (listOf(clean) + removeSearchHistory(history, clean)).take(MAX_SEARCH_HISTORY)
 }
+
+/** Delete exactly this saved keyword/scope; other categories of the same keyword remain. */
+internal fun removeSearchHistory(history: List<SearchHistoryEntry>, entry: SearchHistoryEntry): List<SearchHistoryEntry> =
+    history.filterNot { it.filter == entry.filter && it.query.trim().equals(entry.query.trim(), ignoreCase = true) }
 
 internal fun decodeSearchHistory(json: String): List<SearchHistoryEntry> {
     val array = runCatching { JSONArray(json) }.getOrElse { return emptyList() }

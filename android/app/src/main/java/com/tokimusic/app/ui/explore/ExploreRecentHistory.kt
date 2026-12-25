@@ -3,6 +3,7 @@ package com.tokimusic.app.ui.explore
 import android.content.Context
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Playlist
+import com.tokimusic.app.ui.home.PRIVATE_RADAR_VIRTUAL_ID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -36,14 +37,16 @@ internal class ExploreRecentHistory(context: Context) {
             val source = runCatching { MusicSource.valueOf(o.optString("source")) }.getOrNull() ?: return@mapNotNull null
             val name = o.optString("name")
             val id = o.optLong("id", 0)
-            if (id == 0L || name.isBlank()) null else Playlist(id, name,
+            if (id == 0L || (source == MusicSource.NETEASE && id == PRIVATE_RADAR_VIRTUAL_ID) || name.isBlank()) null
+            else Playlist(id, name,
                 coverUrl = o.optString("cover"), trackCount = o.optInt("count"),
                 creatorName = o.optString("creator"), creatorId = o.optLong("creatorId", 0L), source = source, sourceId = o.optString("sourceId"))
         }
     }.getOrDefault(emptyList())
 
     fun record(playlist: Playlist) {
-        if (playlist.id == 0L || playlist.name.isBlank()) return
+        if (playlist.id == 0L || playlist.name.isBlank() ||
+            (playlist.source == MusicSource.NETEASE && playlist.id == PRIVATE_RADAR_VIRTUAL_ID)) return
         val next = pushRecentPlaylist(_playlists.value, playlist)
         if (next == _playlists.value) return
         _playlists.value = next
