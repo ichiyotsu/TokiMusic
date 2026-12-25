@@ -2,18 +2,27 @@
 
 ## Stable release: block before upload
 
-Download the last **public stable** APK directly from Releases. Verify both APKs
-before any upload:
+**0.2.2 signing migration (one time only):** with the author’s explicit approval, retain
+`com.tokimusic.mobile` and use the existing, verified Test.38 signing key for both
+channels. The old 0.2.1 certificate differs, so upgrading it in place is not
+possible. Back up all local data before uninstalling 0.2.1. Both package IDs and
+update feeds remain separate. Never uninstall anyone’s existing app automatically.
+The stable release workflow validates the old published APK, the Test.38 signer,
+and the encrypted Drive backup checksum before signing and publishing 0.2.2.
+
+**From 0.2.2 onward**, download the last public stable APK directly from Releases.
+Verify both APKs before any upload:
 
 ```sh
 android/tools/check-stable-upgrade.sh previous.apk candidate.apk
 ```
 
-This checks a valid signature matching the pinned 0.2.1 certificate, package
+This checks a valid signature matching the pinned unified 0.2.2 certificate, package
 `com.tokimusic.mobile`, a higher version code, and exact visible name `TokiMusic`.
 A certificate extracted from an APK is **not** a recoverable private signing key.
-Do not bypass the check by changing package IDs, using Test credentials, or
-uninstalling the production app.
+Do not bypass the check by changing package IDs, using an unrelated signer,
+or uninstalling the production app. The unified signer is now intentionally
+shared with Test, but the stable package and update feed remain independent.
 
 Separately, on a dedicated test device, install the public APK and create a
 favorite, change a setting, and play a song so listening history is populated.

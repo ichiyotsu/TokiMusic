@@ -1,0 +1,192 @@
+name: Android stable 0.2.2
+
+on:
+  push:
+    branches:
+      - work/stable-022-candidate-20261225
+      - release/android-0.2.2
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'ichiyotsu/TokiMusic'
+    name: Unit regressions and unsigned stable APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.0 build-tools;37.0.0"
+      - name: Signer parser and backup decoder regression
+        run: |
+          bash .github/scripts/test-android-signer-report.sh
+          python3 -B .github/scripts/test_decode_test_key.py
+      - name: Offline synthetic LX bridge regression
+        working-directory: android/app/src/test/js
+        run: node lx_bridge_test.cjs
+      - name: Run full unit tests
+        working-directory: android
+        run: chmod +x ./gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Build debug and unsigned minified stable APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+          test -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Confirm unsigned APK package, label, version and permissions
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/37.0.0"
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='com.tokimusic.mobile' versionCode='36' versionName='0.2.2'" badging.txt
+          grep -Fx "application-label:'TokiMusic'" badging.txt
+          if grep -E '^application-label-' badging.txt | grep -vE "^application-label-[^:]+:'TokiMusic'$"; then exit 1; fi
+          if grep -q '^application-debuggable' badging.txt; then exit 1; fi
+          "$sdk/aapt" dump permissions "$apk" | grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-022-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  verify_sign:
+    name: Verify previous APKs, Drive backup and unified signature
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.0 build-tools;37.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: stable-022-unsigned
+          path: incoming
+      - name: Validate published 0.2.1 and Test.38 before intentional migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          gh release download 0.2.1 --pattern TokiMusic-0.2.1.apk --dir prior
+          gh release download preview-Test.38 --pattern TokiMusicTest.38.apk --dir prior
+          printf '%s\n' 'b093f8d0468bf29fa1c40d6f66a366eb1685394ae3d6e68700d92eb396d32769  prior/TokiMusic-0.2.1.apk' '363ab0ae37b8f07c9ce243eabb890ccd101f0c62038ec7ed30ec48280b2f301f  prior/TokiMusicTest.38.apk' | sha256sum -c -
+          "$tools/apksigner" verify --verbose --print-certs prior/TokiMusic-0.2.1.apk > prior/stable-cert.txt
+          awk -v expected=ea9080351caa69b965a75f515c824654b8947e0d57574950e0e5516d8186ffec -f .github/scripts/verify-android-signer-report.awk prior/stable-cert.txt
+          "$tools/aapt" dump badging prior/TokiMusic-0.2.1.apk | grep -F "package: name='com.tokimusic.mobile' versionCode='35' versionName='0.2.1'"
+          "$tools/apksigner" verify --verbose --print-certs prior/TokiMusicTest.38.apk > prior/test-cert.txt
+          awk -v expected=35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d -f .github/scripts/verify-android-signer-report.awk prior/test-cert.txt
+          "$tools/aapt" dump badging prior/TokiMusicTest.38.apk | grep -F "package: name='com.tokimusic.test.next' versionCode='261241' versionName='Test.38'"
+          echo "Authorized one-time stable signer migration. Old 0.2.1 cannot be updated in place."
+      - name: Restore and verify unified signing key, then sign stable
+        env:
+          TEST_P12_B64: ${{ secrets.TOKIMUSIC_TEST_NEXT_P12_B64_20261221 }}
+          TEST_P12_PASSWORD: ${{ secrets.TOKIMUSIC_TEST_NEXT_P12_PASSWORD_20261221 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$TEST_P12_B64"
+          test -n "$TEST_P12_PASSWORD"
+          keydir="$(mktemp -d)"
+          trap 'rm -rf -- "$keydir"' EXIT
+          python3 -B .github/scripts/decode_test_key.py "$keydir/unified.p12"
+          unset TEST_P12_B64
+          # Only compare encrypted backup bytes to the private Drive file's recorded checksum.
+          # Do not print the key or its hash.
+          if [[ "$(sha256sum "$keydir/unified.p12" | awk '{print $1}')" != 00c891ef1d5bc8f88def2133e3dd9d2b6fc3c35d158d51be4e1253381d1e01f2 ]]; then
+            echo "Drive encrypted backup bytes do not match the Actions key; stop before signing."
+            exit 1
+          fi
+          echo "Encrypted Drive backup matches Actions key bytes."
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p release
+          "$tools/zipalign" -f -P 16 4 incoming/app-release-unsigned.apk "$keydir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keydir/unified.p12" --ks-type PKCS12 --ks-pass env:TEST_P12_PASSWORD --key-pass env:TEST_P12_PASSWORD --out release/TokiMusic-0.2.2.apk "$keydir/aligned.apk"
+          unset TEST_P12_PASSWORD
+          bash .github/scripts/verify-android-stable-apk.sh release/TokiMusic-0.2.2.apk 0.2.2 36
+          "$tools/apksigner" verify --verbose --print-certs release/TokiMusic-0.2.2.apk
+          sha256sum release/TokiMusic-0.2.2.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-stable-022-apk
+          path: release/TokiMusic-0.2.2.apk
+          if-no-files-found: error
+  publish:
+    name: Publish verified 0.2.2 stable only
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/release/android-0.2.2' && github.event.head_commit.message == 'Publish authorized TokiMusic 0.2.2 stable once'
+    needs: verify_sign
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-stable-022-apk
+          path: release
+      - name: Verify and publish stable asset with explicit migration notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG=0.2.2
+          ASSET=TokiMusic-0.2.2.apk
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = 0.2.1
+          prior_stable_ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/0.2.1" --jq .object.sha)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/0.2.1" --jq .sha)" = 218a1ba54a70e28ea2e035dba431a760f5e13111
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.38" --jq .object.sha)" = f357d7a410cae55e8fb69e034ae0dbf4f50c9e29
+          if gh release view "$TAG" >/dev/null 2>&1 || gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Release or tag already present; refuse overwrite."
+            exit 1
+          fi
+          digest="$(sha256sum "release/$ASSET" | awk '{print $1}')"
+          size="$(stat -c %s "release/$ASSET")"
+          cat > notes.md <<'NOTES'
+          ## 重要：本次为一次性签名迁移
+          0.2.1 无法直接覆盖升级到 0.2.2；正式包名保持 com.tokimusic.mobile。请先备份本地数据，再卸载旧正式版并重新安装。设置、历史、收藏及应用私有下载可能不会自动迁移。
+          从 0.2.2 起沿用已验证的统一签名，Test 与正式版的包名、更新渠道仍独立，不需要卸载 Test。
+          TokiMusic-VersionCode: 36
+          
+          ## Android 0.2.2
+          - Codesign 统一悬浮组件及四档可视化，默认 50%；Toki 与 Ins 双主题、欢迎页和搜索交互优化。
+          - 搜索历史长按搜索/删除，输入联想，四分类结果预加载；歌手艺术字及私人雷达入口改进。
+          - MiniPlayer 展开与收回使用连续近线性动画，封面、标题与控件交接优化，保留手势及减少动态效果。
+          - 统一歌单/播放列表动作，顺序、单曲、随机模式；本地媒体扫描、队列恢复及更新安装稳定性改进。
+          - QQ Music 音源暂时关闭修复；算法推荐及音乐上报仍未开放，保留本地历史。
+          仅 Android 16 及以上。本次不发布 Windows。
+          NOTES
+          gh release create "$TAG" "release/$ASSET" --target "$GITHUB_SHA" --title "$TAG" --draft --latest=false --notes-file notes.md
+          gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets | jq -e --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" '.isDraft and (.isPrerelease|not) and .tagName==$tag and .name==$tag and (.assets|length==1 and .[0].name==$asset and .[0].size==$size and .[0].state=="uploaded")'
+          gh release download "$TAG" --pattern "$ASSET" --dir draft
+          printf '%s  %s\n' "$digest" "draft/$ASSET" | sha256sum -c -
+          gh release edit "$TAG" --draft=false --prerelease=false --latest
+          gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets | jq -e --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" '(.isDraft|not) and (.isPrerelease|not) and .tagName==$tag and .name==$tag and (.assets|length==1 and .[0].name==$asset and .[0].size==$size and .[0].state=="uploaded")'
+          curl --fail --silent --show-error --location --retry 4 --output public.apk "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+          printf '%s  public.apk\n' "$digest" | sha256sum -c -
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg tag "$TAG" --arg asset "$ASSET" '.tag_name==$tag and (.prerelease|not) and (.draft|not) and (.body|contains("0.2.1 无法直接覆盖升级")) and (.assets | length == 1 and .[0].name==$asset)'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/0.2.1" --jq .object.sha)" = "$prior_stable_ref"
+          gh release view 0.2.1 --json tagName,isPrerelease | jq -e '.tagName=="0.2.1" and (.isPrerelease|not)'
+          gh release view preview-Test.38 --json tagName,isPrerelease | jq -e '.tagName=="preview-Test.38" and .isPrerelease'
+          echo "Published stable 0.2.2; public bytes and stable update feed verified. Test.38 and 0.2.1 releases preserved."
