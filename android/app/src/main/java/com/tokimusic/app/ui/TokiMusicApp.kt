@@ -1059,20 +1059,12 @@ fun TokiMusicApp(
                                             (initialState as? String)?.startsWith("playlist:") == true
                                         when {
                                             reduceMotion -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                                            // 第六轮第 13 项：播放器面板从 MiniPlayer 处弹出——
-                                            // 缩放 0.95→1 + 淡入 + 弹簧；关闭反向（缩放 1→0.95 +
-                                            // 淡出，取代原来的底部滑出）。0.1.18 第 6 项：弹簧
-                                            // 改 MD3E spatial spec（之前手写 spring(0.8, 500)）。
-                                            // 本轮（0144）T1：手机形态改走小幅上滑 + 淡入——
-                                            // 封面本体由共享元素飞行接管（录屏里是面板自
-                                            // 底部升起 + 封面从 MiniPlayer 放大），页面再
-                                            // 缩放会与飞行叠加；Pad 无共享元素、保留原缩放。
-                                            // Pad 播放器进出（Cirro 附属层原则）：
-                                            // 进场大表面欠阻尼弹簧 scale 0.95→1 +
-                                            // 透明度 tween200；退场 tween150
-                                            // FastOutLinearIn。手机无此页（sheet）。
+                                            // Pad only: artwork moves independently into the split
+                                            // layout; do not add another parent scale. Match the
+                                            // faster opening clock with a 120ms page cross-fade.
+                                            // Phone uses PlayerSheet instead; closing stays unchanged.
                                             toPlayer ->
-                                                fadeIn(TokiMotion.scrimTween()) togetherWith fadeOut(TokiMotion.scrimTween())
+                                                fadeIn(TokiMotion.playerOpenFade()) togetherWith fadeOut(TokiMotion.playerOpenFade())
                                             fromPlayer ->
                                                 fadeIn(TokiMotion.scrimTween()) togetherWith fadeOut(TokiMotion.scrimTween())
                                             // T3 hero（Cirro caller 校准）：矩形通道

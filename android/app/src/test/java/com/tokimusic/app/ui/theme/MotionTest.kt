@@ -1,5 +1,7 @@
 package com.tokimusic.app.ui.theme
 
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -209,6 +211,25 @@ class MotionTest {
         assertTrue(TokiMotion.playerOpen<Float>().toString().isNotEmpty())
         assertTrue(TokiMotion.playerClose<Float>().toString().isNotEmpty())
         assertTrue(TokiMotion.cirroSpring<Float>(400, 0.15f).toString().isNotEmpty())
+    }
+
+    @Test
+    fun playerOpeningSettlesAroundFortyPercentSoonerWithSameDamping() {
+        val previous = TokiMotion.cirroSpring<Float>(325, -0.1f)
+        val opening = TokiMotion.playerOpen<Float>()
+        assertEquals(previous.dampingRatio, opening.dampingRatio, eps)
+        assertEquals(TokiMotion.cirroStiffness(195), opening.stiffness, 0.5f)
+
+        val initial = AnimationVector1D(0f)
+        val target = AnimationVector1D(1f)
+        val initialVelocity = AnimationVector1D(0f)
+        val oldDuration = previous.vectorize(Float.VectorConverter)
+            .getDurationNanos(initial, target, initialVelocity)
+        val newDuration = opening.vectorize(Float.VectorConverter)
+            .getDurationNanos(initial, target, initialVelocity)
+        assertTrue(newDuration.toDouble() / oldDuration in 0.5..0.7)
+        assertEquals(120, TokiMotion.playerOpenFade<Float>().durationMillis)
+        assertEquals(TokiMotion.cirroStiffness(350), TokiMotion.playerClose<Float>().stiffness, 0.5f)
     }
 
     @Test
