@@ -139,7 +139,7 @@ fun SearchResultsPage(
                     SearchHint(stringResource(R.string.search_local_mode_note))
                 }
             }
-            home.searching -> item {
+            home.searchQuery != query || home.searchSource != searchSource || filter in home.searchLoadingScopes -> item {
                 SearchCard(cardColor) {
                     TokiText(
                         stringResource(R.string.search_searching),
@@ -147,6 +147,15 @@ fun SearchResultsPage(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            filter in home.searchFailedScopes -> item {
+                SearchCard(cardColor) {
+                    SearchHint(stringResource(R.string.common_check_network_retry))
+                    FilledTonalButton(
+                        onClick = { vm.retrySearchScope(filter) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) { TokiText(stringResource(R.string.common_retry)) }
                 }
             }
             filter == SearchFilter.Songs -> {

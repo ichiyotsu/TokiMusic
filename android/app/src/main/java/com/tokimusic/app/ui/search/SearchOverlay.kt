@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,13 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key as composeKey
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +50,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -63,7 +61,12 @@ import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.TokiText
+import com.tokimusic.app.ui.components.TokiFloatingFilterChip
 import com.tokimusic.app.ui.theme.tokiPageBackground
+import com.tokimusic.app.ui.theme.tokiChromeGlass
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /** Search is a real page within the root Codesign navigation, not a Dialog.
  * The root owns its title bar, player, predictive navigation and keyboard-aware
@@ -90,7 +93,12 @@ internal fun SearchPage(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
-    val imeVisible = searchImeVisible(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val imeVisible = searchImeVisible(imeBottom, WindowInsets.navigationBars.getBottom(density))
+    val bottomAnchor = searchBottomAnchor(imeVisible, with(density) { imeBottom.toDp() }, bottomPadding)
+    var filterHeight by remember { mutableStateOf(48.dp) }
+    var editorHeight by remember { mutableStateOf(56.dp) }
+    val searchHaze = rememberHazeState()
     BackHandler(enabled = imeVisible) { keyboard?.hide(); focusManager.clearFocus() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -120,54 +128,31 @@ internal fun SearchPage(
         focusManager.clearFocus()
         action()
     }
-    Box(
-        Modifier.fillMaxSize().background(tokiPageBackground())
-            .padding(top = topPadding)
-            .then(if (imeVisible) Modifier.windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
-                  else Modifier.padding(bottom = bottomPadding)),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            Modifier.widthIn(max = 680.dp).fillMaxSize().padding(top = 8.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                searchScopeOptions.forEach { option ->
-                    val selected = option == filter
-                    Surface(
-                        selected = selected,
-                        onClick = { filter = option },
-                        enabled = !home.localMode,
-                        shape = CircleShape,
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurface,
-                    ) {
-                        TokiText(
-                            stringResource(option.labelRes),
-                            Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                            style = MaterialTheme.typography.labelLarge,
+    // The scrolling body fills the page. Start/end content padding gives
+    // the controls space without clipping the scroll viewport: results can
+    // pass behind the real glass title, scope chips, input and MiniPlayer.
+    Box(Modifier.fillMaxSize().background(tokiPageBackground()), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+            val topContentInset = topPadding + 8.dp + filterHeight
+            val bottomContentInset = bottomAnchor + 8.dp + editorHeight
+            // An independent source samples the body only. Do not sample the
+            // ancestor Haze source containing the controls themselves.
+            Box(Modifier.fillMaxSize().hazeSource(searchHaze).background(tokiPageBackground())) {
+                if (submitted != null) {
+                    composeKey(submitted.query, submitted.filter) {
+                        SearchResultsPage(
+                            vm, submitted.query, submitted.filter, topContentInset, bottomContentInset,
+                            onEdit = { focus.requestFocus(); keyboard?.show() },
+                            onOpenPlaylist = { id -> navigate { onOpenPlaylist(id) } },
+                            onOpenArtist = { id -> navigate { onOpenArtist(id) } },
+                            onOpenQqArtist = { mid -> navigate { onOpenQqArtist(mid) } },
+                            showQueryHeader = false,
                         )
                     }
-                }
-            }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (submitted != null) {
-                    SearchResultsPage(
-                        vm, submitted.query, submitted.filter, 0.dp, 0.dp,
-                        onEdit = { focus.requestFocus(); keyboard?.show() },
-                        onOpenPlaylist = { id -> navigate { onOpenPlaylist(id) } },
-                        onOpenArtist = { id -> navigate { onOpenArtist(id) } },
-                        onOpenQqArtist = { mid -> navigate { onOpenQqArtist(mid) } },
-                        showQueryHeader = false,
-                    )
                 } else if (history.isNotEmpty()) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(start = 12.dp, end = 12.dp,
+                            top = topContentInset + 12.dp, bottom = bottomContentInset + 16.dp)) {
                         TokiText(
                             stringResource(R.string.search_history),
                             style = MaterialTheme.typography.titleSmall,
@@ -190,34 +175,73 @@ internal fun SearchPage(
                     }
                 }
             }
-            TextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 56.dp)
-                    .focusRequester(focus)
-                    .onPreviewKeyEvent { event ->
-                        if (event.key == Key.Enter) {
-                            if (event.type == KeyEventType.KeyUp) submit(SearchHistoryEntry(query, filter))
-                            true
-                        } else false
+            Row(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp)
+                    .padding(horizontal = 16.dp).horizontalScroll(rememberScrollState())
+                    .onSizeChanged { filterHeight = with(density) { it.height.toDp() } },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                searchScopeOptions.forEach { option ->
+                    TokiFloatingFilterChip(
+                        label = stringResource(option.labelRes),
+                        selected = option == filter,
+                        hazeState = searchHaze,
+                        enabled = !home.localMode,
+                        onClick = {
+                            if (filter != option) {
+                                filter = option
+                                // Switch the visible category of the last submitted
+                                // keyword. This never adds history or reissues an
+                                // already active four-scope batch.
+                                if (submittedQuery.isNotBlank()) {
+                                    submittedFilter = option
+                                    vm.ensureSearchResults(SearchHistoryEntry(submittedQuery, option))
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = bottomAnchor + 8.dp)) {
+                TextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        if (it.isBlank() && submittedQuery.isNotBlank()) {
+                            submittedQuery = ""
+                            vm.closeSearchResults()
+                        }
                     },
-                placeholder = {
-                    TokiText(stringResource(if (home.localMode) R.string.search_hint_local_mode else filter.hintRes()))
-                },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-                shape = CircleShape,
-                singleLine = true,
-                enabled = !home.localMode,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit(SearchHistoryEntry(query, filter)) }),
-            )
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .onSizeChanged { editorHeight = with(density) { it.height.toDp() } }
+                        .tokiSolidChromeShadow(CircleShape).clip(CircleShape).tokiChromeGlass(searchHaze)
+                        .focusRequester(focus)
+                        .onPreviewKeyEvent { event ->
+                            if (event.key == Key.Enter) {
+                                if (event.type == KeyEventType.KeyUp) submit(SearchHistoryEntry(query, filter))
+                                true
+                            } else false
+                        },
+                    placeholder = {
+                        TokiText(stringResource(if (home.localMode) R.string.search_hint_local_mode else filter.hintRes()))
+                    },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    ),
+                    shape = CircleShape,
+                    singleLine = true,
+                    enabled = !home.localMode,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit(SearchHistoryEntry(query, filter)) }),
+                )
+            }
         }
     }
 }
@@ -226,6 +250,10 @@ internal val searchScopeOptions = listOf(SearchFilter.Artists, SearchFilter.Song
 
 internal fun searchImeVisible(imeBottom: Int, navigationBottom: Int): Boolean =
     imeBottom > navigationBottom.coerceAtLeast(0)
+
+/** IME takes precedence; its full bottom inset already includes system navigation. */
+internal fun searchBottomAnchor(imeVisible: Boolean, imeBottom: Dp, chromeBottom: Dp): Dp =
+    if (imeVisible) imeBottom.coerceAtLeast(0.dp) else chromeBottom.coerceAtLeast(0.dp)
 
 private fun SearchFilter.hintRes() = when (this) {
     SearchFilter.Songs -> R.string.search_hint_songs
