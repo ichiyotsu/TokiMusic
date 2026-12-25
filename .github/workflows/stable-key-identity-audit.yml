@@ -1,0 +1,85 @@
+name: Production signer identity audit
+
+on:
+  push:
+    branches:
+      - work/stable-signature-audit-20261225
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/work/stable-signature-audit-20261225'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.0 build-tools;37.0.0"
+      - name: Verify public 0.2.1 APK identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download 0.2.1 --pattern TokiMusic-0.2.1.apk --dir prior
+          sdk_bin="$ANDROID_HOME/build-tools/37.0.0"
+          "$sdk_bin/apksigner" verify --verbose --print-certs prior/TokiMusic-0.2.1.apk > prior/cert.txt
+          awk -v expected=ea9080351caa69b965a75f515c824654b8947e0d57574950e0e5516d8186ffec -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
+          "$sdk_bin/aapt" dump badging prior/TokiMusic-0.2.1.apk | grep -F "package: name='com.tokimusic.mobile' versionCode='35' versionName='0.2.1'"
+          sha256sum prior/TokiMusic-0.2.1.apk
+          echo "Published 0.2.1 certificate verified."
+      - name: Compare stored standard key to original certificate
+        env:
+          KEY_B64: ${{ secrets.TOKIMUSIC_STANDARD_NEXT_P12_B64_20261221 }}
+          KEY_PASSWORD: ${{ secrets.TOKIMUSIC_STANDARD_NEXT_P12_PASSWORD_20261221 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf -- "$keydir"' EXIT
+          if [[ -z "$KEY_B64" || -z "$KEY_PASSWORD" ]]; then
+            echo "Standard backup unavailable"
+            exit 1
+          fi
+          TEST_P12_B64="$KEY_B64" python3 -B .github/scripts/decode_test_key.py "$keydir/key.p12" >/dev/null
+          unset KEY_B64
+          keytool -J-Duser.language=en -J-Duser.country=US -list -v -storetype PKCS12 -keystore "$keydir/key.p12" -storepass:env KEY_PASSWORD > "$keydir/public.txt" 2>"$keydir/keytool-error.txt" || { echo "Standard backup could not be opened"; exit 1; }
+          unset KEY_PASSWORD
+          test "$(grep -c '^Entry type: PrivateKeyEntry' "$keydir/public.txt")" = 1
+          fp="$(awk '/^[[:space:]]*SHA256:/{gsub(/:/,"",$2); print tolower($2); exit}' "$keydir/public.txt")"
+          [[ "$fp" =~ ^[a-f0-9]{64}$ ]]
+          printf 'Standard backup public certificate SHA-256: %s\n' "$fp"
+          if [[ "$fp" == ea9080351caa69b965a75f515c824654b8947e0d57574950e0e5516d8186ffec ]]; then echo "STANDARD matches original 0.2.1"; else echo "STANDARD does not match original 0.2.1"; fi
+      - name: Compare stored Test key to original certificate
+        if: always()
+        env:
+          KEY_B64: ${{ secrets.TOKIMUSIC_TEST_NEXT_P12_B64_20261221 }}
+          KEY_PASSWORD: ${{ secrets.TOKIMUSIC_TEST_NEXT_P12_PASSWORD_20261221 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf -- "$keydir"' EXIT
+          if [[ -z "$KEY_B64" || -z "$KEY_PASSWORD" ]]; then
+            echo "Test backup unavailable"
+            exit 1
+          fi
+          TEST_P12_B64="$KEY_B64" python3 -B .github/scripts/decode_test_key.py "$keydir/key.p12" >/dev/null
+          unset KEY_B64
+          keytool -J-Duser.language=en -J-Duser.country=US -list -v -storetype PKCS12 -keystore "$keydir/key.p12" -storepass:env KEY_PASSWORD > "$keydir/public.txt" 2>"$keydir/keytool-error.txt" || { echo "Test backup could not be opened"; exit 1; }
+          unset KEY_PASSWORD
+          test "$(grep -c '^Entry type: PrivateKeyEntry' "$keydir/public.txt")" = 1
+          fp="$(awk '/^[[:space:]]*SHA256:/{gsub(/:/,"",$2); print tolower($2); exit}' "$keydir/public.txt")"
+          [[ "$fp" =~ ^[a-f0-9]{64}$ ]]
+          printf 'Test backup public certificate SHA-256: %s\n' "$fp"
+          if [[ "$fp" == ea9080351caa69b965a75f515c824654b8947e0d57574950e0e5516d8186ffec ]]; then echo "TEST matches original 0.2.1"; else echo "TEST does not match original 0.2.1"; fi
