@@ -64,11 +64,17 @@ jobs:
           df -h | tee evidence/disk-before.txt
           sdkmanager --install 'emulator' 'system-images;android-36;google_apis;x86_64'
           # Explicit data path: hosted SDK defaults can use ANDROID_AVD_HOME rather than ~/.android.
-          avd_path="$RUNNER_TEMP/toki-benchmark.avd"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/toki-avd-home"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_path="$ANDROID_AVD_HOME/toki-benchmark.avd"
           echo no | avdmanager create avd --force -n toki-benchmark --path "$avd_path" --package 'system-images;android-36;google_apis;x86_64'
           avdmanager list avd | tee evidence/avd.txt
           ini="$avd_path/config.ini"
           test -f "$ini"
+          # Both Java avdmanager and native emulator must agree on registry location.
+          test -f "$ANDROID_AVD_HOME/toki-benchmark.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee evidence/emulator-avds.txt
+          grep -Fx toki-benchmark evidence/emulator-avds.txt
           sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.ramSize)=/d' "$ini"
           cat >> "$ini" <<'EOF'
           hw.lcd.width=1080
@@ -77,7 +83,7 @@ jobs:
           hw.ramSize=3072
           EOF
           nohup "$ANDROID_HOME/emulator/emulator" -avd toki-benchmark -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -partition-size 3072 -no-metrics > evidence/emulator.log 2>&1 &
-          timeout 180s adb wait-for-device
+          if ! timeout 180s adb wait-for-device; then tail -100 evidence/emulator.log; exit 1; fi
           for i in $(seq 1 100); do
             if [[ "$(timeout 10s adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
               break
