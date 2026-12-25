@@ -46,6 +46,7 @@ import com.tokimusic.app.player.queueStartIndexForMode
 import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SongActionsContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import com.tokimusic.app.ui.search.SearchFilter
+import com.tokimusic.app.ui.search.SearchBatchGuard
+import com.tokimusic.app.ui.search.SearchBatchKey
+import com.tokimusic.app.ui.search.SearchBatchToken
+import com.tokimusic.app.ui.search.searchPrefetchScopes
 import com.tokimusic.app.ui.search.SearchHistoryEntry
 import com.tokimusic.app.ui.search.decodeSearchHistory
 import com.tokimusic.app.ui.search.encodeSearchHistory
@@ -82,6 +87,10 @@ enum class ScrobbleStatus { Disabled, Unavailable, Waiting, Sending, Accepted, U
 data class HomeUiState(val loading: Boolean = true, val error: Boolean = false, val loggedIn: Boolean = false, val daily: List<Song> = emptyList(), val radar: List<Song> = emptyList(), val playlists: List<Playlist> = emptyList(), val newSongs: List<Song> = emptyList(), val searchResults: List<Song> = emptyList(), val searchPlaylists: List<Playlist> = emptyList(), val searching: Boolean = false, /** Sixth round, batch 2 (dual-source display): QQ sections, loaded in parallel with the NetEase ones; empty when QQ is off. */ val qqToplist: List<Playlist> = emptyList(), val qqPlaylists: List<Playlist> = emptyList(), val qqNewSongs: List<Song> = emptyList(), /** Search: NetEase artists (Artist) vs QQ artists (QqArtist — 0.1.15 第 2 项起可点进 QQ 歌手页）。 */ val searchArtists: List<Artist> = emptyList(), val searchQqArtists: List<QqArtist> = emptyList(), val searchSource: MusicSource = MusicSource.NETEASE, /** 0.1.15 第 15 项：QQ 每日推荐 / 私人雷达（每日需登录，雷达匿名可用；空时主页不显示对应卡片）。 */ val qqDaily: List<Song> = emptyList(), val qqRadar: List<Song> = emptyList(), /** Pull-to-refresh state (shares loadHome with cold start). */ val isPullRefreshing: Boolean = false, /** Local player (item 20): both network sources off → only local files. */ val localMode: Boolean = false, val localSongs: List<Song> = emptyList(),
     /** 0.1.20 第 11 项：歌词搜索结果（网易云 cloudsearch type=1006；QQ 无歌词搜索恒空）。 */
     val searchLyricResults: List<Song> = emptyList(),
+    // All four result caches belong to this submitted keyword and searchSource.
+    val searchQuery: String = "",
+    val searchLoadingScopes: Set<SearchFilter> = emptySet(),
+    val searchFailedScopes: Set<SearchFilter> = emptySet(),
     /** 0.1.20 第 6 项：回顾歌单——(monthKey, 该月 top 歌已解析列表)，月份倒序。 */
     val retrospectives: List<Pair<Int, List<Song>>> = emptyList(),
     val retrospectiveCounts: Map<Int, Map<Pair<MusicSource, Long>, Int>> = emptyMap(),
@@ -256,7 +265,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _qqEnabled.value = qq
         if (oldQq != qq) officialQqRecommendations.sourceChanged()
         ++homeLoadGeneration
-        searchJob?.cancel()
         closeSearchResults()
         if (!netease) {
             cancelScrobble(if (store.scrobbleEnabled) ScrobbleStatus.Unavailable else ScrobbleStatus.Disabled)
@@ -1614,7 +1622,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    private var searchJob: Job? = null
+    private val searchJobs = mutableMapOf<SearchFilter, Job>()
+    private val searchBatches = SearchBatchGuard()
+    // Keep the bound even when a canceled provider call is still unwinding.
+    private val searchRequests = Semaphore(3)
     private var qrJob: Job? = null
     private var qqSmsJob: Job? = null
     private var qqSmsCountdownJob: Job? = null
@@ -2616,86 +2627,146 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadSearchResults(clean)
     }
 
-    /** Restore the independent search page without duplicating search history. */
+    /** Page restoration and tab selection reuse the submitted keyword's four independent caches. */
     internal fun ensureSearchResults(request: SearchHistoryEntry) {
-        if (request.query.isBlank() || isLocalModeNow() || activeSearch == request) return
-        activeSearch = request
-        loadSearchResults(request)
+        val clean = request.copy(query = request.query.trim())
+        if (clean.query.isBlank() || isLocalModeNow()) return
+        activeSearch = clean
+        loadSearchResults(clean)
+    }
+
+    private fun cancelSearchJobs() {
+        searchBatches.clear()
+        cancelInFlightSearchJobs()
+    }
+
+    private fun cancelInFlightSearchJobs() {
+        searchJobs.values.forEach { it.cancel() }
+        searchJobs.clear()
     }
 
     internal fun closeSearchResults() {
         activeSearch = null
-        searchJob?.cancel()
-        _home.update { it.copy(searching = false) }
+        cancelSearchJobs()
+        _home.update {
+            it.copy(
+                searchQuery = "", searching = false, searchLoadingScopes = emptySet(),
+                searchFailedScopes = emptySet(), searchResults = emptyList(), searchPlaylists = emptyList(),
+                searchArtists = emptyList(), searchQqArtists = emptyList(), searchLyricResults = emptyList(),
+            )
+        }
     }
 
+    private fun enabledSearchSources(): List<MusicSource> = listOfNotNull(
+        MusicSource.NETEASE.takeIf { _neteaseEnabled.value },
+        MusicSource.QQ.takeIf { _qqEnabled.value && QqSourceAvailability.effectiveEnabled(true) },
+    )
+
     fun setSearchSource(source: MusicSource) {
-        val enabled = listOfNotNull(
-            MusicSource.NETEASE.takeIf { _neteaseEnabled.value },
-            MusicSource.QQ.takeIf { _qqEnabled.value },
-        )
-        val resolved = source.takeIf { it in enabled } ?: enabled.firstOrNull() ?: source
+        val enabled = enabledSearchSources()
+        val resolved = source.takeIf { it in enabled } ?: enabled.firstOrNull() ?: return
         if (resolved == _searchSource.value) return
         _searchSource.value = resolved
         store.lastSearchSource = resolved.name
-        activeSearch?.let { loadSearchResults(it) }
+        activeSearch?.let { loadSearchResults(it) } ?: cancelSearchJobs()
     }
 
-    // The selected scope determines which endpoint is queried, rather than
-    // merely hiding other categories after firing their requests.
+    /** An explicit retry replaces only the failed scope, never other cached/in-flight scopes. */
+    internal fun retrySearchScope(filter: SearchFilter) {
+        val token = searchBatches.active ?: return
+        if (filter !in _home.value.searchFailedScopes) return
+        launchSearchScope(token, filter)
+    }
+
+    /** One active query+source cache; switching categories never submits another request. */
     private fun loadSearchResults(request: SearchHistoryEntry) {
-        searchJob?.cancel()
-        val source = listOfNotNull(
-            MusicSource.NETEASE.takeIf { _neteaseEnabled.value },
-            MusicSource.QQ.takeIf { _qqEnabled.value },
-        ).let { enabled -> _searchSource.value.takeIf { it in enabled } ?: enabled.firstOrNull() }
-            ?: return
+        val source = enabledSearchSources().let { enabled ->
+            _searchSource.value.takeIf { it in enabled } ?: enabled.firstOrNull()
+        } ?: return
+        val key = SearchBatchKey(request.query, source)
+        val token = searchBatches.beginIfDifferent(key) ?: return
+        cancelInFlightSearchJobs()
+        val scopes = searchPrefetchScopes(source, request.filter)
         _searchSource.value = source
         store.lastSearchSource = source.name
         _home.update {
             it.copy(
-                searching = true, searchSource = source, searchResults = emptyList(),
-                searchPlaylists = emptyList(), searchArtists = emptyList(),
+                searchQuery = key.query, searching = scopes.isNotEmpty(), searchSource = source,
+                searchLoadingScopes = scopes.toSet(), searchFailedScopes = emptySet(),
+                searchResults = emptyList(), searchPlaylists = emptyList(), searchArtists = emptyList(),
                 searchQqArtists = emptyList(), searchLyricResults = emptyList(),
             )
         }
-        searchJob = viewModelScope.launch {
-            val query = request.query
-            var songs = emptyList<Song>()
-            var artists = emptyList<Artist>()
-            var qqArtists = emptyList<QqArtist>()
-            var playlists = emptyList<Playlist>()
-            var lyrics = emptyList<Song>()
-            try {
-                when (request.filter) {
-                    SearchFilter.Songs -> songs = if (source == MusicSource.QQ) {
-                        qqClient.searchSongs(query)
-                    } else api.search(query)
-                    SearchFilter.Artists -> if (source == MusicSource.QQ) {
-                        qqArtists = qqClient.searchArtists(query)
-                    } else {
-                        artists = api.searchArtists(query)
-                    }
-                    SearchFilter.Playlists -> playlists = if (source == MusicSource.QQ) {
-                        qqClient.searchPlaylists(query)
-                    } else api.searchPlaylists(query)
-                    SearchFilter.Lyrics -> if (source == MusicSource.NETEASE) {
-                        lyrics = api.search(query, type = 1006)
+        // Preferred category first; remaining existing metadata endpoints are prefetched
+        // concurrently under the shared bound. Results publish independently as each finishes.
+        for (filter in scopes) launchSearchScope(token, filter)
+    }
+
+    private fun acceptsSearch(token: SearchBatchToken): Boolean =
+        searchBatches.accepts(token) && token.key.source == _searchSource.value &&
+            token.key.source in enabledSearchSources() && !isLocalModeNow()
+
+    private data class SearchScopeResult(
+        val songs: List<Song> = emptyList(),
+        val artists: List<Artist> = emptyList(),
+        val qqArtists: List<QqArtist> = emptyList(),
+        val playlists: List<Playlist> = emptyList(),
+        val lyrics: List<Song> = emptyList(),
+    )
+
+    private suspend fun fetchSearchScope(key: SearchBatchKey, filter: SearchFilter): SearchScopeResult =
+        when (filter) {
+            SearchFilter.Songs -> SearchScopeResult(songs = if (key.source == MusicSource.QQ) {
+                qqClient.searchSongs(key.query)
+            } else api.search(key.query))
+            SearchFilter.Artists -> if (key.source == MusicSource.QQ) {
+                SearchScopeResult(qqArtists = qqClient.searchArtists(key.query))
+            } else SearchScopeResult(artists = api.searchArtists(key.query))
+            SearchFilter.Playlists -> SearchScopeResult(playlists = if (key.source == MusicSource.QQ) {
+                qqClient.searchPlaylists(key.query)
+            } else api.searchPlaylists(key.query))
+            SearchFilter.Lyrics -> SearchScopeResult(lyrics = api.search(key.query, type = 1006))
+        }
+
+    private fun launchSearchScope(token: SearchBatchToken, filter: SearchFilter) {
+        if (!acceptsSearch(token) || filter !in searchPrefetchScopes(token.key.source, filter) ||
+            searchJobs[filter]?.isActive == true) return
+        _home.update {
+            val loading = it.searchLoadingScopes + filter
+            it.copy(searching = true, searchLoadingScopes = loading, searchFailedScopes = it.searchFailedScopes - filter)
+        }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            searchRequests.withPermit {
+                ensureActive()
+                if (!acceptsSearch(token)) return@withPermit
+                val result = try {
+                    fetchSearchScope(token.key, filter)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                ensureActive()
+                if (!acceptsSearch(token)) return@withPermit
+                _home.update { current ->
+                    val loading = current.searchLoadingScopes - filter
+                    val completed = current.copy(
+                        searching = loading.isNotEmpty(), searchLoadingScopes = loading,
+                        searchFailedScopes = if (result == null) current.searchFailedScopes + filter
+                            else current.searchFailedScopes - filter,
+                    )
+                    if (result == null) completed else when (filter) {
+                        SearchFilter.Songs -> completed.copy(searchResults = result.songs)
+                        SearchFilter.Artists -> completed.copy(searchArtists = result.artists, searchQqArtists = result.qqArtists)
+                        SearchFilter.Playlists -> completed.copy(searchPlaylists = result.playlists)
+                        SearchFilter.Lyrics -> completed.copy(searchLyricResults = result.lyrics)
                     }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Keep the current empty-results behavior for failed requests.
-            }
-            ensureActive()
-            _home.update {
-                it.copy(
-                    searchResults = songs, searchPlaylists = playlists, searchArtists = artists,
-                    searchQqArtists = qqArtists, searchLyricResults = lyrics, searching = false,
-                )
             }
         }
+        // Register before starting: even a synchronous/mock response cannot race assignment.
+        searchJobs[filter] = job
+        job.start()
     }
     fun play(songs: List<Song>, index: Int, sourceName: String? = null, sourceKey: String? = null) = viewModelScope.launch {
         preparePlayback(songs, index, sourceName, sourceKey)

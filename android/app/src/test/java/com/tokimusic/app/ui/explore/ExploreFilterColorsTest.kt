@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import com.tokimusic.app.data.GlassVisualization
+import com.tokimusic.app.ui.components.floatingFilterColors
+import com.tokimusic.app.ui.components.FloatingFilterColors
 import com.tokimusic.app.ui.theme.TokiGlassParams
 import com.tokimusic.app.ui.theme.tokiMusicColorScheme
 import com.tokimusic.app.ui.theme.tokiMusicLightColorScheme
@@ -24,14 +26,14 @@ class ExploreFilterColorsTest {
         val scheme = tokiMusicColorScheme()
         val backdrops = listOf(scheme.background, scheme.surfaceContainer)
         for (level in GlassVisualization.entries) {
-            val selected = exploreFilterColors(scheme, true, level, true)
-            val unselected = exploreFilterColors(scheme, true, level, false)
+            val selected = floatingFilterColors(scheme, true, level, true)
+            val unselected = floatingFilterColors(scheme, true, level, false)
             for (source in backdrops) {
                 // Approximate only the uniform dark page/card, not arbitrary artwork.
                 val haze = Color.White.copy(
                     alpha = TokiGlassParams.darkTintAlpha * level.tintScale,
                 ).compositeOver(source)
-                fun surface(colors: ExploreFilterColors) =
+                fun surface(colors: FloatingFilterColors) =
                     colors.veil!!.copy(alpha = level.veilAlpha).compositeOver(haze)
                 val selectedSurface = surface(selected)
                 val unselectedSurface = surface(unselected)
@@ -53,8 +55,8 @@ class ExploreFilterColorsTest {
 
     @Test fun selectedInkChangesAsFrostBecomesLightAndSolid() {
         val scheme = tokiMusicColorScheme()
-        val low = exploreFilterColors(scheme, true, GlassVisualization.P25, true)
-        val high = exploreFilterColors(scheme, true, GlassVisualization.P100, true)
+        val low = floatingFilterColors(scheme, true, GlassVisualization.P25, true)
+        val high = floatingFilterColors(scheme, true, GlassVisualization.P100, true)
         assertTrue(low.ink.luminance() > 0.75f)
         assertTrue(high.ink.luminance() < 0.06f)
         assertTrue(high.veil!!.luminance() < Color.White.luminance())
@@ -63,8 +65,8 @@ class ExploreFilterColorsTest {
     @Test fun lightPaletteKeepsAccentAndInactiveInk() {
         val scheme = tokiMusicLightColorScheme()
         for (level in GlassVisualization.entries) {
-            val selected = exploreFilterColors(scheme, false, level, true)
-            val unselected = exploreFilterColors(scheme, false, level, false)
+            val selected = floatingFilterColors(scheme, false, level, true)
+            val unselected = floatingFilterColors(scheme, false, level, false)
             assertEquals(scheme.primary, selected.veil)
             assertEquals(scheme.primary, selected.edge)
             assertNull(selected.inkShadow)
