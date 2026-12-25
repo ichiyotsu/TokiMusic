@@ -18,7 +18,7 @@ if grep -Eq '^launchable-activity:.*TokiMusicTest|^application-debuggable' <<< "
     echo 'Refusing a Test-branded or debuggable APK' >&2
     exit 1
 fi
-cert=$("$tools/apksigner" verify --min-sdk-version 36 --print-certs "$apk")
+cert=$("$tools/apksigner" verify --verbose --min-sdk-version 36 --print-certs "$apk")
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 awk -v expected=35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d -f "$script_dir/verify-android-signer-report.awk" <<< "$cert"
 "$tools/zipalign" -c -P 16 4 "$apk"
