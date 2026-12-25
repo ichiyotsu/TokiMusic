@@ -15,6 +15,7 @@ on:
       - work/detail-metadata-20261224
       - work/glass-motion-20261225
       - work/search-float-20261225
+      - work/search-artist-radar-20261225
   workflow_dispatch:
     inputs:
       release_test:

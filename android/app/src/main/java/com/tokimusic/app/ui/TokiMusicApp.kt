@@ -661,7 +661,7 @@ fun TokiMusicApp(
             onCancel = if (showPlayer && !pad && !playerQueueStage.isOpen) {
                 {
                     predictiveScope.launch {
-                        playerSheetProgress.animateTo(1f, TokiMotion.playerOpen())
+                        playerSheetProgress.animateTo(1f, TokiMotion.playerOpen(1f - playerSheetProgress.value))
                     }
                 }
             } else {
@@ -1061,7 +1061,7 @@ fun TokiMusicApp(
                                             reduceMotion -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
                                             // Pad only: artwork moves independently into the split
                                             // layout; do not add another parent scale. Match the
-                                            // faster opening clock with a 120ms page cross-fade.
+                                            // same near-linear opening clock with the page cross-fade.
                                             // Phone uses PlayerSheet instead; closing stays unchanged.
                                             toPlayer ->
                                                 fadeIn(TokiMotion.playerOpenFade()) togetherWith fadeOut(TokiMotion.playerOpenFade())

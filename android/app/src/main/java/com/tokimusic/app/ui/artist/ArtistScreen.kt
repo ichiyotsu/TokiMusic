@@ -191,8 +191,9 @@ fun ArtistScreen(
     }
     // 0127 第 9 条：LaunchedEffect 不是组合作用域，兜底标题先在这里解析。
     val artistFallbackTitle = stringResource(R.string.artist_title)
-    LaunchedEffect(a?.name) {
-        onTitle(a?.name ?: artistFallbackTitle)
+    val artistDisplayName = a?.name?.takeIf { it.isNotBlank() } ?: artistFallbackTitle
+    LaunchedEffect(a?.name, artistDisplayName) {
+        onTitle(artistDisplayName)
         // 本轮（0124）第 13 项：歌手页浏览记入口味训练信号。
         a?.name?.takeIf { it.isNotBlank() }?.let { vm.recordArtistView(it) }
     }
@@ -305,9 +306,20 @@ fun ArtistScreen(
         titleBlock = {
             DetailInfoHeader(
                 wide = pad,
+                // Reuse the existing responsive header arrangement: if the
+                // title pane is narrow, put controls below instead of fitting
+                // the artwork into whatever tiny width is left.
+                codesignPlaylist = true,
                 info = {
                     if (a != null) {
-                        ArtistWordmarkTitle(a.name, artistId, qqMid, detailTheme.title, if (isQq) qqWordmarkUrl else linkedWordmarkUrl)
+                        ArtistWordmarkTitle(
+                            name = artistDisplayName,
+                            neteaseId = artistId,
+                            qqMid = qqMid,
+                            color = detailTheme.title,
+                            qqWordmarkUrl = if (!canReadQqWordmarks) null
+                                else if (isQq) qqWordmarkUrl else linkedWordmarkUrl,
+                        )
                     } else {
                         DetailTitle(stringResource(R.string.common_loading), detailTheme.title)
                     }

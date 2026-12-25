@@ -21,6 +21,15 @@ class SearchHistoryTest {
         assertEquals(listOf(lyric, song), pushSearchHistory(listOf(song), lyric))
     }
 
+    @Test fun deletingOneSavedScopeDoesNotDeleteOtherScopesAndPersistsInJson() {
+        val song = SearchHistoryEntry("Orbit", SearchFilter.Songs)
+        val artist = SearchHistoryEntry("Orbit", SearchFilter.Artists)
+        val other = SearchHistoryEntry("Next", SearchFilter.Songs)
+        val after = removeSearchHistory(listOf(song, artist, other), SearchHistoryEntry("  ORBIT ", SearchFilter.Songs))
+        assertEquals(listOf(artist, other), after)
+        assertEquals(after, decodeSearchHistory(encodeSearchHistory(after)))
+    }
+
     @Test fun blankEntriesAreIgnoredAndHistoryIsBounded() {
         val blank = SearchHistoryEntry("  ", SearchFilter.Songs)
         assertTrue(pushSearchHistory(emptyList(), blank).isEmpty())

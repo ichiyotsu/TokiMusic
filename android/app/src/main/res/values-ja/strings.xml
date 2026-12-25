@@ -201,6 +201,8 @@
     <string name="home_recommend_songs">新曲</string>
     <string name="home_daily">デイリーおすすめ</string>
     <string name="home_radar">プライベートレーダー</string>
+    <string name="home_radar_unavailable">レーダーのデータがありません。タップして更新</string>
+    <string name="home_radar_stale">レーダーは未更新です。下に引いて更新</string>
     <string name="home_retrospective">振り返り</string>
     <string name="home_connect_failed_netease">NeteaseMusicに接続できません</string>
     <string name="home_go_login">ログインへ</string>
@@ -332,6 +334,7 @@
     <string name="search_tab_playlists">プレイリスト</string>
     <string name="search_tab_artists">アーティスト</string>
     <string name="search_tab_lyrics">歌詞</string>
+    <string name="search_no_suggestions">候補がありません。検索キーで検索できます。</string>
     <string name="search_suggestions">おすすめ</string>
     <string name="search_close">検索を閉じる</string>
     <string name="search_clear">クリア</string>

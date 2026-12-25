@@ -201,6 +201,8 @@
     <string name="home_recommend_songs">New songs</string>
     <string name="home_daily">Daily recommendations</string>
     <string name="home_radar">Private radar</string>
+    <string name="home_radar_unavailable">No Private Radar data yet. Tap to refresh.</string>
+    <string name="home_radar_stale">Radar not updated. Pull to refresh.</string>
     <string name="home_retrospective">Retrospective</string>
     <string name="home_connect_failed_netease">Cannot connect to NeteaseMusic</string>
     <string name="home_go_login">Log in</string>
@@ -332,6 +334,7 @@
     <string name="search_tab_playlists">Playlists</string>
     <string name="search_tab_artists">Artists</string>
     <string name="search_tab_lyrics">Lyrics</string>
+    <string name="search_no_suggestions">No suggestions. You can still press Search.</string>
     <string name="search_suggestions">Suggestions</string>
     <string name="search_close">Close search</string>
     <string name="search_clear">Clear</string>

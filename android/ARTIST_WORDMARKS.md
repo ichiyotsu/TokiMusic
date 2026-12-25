@@ -38,7 +38,15 @@ accessibility services and stays in the floating header.
 Matching is by normalized **exact** artist name and, where recorded, by that
 provider's artist ID. Do not add logos recreated from screenshots, titles from
 album/tour covers, or artwork with unverified permissions; the default title
-is rendered in the themed display typeface when there is no matching artwork.
+is rendered as an original, themed typographic treatment when there is no
+matching artwork, including when the QQ provider is disabled. Latin names use
+a heavy italic serif; East Asian names use a condensed, gently oblique display
+face; other scripts retain native shaping. The text fits the measured pane
+width, wraps in narrow layouts without ellipsis, and respects larger system
+font sizes. Bundled artwork retains its intrinsic proportions, uses a larger
+bounded title frame, and falls back to text if it would be too small to read.
+The same detail title ink is used in light and dark modes. This fallback is
+not presented as official artist artwork.
 
 
 ## QQ Music provider artwork

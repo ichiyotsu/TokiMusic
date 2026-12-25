@@ -175,6 +175,8 @@
     <string name="home_recommend_songs">新歌</string>
     <string name="home_daily">每日推薦</string>
     <string name="home_radar">私人雷達</string>
+    <string name="home_radar_unavailable">暫無私人雷達資料，點擊重新整理</string>
+    <string name="home_radar_stale">私人雷達未更新，下拉重新整理</string>
     <string name="home_retrospective">回顧</string>
     <string name="home_connect_failed_netease">無法連線 NeteaseMusic</string>
     <string name="home_go_login">去登入</string>
@@ -297,6 +299,7 @@
     <string name="search_tab_playlists">歌單</string>
     <string name="search_tab_artists">歌手</string>
     <string name="search_tab_lyrics">歌詞</string>
+    <string name="search_no_suggestions">暫無建議，仍可按搜尋鍵繼續</string>
     <string name="search_suggestions">建議</string>
     <string name="search_close">關閉搜尋</string>
     <string name="search_clear">清除</string>

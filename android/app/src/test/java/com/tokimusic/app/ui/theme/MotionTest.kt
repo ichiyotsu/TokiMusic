@@ -1,7 +1,5 @@
 package com.tokimusic.app.ui.theme
 
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,8 +92,8 @@ class MotionTest {
         assertEquals(0f, playerMorphContentAlpha(0f), eps)
         assertEquals(1f, playerMorphContentAlpha(1f), eps)
         assertEquals(0f, playerMorphCoverHandoff(.5f, false), eps)
-        assertEquals(1f, playerMorphCoverHandoff(.96f, false), eps)
-        assertEquals(1f, playerMorphCoverHandoff(.82f, true), eps)
+        assertEquals(1f, playerMorphCoverHandoff(.985f, false), eps)
+        assertEquals(1f, playerMorphCoverHandoff(.96f, true), eps)
     }
 
     @Test
@@ -118,10 +116,12 @@ class MotionTest {
 
     @Test
     fun contentAlphaWindows() {
-        // mini 内容（Cirro 校准）：0–0.3 smoothstep 快退，中点 p=0.15 为 0.5。
+        // The mini control stays opaque until the flying artwork is ready, fades
+        // smoothly to zero, and releases composition only after its fade.
         assertEquals(1f, miniContentAlpha(0f), eps)
-        assertEquals(0.5f, miniContentAlpha(0.15f), eps)
-        assertEquals(0f, miniContentAlpha(0.3f), eps)
+        assertEquals(1f, miniContentAlpha(.08f), eps)
+        assertEquals(0.5f, miniContentAlpha(.28f), eps)
+        assertEquals(0f, miniContentAlpha(.48f), eps)
         assertEquals(0f, miniContentAlpha(1f), eps)
         // player 内容（MeiloX 窗口保留）：0.3 前恒 0，0.9 到齐。
         assertEquals(0f, playerContentAlpha(0f), eps)
@@ -135,9 +135,9 @@ class MotionTest {
         assertEquals(0.5f, playerBgAlpha(0.35f), eps)
         assertEquals(1f, playerBgAlpha(0.7f), eps)
         assertEquals(1f, playerBgAlpha(1f), eps)
-        // 并集衔接：p=0.3 时 mini 已退完、player 刚起步，封面 overlay 衔接。
-        assertEquals(0f, miniContentAlpha(0.3f), eps)
-        assertEquals(0f, playerContentAlpha(0.3f), eps)
+        // New player controls already enter before the mini disappears.
+        assertTrue(playerMorphContentAlpha(.3f) > 0f)
+        assertTrue(miniContentAlpha(.3f) > 0f)
     }
 
     @Test
@@ -214,22 +214,56 @@ class MotionTest {
     }
 
     @Test
-    fun playerOpeningSettlesAroundFortyPercentSoonerWithSameDamping() {
-        val previous = TokiMotion.cirroSpring<Float>(325, -0.1f)
+    fun playerTapClockIsNearLinearBoundedAndSymmetric() {
         val opening = TokiMotion.playerOpen<Float>()
-        assertEquals(previous.dampingRatio, opening.dampingRatio, eps)
-        assertEquals(TokiMotion.cirroStiffness(195), opening.stiffness, 0.5f)
+        val closing = TokiMotion.playerClose<Float>()
+        assertEquals(300, opening.durationMillis)
+        assertEquals(opening.durationMillis, closing.durationMillis)
+        assertEquals(opening.durationMillis, TokiMotion.playerOpenFade<Float>().durationMillis)
+        assertEquals(0f, opening.easing.transform(0f), eps)
+        assertEquals(1f, opening.easing.transform(1f), eps)
+        assertEquals(.5f, opening.easing.transform(.5f), eps)
+        var previous = 0f
+        for (step in 1..100) {
+            val time = step / 100f
+            val p = opening.easing.transform(time)
+            assertTrue(p >= previous && p <= 1f)
+            assertEquals(p, 1f - closing.easing.transform(1f - time), .003f)
+            assertTrue(kotlin.math.abs(p - time) < .1f)
+            previous = p
+        }
+        assertEquals(150, TokiMotion.playerOpen<Float>(.5f).durationMillis)
+        assertEquals(105, TokiMotion.playerClose<Float>(.1f).durationMillis)
+    }
 
-        val initial = AnimationVector1D(0f)
-        val target = AnimationVector1D(1f)
-        val initialVelocity = AnimationVector1D(0f)
-        val oldDuration = previous.vectorize(Float.VectorConverter)
-            .getDurationNanos(initial, target, initialVelocity)
-        val newDuration = opening.vectorize(Float.VectorConverter)
-            .getDurationNanos(initial, target, initialVelocity)
-        assertTrue(newDuration.toDouble() / oldDuration in 0.5..0.7)
-        assertEquals(120, TokiMotion.playerOpenFade<Float>().durationMillis)
-        assertEquals(TokiMotion.cirroStiffness(350), TokiMotion.playerClose<Float>().stiffness, 0.5f)
+    @Test
+    fun playerArtworkHasNoOpacityGapThroughBothDirections() {
+        for (ins in listOf(false, true)) {
+            for (step in 0..1000) {
+                val p = step / 1000f
+                val mini = miniContentAlpha(p) * playerMorphMiniCoverAlpha(p)
+                val dest = playerMorphContentAlpha(p) * playerMorphCoverHandoff(p, ins)
+                val flight = playerMorphCoverFlightAlpha(p, ins)
+                // Conservative alpha compositing: at least one artwork is opaque at
+                // every point; when a source is already covered it may fade away.
+                assertTrue(maxOf(mini, dest, flight) >= .999f)
+            }
+        }
+        assertEquals(0f, playerMorphTitleFlightAlpha(0f), eps)
+        assertEquals(1f, playerMorphTitleFlightAlpha(.5f), eps)
+        assertEquals(0f, playerMorphTitleFlightAlpha(1f), eps)
+        assertEquals(1f, playerMorphTitleHandoff(.97f), eps)
+    }
+
+    @Test
+    fun movingPlayerSettlePreservesVelocityUnlessNearDetent() {
+        assertEquals(2f, TokiMotion.playerSettleVelocity(.5f, 2f), eps)
+        assertEquals(-2f, TokiMotion.playerSettleVelocity(.5f, -2f), eps)
+        assertEquals(0f, TokiMotion.playerSettleVelocity(1f, 4f), eps)
+        assertEquals(0f, TokiMotion.playerSettleVelocity(0f, -4f), eps)
+        assertTrue(TokiMotion.playerSettleVelocity(.99f, 4f) in 0f..0.22f)
+        assertTrue(TokiMotion.playerSettleSpec(.5f, 1f, 2f) is androidx.compose.animation.core.SpringSpec<*>)
+        assertTrue(TokiMotion.playerSettleSpec(.5f, 1f, 0f) is androidx.compose.animation.core.TweenSpec<*>)
     }
 
     @Test

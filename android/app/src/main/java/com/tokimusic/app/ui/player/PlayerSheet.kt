@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -69,13 +68,17 @@ import com.tokimusic.app.ui.theme.playerSheetScrubTarget
 import com.tokimusic.app.ui.theme.playerMorphRect
 import com.tokimusic.app.ui.theme.playerMorphContentAlpha
 import com.tokimusic.app.ui.theme.playerMorphCoverHandoff
+import com.tokimusic.app.ui.theme.playerMorphCoverFlightAlpha
+import com.tokimusic.app.ui.theme.playerMorphMiniCoverAlpha
+import com.tokimusic.app.ui.theme.playerMorphMiniTitleAlpha
+import com.tokimusic.app.ui.theme.playerMorphTitleHandoff
+import com.tokimusic.app.ui.theme.playerMorphTitleFlightAlpha
 import com.tokimusic.app.ui.theme.windowAlpha
 import com.tokimusic.app.ui.theme.easeOutCubic
 import com.tokimusic.app.ui.theme.miniContentAlpha
 import com.tokimusic.app.ui.theme.playerBackdropAlpha
 import com.tokimusic.app.ui.theme.playerDragProgress
 import com.tokimusic.app.ui.theme.expandedPlayerStaysOpen
-import com.tokimusic.app.ui.theme.smoothstep
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -98,12 +101,11 @@ private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
  * 底层页保持组合，sheet 容器 bounds 在 collapsed（MiniPlayer 矩形：
  * 左右 16dp、高 70dp、胶囊圆角）与 expanded（全屏、圆角 0）之间
  * 逐边 lerp；[progress] ∈ [0,1] 是唯一时钟，[expanded] 是目标态
- * （现有所有置位点语义不变），程序化开/关走 Cirro 双 spring
- * （playerOpen 195/-0.1 过阻尼、playerClose 350/0 临界），拖拽
+ * （现有所有置位点语义不变），程序化开/关走近线性同钟（300ms，短距缩时），拖拽
  * scrub 直接写 progress、松手 cirroSnapTarget 吸附并注入手指速度。
  *
  * 单封面 overlay：全程一张封面（同一 picUrl），轨迹
- * coverTrajectoryRect 分量异曲线，逻辑尺寸固定展开态、graphicsLayer
+ * playerMorphRect 同一逐边插值，逻辑尺寸固定展开态、graphicsLayer
  * scale+translation，圆角除以 visualScale 反变形，阴影随 p 长出。
  * 端点解析计算 + 量测缓存校正：mini 端点按 collapsed 矩形已知
  * inset（左 29dp = 16+9+4、上 9dp = Row 上 padding 6 + (56-50)/2
@@ -112,19 +114,17 @@ private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
  * 控制簇高-导航 inset），控制簇高与大封面边长由 PlayerScreen
  * 量测回报缓存（首帧估算、组合后即校正）；歌词/队列态终点是控制
  * 簇标题行 48dp 迷你封面（左 24、圆角 12），沉浸歌词无封面、
- * overlay 末段淡出。真实大封面在 p<0.999 隐形、p=1 显示，overlay
- * 反之，同图同位切换。
+ * overlay 末段淡出。普通封面由真实大封面先接管，再淡出 overlay；
+ * 歌词/队列小封面在最终锚点直接同图同位切换。
  *
- * 内容双层：Mini 内容 alpha = miniContentAlpha（Cirro 0-0.3
- * smoothstep 快退，锚容器左上不拉伸）；Player 内容 alpha =
- * playerContentAlpha（MeiloX 0.3-0.9），按展开态全尺寸布局、
- * scale = 容器宽/屏宽、origin 顶部中心缩进容器。歌名不独立飞行。
+ * 内容双层：Mini 内容与 Player 内容在共同进度上平滑交叠，
+ * 按展开态全尺寸布局、scale = 容器宽/屏宽、origin 顶部中心缩进容器。
+ * 测量后的标题边界也走同一几何时钟。
  * PlayerScreen 只在 p>0 或展开目标态组合（collapsed 不常驻，视图
  * 状态靠 rememberSaveable 恢复）；p<0.9 时其指针输入被拦截层
  * 吞掉，collapsed 只接 MiniPlayer 手势。
  *
- * 背景交接：collapsed 玻璃层（根层算好的 miniPlayerGlass）alpha
- * 随 playerBgAlpha（Cirro 0-0.7）退、封面取色渐变层同窗口进；
+ * 背景交接：封面取色渐变先覆盖 collapsed 玻璃层，再淡出底层玻璃；
  * sheet 在 hazeSource 子树外（根层、内容与 BottomChrome 之上、
  * MiniPlayerPro/设置覆盖之下），玻璃采样底层页合法，展开后渐变
  * 全不透明盖住玻璃不染色。底层页 scale 1-0.08p + scrim 0.6p 在
@@ -201,8 +201,8 @@ fun PlayerSheet(
     )
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
 
-    // 程序化开/关：expanded 是目标态，progress 以 Cirro 双 spring
-    // 追赶；手势 release 已备好初速度时注入（中断保留速度）。
+    // 程序化开/关使用同一个近线性时钟；手势或中断保留可用的初速度，
+    // 以临界阻尼吸附，避免超出锚点。
     LaunchedEffect(expanded, reduceMotion) {
         val target = if (expanded) 1f else 0f
         if (reduceMotion) {
@@ -211,14 +211,10 @@ fun PlayerSheet(
             return@LaunchedEffect
         }
         if (progress.value == target && !progress.isRunning) return@LaunchedEffect
-        val spec = if (expanded) TokiMotion.playerOpen<Float>() else TokiMotion.playerClose<Float>()
-        val velocity = pendingVelocity.value
+        val from = progress.value
+        val velocity = TokiMotion.playerSettleVelocity(from, pendingVelocity.value ?: progress.velocity)
         pendingVelocity.value = null
-        if (velocity != null) {
-            progress.animateTo(target, spec, initialVelocity = velocity)
-        } else {
-            progress.animateTo(target, spec)
-        }
+        progress.animateTo(target, TokiMotion.playerSettleSpec(from, target, velocity), initialVelocity = velocity)
     }
 
     val song = playerState.current
@@ -258,10 +254,10 @@ fun PlayerSheet(
     }
 
     val sheetActive by remember { derivedStateOf { progress.value > 0.001f } }
-    val miniComposed by remember { derivedStateOf { progress.value < 0.5f } }
+    val miniComposed by remember { derivedStateOf { progress.value < 0.49f } }
     val playerInteractive by remember { derivedStateOf { progress.value >= 0.9f } }
-    val overlayActive by remember { derivedStateOf { progress.value < 0.999f } }
-    val glassComposed by remember { derivedStateOf { progress.value < 0.99f } }
+    val overlayActive by remember { derivedStateOf { progress.value < 1f } }
+    val glassComposed by remember { derivedStateOf { progress.value < 0.88f } }
 
     val navInsetDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }
     // collapsed 底边距：一级页在 nav 上方（导航 inset + 底 padding
@@ -373,8 +369,8 @@ fun PlayerSheet(
                         if (targetExpanded == expanded) {
                             progress.animateTo(
                                 if (targetExpanded) 1f else 0f,
-                                if (targetExpanded) TokiMotion.playerOpen() else TokiMotion.playerClose(),
-                                initialVelocity = v,
+                                TokiMotion.playerSettleSpec(releasePoint, if (targetExpanded) 1f else 0f, v),
+                                initialVelocity = TokiMotion.playerSettleVelocity(releasePoint, v),
                             )
                         } else {
                             pendingVelocity.value = v
@@ -429,11 +425,11 @@ fun PlayerSheet(
                 }
                 .then(gestureModifier),
         ) {
-            // collapsed 玻璃层（Haze 交接的下层）。
+            // Keep the underlying glass opaque until the new background covers it; avoid a dim flash.
             if (glassComposed) {
                 Box(
                     Modifier.matchParentSize()
-                        .graphicsLayer { alpha = 1f - playerBackdropAlpha(progress.value) }
+                        .graphicsLayer { alpha = 1f - windowAlpha(progress.value, .85f, .88f) }
                         .then(miniPlayerGlass),
                 )
             }
@@ -443,7 +439,7 @@ fun PlayerSheet(
                     .graphicsLayer { alpha = playerBackdropAlpha(progress.value) }
                     .background(coverColors.gradientForIns().toBrush()),
             )
-            // Mini 内容层（锚容器左上，0-0.3 快退；p≥0.5 不组合）。
+            // Mini 内容层锚容器左上；淡出完成后立即释放组合。
             if (miniComposed) {
                 Box(
                     Modifier.requiredSize(with(density) { collapsedWidthPx.toDp() }, 70.dp)
@@ -466,7 +462,10 @@ fun PlayerSheet(
                         // 裁剪容器里缩放绘制（真机仍无封面的根源）。
                         coverHidden = false,
                         coverAlpha = {
-                            1f - smoothstep(progress.value.coerceIn(0f, 1f) / 0.12f)
+                            playerMorphMiniCoverAlpha(progress.value)
+                        },
+                        metadataAlpha = {
+                            if (titleMorph) playerMorphMiniTitleAlpha(progress.value) else 1f
                         },
                         onMetadataBounds = { bounds ->
                             if (progress.value <= 0.001f) {
@@ -532,7 +531,7 @@ fun PlayerSheet(
                                 { playerMorphCoverHandoff(progress.value, ins) }
                             } else null,
                             sheetTitleAlpha = if (titleMorph) {
-                                { windowAlpha(progress.value, .76f, .94f) }
+                                { playerMorphTitleHandoff(progress.value) }
                             } else null,
                             onSheetCoverBounds = { bounds -> measuredCover = bounds },
                             onSheetTitleBounds = { bounds -> measuredTitle = bounds },
@@ -652,12 +651,12 @@ fun PlayerSheet(
                                 clip = true
                                 shadowElevation = 24f * dpPx * p / cornerScale
                                 alpha = when {
-                                    p >= 0.999f -> 0f
+                                    p >= 1f -> 0f
                                     coverAnchor == PlayerCoverAnchor.Hidden ->
-                                        windowAlpha(p, 0f, .12f) * (1f - windowAlpha(p, .7f, 1f))
+                                        windowAlpha(p, 0f, .08f) * (1f - windowAlpha(p, .7f, 1f))
                                     coverAnchor == PlayerCoverAnchor.Big && !queueStage.isOpen ->
-                                        windowAlpha(p, 0f, .12f) * (1f - playerMorphCoverHandoff(p, ins))
-                                    else -> windowAlpha(p, 0f, .12f) * (1f - windowAlpha(p, .9f, 1f))
+                                        playerMorphCoverFlightAlpha(p, ins)
+                                    else -> windowAlpha(p, 0f, .08f) // target is hidden until exact final detent
                                 }
                             }
                         }
@@ -698,7 +697,7 @@ fun PlayerSheet(
                             scaleX = scale
                             scaleY = scale
                             transformOrigin = TransformOrigin(0f, 0f)
-                            alpha = windowAlpha(p, .14f, .35f) * (1f - windowAlpha(p, .76f, .94f))
+                            alpha = playerMorphTitleFlightAlpha(p)
                         },
                 ) {
                     TokiText(

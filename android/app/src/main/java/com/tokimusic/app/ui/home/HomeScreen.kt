@@ -213,7 +213,11 @@ fun HomeScreen(
     val publicSongs = publicRecommendationSongs(neteaseEnabled, home.loggedIn, authState, home.newSongs)
     val showDaily = neteaseEnabled && home.loggedIn && home.daily.isNotEmpty()
     val dailySongs = if (showDaily) home.daily else publicSongs
-    val showRadar = neteaseEnabled && home.loggedIn && home.radar.isNotEmpty()
+    val showRadar = privateRadarVisible(neteaseEnabled, home.localMode, accountProfile?.uid)
+    val radarTracks = visiblePrivateRadarTracks(
+        neteaseEnabled, home.localMode, accountProfile?.uid, home.radarAccountUid, home.radar,
+    )
+    val radarLoading = home.radarLoading && home.radarAccountUid == accountProfile?.uid
     val showQqDaily = qqEnabled && (officialDaily.isNotEmpty() || home.qqDaily.isNotEmpty())
     val showQqRadar = qqEnabled && home.qqRadar.isNotEmpty()
     val visibleBlocks = HomeBlockOrder.visible(
@@ -401,10 +405,19 @@ fun HomeScreen(
                         )
                         HomeBlockOrder.RADAR -> RecommendCard(
                             title = stringResource(R.string.home_radar),
-                            songs = home.radar,
-                            canOpen = home.loggedIn,
+                            songs = radarTracks,
+                            metadataSubtitle = when {
+                                radarTracks.isEmpty() && radarLoading -> stringResource(R.string.common_loading)
+                                radarTracks.isEmpty() -> stringResource(R.string.home_radar_unavailable)
+                                home.radarStale -> stringResource(R.string.home_radar_stale)
+                                else -> null
+                            },
+                            canOpen = true,
                             onLogin = onOpenLogin,
-                            onOpen = { onOpenPlaylist(-2L) },
+                            onOpen = {
+                                if (radarTracks.isNotEmpty()) onOpenPlaylist(PRIVATE_RADAR_VIRTUAL_ID)
+                                else if (!radarLoading) vm.refreshHome()
+                            },
                             hazeState = hazeState,
                             showSourceBadge = bothEnabled,
                             compact = false,
@@ -739,7 +752,7 @@ private fun RecommendCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     TokiText(
-                        artistLine(songs),
+                        metadataSubtitle ?: artistLine(songs),
                         style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                         color = dimColor,
                         maxLines = if (compact) 1 else 2,
