@@ -63,8 +63,12 @@ jobs:
                  "${GRADLE_USER_HOME:-$HOME/.gradle}/caches"
           df -h | tee evidence/disk-before.txt
           sdkmanager --install 'emulator' 'system-images;android-36;google_apis;x86_64'
-          echo no | avdmanager create avd --force -n toki-benchmark --package 'system-images;android-36;google_apis;x86_64'
-          ini="$HOME/.android/avd/toki-benchmark.avd/config.ini"
+          # Explicit data path: hosted SDK defaults can use ANDROID_AVD_HOME rather than ~/.android.
+          avd_path="$RUNNER_TEMP/toki-benchmark.avd"
+          echo no | avdmanager create avd --force -n toki-benchmark --path "$avd_path" --package 'system-images;android-36;google_apis;x86_64'
+          avdmanager list avd | tee evidence/avd.txt
+          ini="$avd_path/config.ini"
+          test -f "$ini"
           sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.ramSize)=/d' "$ini"
           cat >> "$ini" <<'EOF'
           hw.lcd.width=1080
