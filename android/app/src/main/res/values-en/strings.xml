@@ -454,6 +454,7 @@
     <string name="update_download_failed">Download failed. Please try again later</string>
     <string name="update_now">Update now</string>
     <string name="update_later">Remind me later</string>
+    <string name="update_install_failed">Could not open the system installer. Check install permission and try again.</string>
     <string name="update_allow_install">Allow installing unknown apps, then try again</string>
     <string name="update_downloaded_bytes">Downloaded %1$s</string>
 

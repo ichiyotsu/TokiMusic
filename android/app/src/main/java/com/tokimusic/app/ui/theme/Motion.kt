@@ -104,10 +104,13 @@ object TokiMotion {
     const val FADE_FAST_MS = 120
     const val FADE_SLOW_MS = 320
 
-    // ---- 播放器 sheet（第 2 步校准，保留） ----
+    // ---- 播放器 sheet ----
 
-    /** 播放器展开（325/-0.1）：过阻尼 1.111、stiffness≈374。 */
-    fun <T> playerOpen(): SpringSpec<T> = cirroSpring(325, -0.1f)
+    /** Shared phone sheet / Pad artwork opening clock, 40% shorter than the previous 325ms response. */
+    fun <T> playerOpen(): SpringSpec<T> = cirroSpring(195, -0.1f)
+
+    /** Pad page opening cross-fade tracks the same 40% reduction (200ms → 120ms). */
+    fun <T> playerOpenFade(): TweenSpec<T> = fade(120)
 
     /** 播放器收起（350/0）：临界阻尼、stiffness≈322。 */
     fun <T> playerClose(): SpringSpec<T> = cirroSpring(350, 0f)

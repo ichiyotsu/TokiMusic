@@ -46,8 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
+import com.tokimusic.app.ui.theme.tokiFaintShadow
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.ceil
@@ -146,6 +148,7 @@ internal fun <T> TokiGlassDropdown(
         label = "dropdown entrance",
     )
     val sheet = LocalTokiSheetGlass.current
+    val dark = LocalDarkTheme.current
     val scheme = MaterialTheme.colorScheme
     val frostSource = hazeState ?: sheet?.hazeState
     val radius = RoundedCornerShape(34.dp)
@@ -153,11 +156,18 @@ internal fun <T> TokiGlassDropdown(
     val accentInk = sheet?.accentOnColor ?: scheme.onPrimary
     val bodyInk = sheet?.contentColor ?: scheme.onPrimaryContainer
     val surface = sheet?.veilColor ?: lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.7f)
-    val frost = if (frostSource != null) {
-        Modifier.tokiSheetButtonGlass(frostSource, surface, radius)
-    } else {
-        Modifier.clip(radius).background(surface)
+    // Popup lives in its own window. In light mode, explicitly avoid the
+    // cross-window sheet Haze + outlined card combination: its source is in
+    // the host window and its pale edge/shadow can expose a rectangular rim.
+    // Render one shape-clipped, softly tinted panel; ordinary sheet cards
+    // and the established dark dropdown treatment are left alone.
+    val frost = when {
+        !dark -> Modifier.clip(radius).background(lerp(surface, Color.White, 0.08f))
+        frostSource != null -> Modifier.tokiSheetButtonGlass(frostSource, surface, radius)
+        else -> Modifier.clip(radius).background(surface)
     }
+    val panelShadow = if (dark) Modifier.shadow(8.dp, radius, clip = false)
+        else Modifier.tokiFaintShadow(1f, radius)
 
     Popup(
         popupPositionProvider = provider,
@@ -170,7 +180,7 @@ internal fun <T> TokiGlassDropdown(
                     alpha = entrance
                     translationY = (1f - entrance) * (if (expandFromValue) 4.dp else (-4).dp).toPx()
                 }
-                .shadow(8.dp, radius, clip = false)
+                .then(panelShadow)
                 .then(frost)
                 .verticalScroll(rememberScrollState())
                 .selectableGroup()

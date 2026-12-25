@@ -284,10 +284,8 @@ class PlayerController(context: Context) {
     private var errorRetryCount: Int = 0
     private var errorBurstStartMs: Long = 0L
 
-    /** 会话接通前收到的播放请求（只存最新一次）。 */
+    /** One slot for restore and explicit play: later user requests supersede a cold-start restore. */
     private var pendingQueue: PendingQueue? = null
-    /** 会话接通前收到的队列恢复请求（只存最新一次；接通后不自动播放）。 */
-    private var pendingRestore: PendingQueue? = null
     private data class PendingQueue(
         val songs: List<Song>,
         val startIndex: Int,
@@ -370,7 +368,6 @@ class PlayerController(context: Context) {
         applySpatialAudio(controller, spatialAudioEnabled)
         applyPlayMode(controller, _playMode.value)
         pendingQueue?.let { pendingQueue = null; startQueue(controller, it.songs, it.startIndex, it.urls, it.sourceName, it.sourceKey, it.positionMs, it.autoPlay) }
-        pendingRestore?.let { pendingRestore = null; startRestore(controller, it.songs, it.startIndex, it.urls, it.sourceName, it.sourceKey) }
     }
 
     private fun createListener(player: Player) = object : Player.Listener {
@@ -655,16 +652,19 @@ class PlayerController(context: Context) {
         urlLoader: (suspend (Long) -> String?)? = null,
     ) {
         this.urlLoader = urlLoader
-        resetShuffleOrder(songs.size, startIndex)
+        // PlayerState queue identity may be used to dedupe repeated position ticks.
+        // Detach from caller-owned mutable lists once, never copy on each tick.
+        val queueSnapshot = songs.toList()
+        resetShuffleOrder(queueSnapshot.size, startIndex)
         unplayable.clear()
         val controller = mediaController
         if (controller == null) {
             // 会话还没接通：先记下来，接通后立即开播；界面状态先行更新。
-            pendingQueue = PendingQueue(songs, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
-            _state.value = PlayerState(songs, startIndex, false, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
+            pendingQueue = PendingQueue(queueSnapshot, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
+            _state.value = PlayerState(queueSnapshot, startIndex, false, startPositionMs, sourceName = sourceName, sourceKey = sourceKey)
             return
         }
-        startQueue(controller, songs, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
+        startQueue(controller, queueSnapshot, startIndex, urls, sourceName, sourceKey, startPositionMs, autoPlay)
     }
 
     private fun startQueue(
@@ -687,7 +687,6 @@ class PlayerController(context: Context) {
         urlLoader = null
         errorRetryJob?.cancel()
         pendingQueue = null
-        pendingRestore = null
         unplayable.clear()
         mediaController?.let { controller -> controller.pause(); controller.clearMediaItems() }
         _state.value = PlayerState()
@@ -724,28 +723,20 @@ class PlayerController(context: Context) {
      * hasn't asked to play anything yet).
      */
     fun restoreQueue(songs: List<Song>, startIndex: Int, urls: Map<Long, String?>, sourceName: String? = null, sourceKey: String? = null, urlLoader: (suspend (Long) -> String?)? = null) {
-        this.urlLoader = urlLoader
-        unplayable.clear()
-        resetShuffleOrder(songs.size, startIndex)
-        val controller = mediaController
-        if (controller == null) {
-            pendingRestore = PendingQueue(songs, startIndex, urls, sourceName, sourceKey)
-            _state.value = PlayerState(songs, startIndex, false, sourceName = sourceName, sourceKey = sourceKey)
-            return
-        }
-        startRestore(controller, songs, startIndex, urls, sourceName, sourceKey)
-    }
-
-    private fun startRestore(controller: Player, songs: List<Song>, startIndex: Int, urls: Map<Long, String?>, sourceName: String? = null, sourceKey: String? = null) {
-        if (_shuffleOrder.value.size != songs.size) resetShuffleOrder(songs.size, startIndex)
-        controller.setMediaItems(songs.map { mediaItemForSong(it, urls[it.id]) }, startIndex, 0)
-        controller.prepare()
-        _state.value = PlayerState(songs, startIndex, false, sourceName = sourceName, sourceKey = sourceKey)
-        ensureUrlForCurrent(controller, autoPlay = false)
+        // Restore is a normal paused queue request; keep the same pending slot as playQueue.
+        // Otherwise a slow service connection could start the user's new queue, then
+        // replace it with the stale restored queue and pause it immediately afterwards.
+        playQueue(songs, startIndex, urls, sourceName, sourceKey, autoPlay = false, urlLoader = urlLoader)
     }
 
     fun toggle() {
-        val controller = mediaController ?: return
+        val controller = mediaController
+        if (controller == null) {
+            // The MiniPlayer already displays the pending queue while the service connects.
+            // Honour an early tap instead of silently throwing it away.
+            pendingQueue = pendingQueue?.let { it.copy(autoPlay = !it.autoPlay) }
+            return
+        }
         if (controller.isPlaying) { controller.pause(); return }
         // 大排查 S6：恢复队列的歌若预取失败（冷启动断网），当前条目
         // 还是空 URI——直接 play() 只会触发空 URI 错误又被吞掉，点播放

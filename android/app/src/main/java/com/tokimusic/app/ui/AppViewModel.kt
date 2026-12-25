@@ -29,6 +29,7 @@ import com.tokimusic.app.data.api.apiErrorText
 import com.tokimusic.app.data.decodeQueue
 import com.tokimusic.app.data.completePlaylistDurationMs
 import com.tokimusic.app.data.encodeQueue
+import com.tokimusic.app.data.QueuePersistenceChangeDetector
 import com.tokimusic.app.data.local.LocalBucket
 import com.tokimusic.app.data.local.LocalMusicScanner
 import com.tokimusic.app.data.local.displayName
@@ -651,6 +652,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val localImporting: StateFlow<Boolean> = _localImporting
     /** MediaStore 扫到的设备音频（与已导入登记合并成主页本地池）。 */
     private var scannedLocalSongs: List<Song> = emptyList()
+    private var localScanGeneration = 0L
 
     /** 本地池 = MediaStore 扫描 ∪ 已导入登记（按 Song.id 去重，导入的排前面）。 */
     private fun mergedLocalPool(): List<Song> {
@@ -670,7 +672,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun publishLocalTracks(tracks: List<com.tokimusic.app.data.local.LocalTrack>) {
         val changed = _localTracks.value != tracks
         _localTracks.value = tracks
-        _localKeys.value = com.tokimusic.app.data.local.localTrackKeys(tracks)
+        if (changed) _localKeys.value = com.tokimusic.app.data.local.localTrackKeys(tracks)
         _home.update { it.copy(localSongs = mergedLocalPool()) }
         if (changed && isLocalModeNow()) {
             refreshRetrospectives()
@@ -1634,16 +1636,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Sixth round, batch 2, item 2: persist the queue + index whenever
         // they change (deduped by ids + index — position ticks don't write).
         viewModelScope.launch {
-            var savedIds: List<Long> = emptyList()
-            var savedIndex = -1
+            val changes = QueuePersistenceChangeDetector()
             player.state.collect { st ->
-                val ids = st.queue.map { it.id }
-                if (ids != savedIds || st.index != savedIndex) {
-                    savedIds = ids; savedIndex = st.index
-                    if (st.queue.isNotEmpty()) {
-                        store.lastQueueJson = encodeQueue(st.queue)
-                        store.lastQueueIndex = st.index.coerceAtLeast(0)
-                    }
+                if (changes.shouldPersist(st.queue, st.index)) {
+                    store.lastQueueJson = encodeQueue(st.queue)
+                    store.lastQueueIndex = st.index.coerceAtLeast(0)
                 }
             }
         }
@@ -1765,9 +1762,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sixth round, batch 2, item 2: restores the last queue on cold start WITHOUT autoplay (MiniPlayer shows the last song). Local songs already carry their content URI; network songs load lazily on tap. */
     private suspend fun verifiedLocalQueue(songs: List<Song>): List<Pair<Int, Song>> = withContext(Dispatchers.IO) {
+        // A queue consisting of local URIs needs no metadata lookup. For an
+        // old online queue with multiple entries, parse the registry only
+        // once instead of once per song and release the index after this batch.
+        val useIndex = songs.count { it.source != MusicSource.LOCAL } > 1
+        val lookup by lazy(LazyThreadSafetyMode.NONE) { localLibraryStore.lookupSnapshot() }
         songs.mapIndexedNotNull { index, song ->
             val local = if (song.source == MusicSource.LOCAL) song
-            else localLibraryStore.findFor(song)?.let { localLibraryStore.toSong(it) }
+            else (if (useIndex) lookup.findFor(song) else localLibraryStore.findFor(song))
+                ?.let { localLibraryStore.toSong(it) }
             local?.takeIf { localImporter.exists(it.sourceId) }?.let {
                 index to it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty())
             }
@@ -1972,9 +1975,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startupSession: Deferred<UserProfile?>? = null,
     ): Boolean {
         if (isLocalModeNow()) {
-            ++homeLoadGeneration
-            _home.update { it.copy(localMode = true, loading = false, error = false, isPullRefreshing = false, loggedIn = false) }
-            verifyLocalLibrary()
+            val generation = ++homeLoadGeneration
+            _home.update { it.copy(localMode = true, loading = false, error = false, isPullRefreshing = refresh, loggedIn = false) }
+            try {
+                verifyLocalLibrary()
+                // A user pull must also refresh device MediaStore tracks, not just the
+                // imported registry. A permission check inside the scan keeps it local
+                // and never opens a new permission prompt on refresh.
+                if (refresh && generation == homeLoadGeneration && isLocalModeNow()) scanLocalSongsNow()
+            } finally {
+                if (generation == homeLoadGeneration && isLocalModeNow()) {
+                    _home.update { it.copy(isPullRefreshing = false) }
+                }
+            }
             return true
         }
         val generation = ++homeLoadGeneration
@@ -2134,13 +2147,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Sixth round, batch 2, item 20: scans on-device audio files (after the permission grant) for the local player. */
-    fun scanLocalSongs() = viewModelScope.launch {
+    fun scanLocalSongs() = viewModelScope.launch { scanLocalSongsNow() }
+
+    private suspend fun scanLocalSongsNow() {
+        val generation = ++localScanGeneration
         val songs = withContext(Dispatchers.IO) {
-            runCatching { LocalMusicScanner.scan(getApplication()).filter { localImporter.exists(it.sourceId) } }.getOrDefault(emptyList())
+            val app = getApplication<Application>()
+            if (androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.READ_MEDIA_AUDIO) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                emptyList()
+            } else {
+                runCatching { LocalMusicScanner.scan(app).filter { localImporter.exists(it.sourceId) } }.getOrDefault(emptyList())
+            }
         }
+        // Older scan results must never overwrite a newer one, e.g. the permission
+        // grant and an immediately following pull-to-refresh.
+        if (generation != localScanGeneration) return
         scannedLocalSongs = songs
-        // 0.1.20：本地池 = 扫描 ∪ 已导入登记。
-        _home.value = _home.value.copy(localSongs = mergedLocalPool())
+        _home.update { it.copy(localSongs = mergedLocalPool()) }
     }
 
     private data class DurationKey(val source: MusicSource, val id: Long, val count: Int)

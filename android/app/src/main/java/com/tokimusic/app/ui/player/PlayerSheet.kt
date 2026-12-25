@@ -99,7 +99,7 @@ private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
  * 左右 16dp、高 70dp、胶囊圆角）与 expanded（全屏、圆角 0）之间
  * 逐边 lerp；[progress] ∈ [0,1] 是唯一时钟，[expanded] 是目标态
  * （现有所有置位点语义不变），程序化开/关走 Cirro 双 spring
- * （playerOpen 325/-0.1 过阻尼、playerClose 350/0 临界），拖拽
+ * （playerOpen 195/-0.1 过阻尼、playerClose 350/0 临界），拖拽
  * scrub 直接写 progress、松手 cirroSnapTarget 吸附并注入手指速度。
  *
  * 单封面 overlay：全程一张封面（同一 picUrl），轨迹

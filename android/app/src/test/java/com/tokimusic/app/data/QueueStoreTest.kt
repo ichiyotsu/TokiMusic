@@ -4,6 +4,7 @@ import com.tokimusic.app.data.model.Artist
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Song
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,6 +23,38 @@ class QueueStoreTest {
         com.tokimusic.app.data.model.localSongId("content://media/external/audio/media/42"), "本地歌",
         listOf(Artist(0, "未知歌手")), source = MusicSource.LOCAL, sourceId = "content://media/external/audio/media/42",
     )
+
+    @Test
+    fun unchangedPositionTicksDoNotWalkQueueOrAllocateIdLists() {
+        val changes = QueuePersistenceChangeDetector()
+        val items = List(1000) { Song(it.toLong(), "Synthetic $it", emptyList()) }
+        var reads = 0
+        val countedQueue = object : AbstractList<Song>() {
+            override val size: Int get() = items.size
+            override fun get(index: Int): Song {
+                reads++
+                return items[index]
+            }
+        }
+        assertTrue(changes.shouldPersist(countedQueue, 0))
+        assertEquals(1000, reads)
+        repeat(1000) { assertFalse(changes.shouldPersist(countedQueue, 0)) }
+        assertEquals(1000, reads)
+        assertTrue(changes.shouldPersist(countedQueue, 1))
+        assertEquals(1000, reads)
+    }
+
+    @Test
+    fun queuePersistenceRetainsOriginalIdsAndIndexSemantics() {
+        val changes = QueuePersistenceChangeDetector()
+        val initial = listOf(neSong(), qqSong(), localSong())
+        assertTrue(changes.shouldPersist(initial, 0))
+        assertFalse(changes.shouldPersist(initial.map { it.copy(name = "New metadata") }, 0))
+        assertTrue(changes.shouldPersist(initial, 1))
+        assertTrue(changes.shouldPersist(initial.reversed(), 1))
+        assertFalse(changes.shouldPersist(emptyList(), -1))
+        assertTrue(changes.shouldPersist(initial, 0))
+    }
 
     @Test
     fun encodeDecodeRoundTripsAllSources() {
