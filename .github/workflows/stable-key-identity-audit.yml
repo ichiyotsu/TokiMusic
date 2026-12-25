@@ -50,7 +50,36 @@ jobs:
             echo "Standard backup unavailable"
             exit 1
           fi
-          TEST_P12_B64="$KEY_B64" python3 -B .github/scripts/decode_test_key.py "$keydir/key.p12" >/dev/null
+          python3 - "$keydir/key.p12" <<'PY'
+          import base64, os, json, re, sys
+          s = os.environ["KEY_B64"].lstrip("\ufeff").strip()
+          if s.startswith('"') and s.endswith('"'):
+              try:
+                  s = json.loads(s)
+                  if not isinstance(s, str):
+                      raise ValueError()
+              except Exception:
+                  sys.exit("Standard backup has an invalid quoted envelope.")
+          s = re.sub(r"[ \t\r\n\v\f]", "", s)
+          if s.startswith("data:application/x-pkcs12;base64,"):
+              s = s.split(",", 1)[1]
+          if re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", s):
+              s = s.replace("-", "+").replace("_", "/")
+          if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", s):
+              sys.exit("Standard backup has an invalid Base64 envelope; no secret printed.")
+          if "=" not in s:
+              s += "=" * (-len(s) % 4)
+          try:
+              b = base64.b64decode(s, validate=True)
+              if not b or base64.b64encode(b).decode("ascii") != s:
+                  raise ValueError()
+          except Exception:
+              sys.exit("Standard backup cannot be losslessly decoded; no secret printed.")
+          fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+          with os.fdopen(fd, "wb") as f:
+              f.write(b)
+          print("Standard backup transport decoded without disclosing secret data.")
+          PY
           unset KEY_B64
           keytool -J-Duser.language=en -J-Duser.country=US -list -v -storetype PKCS12 -keystore "$keydir/key.p12" -storepass:env KEY_PASSWORD > "$keydir/public.txt" 2>"$keydir/keytool-error.txt" || { echo "Standard backup could not be opened"; exit 1; }
           unset KEY_PASSWORD
