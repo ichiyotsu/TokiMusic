@@ -57,9 +57,7 @@ import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import coil.compose.AsyncImage
 import com.tokimusic.app.player.PlayerState
 import com.tokimusic.app.ui.AppViewModel
-import com.tokimusic.app.ui.theme.DETAIL_CHROME_SHADOW_AMBIENT
-import com.tokimusic.app.ui.theme.DETAIL_CHROME_SHADOW_DP
-import com.tokimusic.app.ui.theme.DETAIL_CHROME_SHADOW_SPOT
+import com.tokimusic.app.ui.theme.CodesignChromeEdge
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.DetailCoverTheme
 import com.tokimusic.app.ui.theme.TokiMotion
@@ -168,7 +166,6 @@ fun PlayerSheet(
     val statusInsetPx = WindowInsets.statusBars.getTop(density)
     val statusInset = with(density) { statusInsetPx.toDp() }
     val lightMode = !LocalDarkTheme.current
-    val solidChrome = !detailShadow && !LocalGlassVisualization.current.samplesBlur
     val pendingVelocity = remember { PendingVelocity() }
     val scrubSuppressUntilMs = remember { longArrayOf(0L) }
     // 锚点可保存：进程重建后 playerView（rememberSaveable）若是
@@ -408,21 +405,16 @@ fun PlayerSheet(
                     // Match the tablet/detail header halo while collapsed; preserve the
                     // existing stronger full-screen sheet shadow through the transition.
                     shadowElevation = maxOf(
-                        (if (detailShadow) DETAIL_CHROME_SHADOW_DP else if (lightMode) 3f else 2.25f) *
+                        CodesignChromeEdge.shadowDp(!lightMode) *
                             dpPx * (1f - p),
                         12f * dpPx * p,
                     )
-                    if (solidChrome) {
-                        spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = lerpF(if (lightMode) 0.16f else 0.12f, 1f, p))
-                        ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = lerpF(if (lightMode) 0.10f else 0.08f, 1f, p))
-                    } else if (detailShadow) {
-                        spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(
-                            alpha = lerpF(DETAIL_CHROME_SHADOW_SPOT, 1f, p),
-                        )
-                        ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(
-                            alpha = lerpF(DETAIL_CHROME_SHADOW_AMBIENT, 1f, p),
-                        )
-                    }
+                    spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(
+                        alpha = lerpF(CodesignChromeEdge.shadowSpotAlpha, 1f, p),
+                    )
+                    ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(
+                        alpha = lerpF(CodesignChromeEdge.shadowAmbientAlpha, 1f, p),
+                    )
                 }
                 .then(gestureModifier),
         ) {

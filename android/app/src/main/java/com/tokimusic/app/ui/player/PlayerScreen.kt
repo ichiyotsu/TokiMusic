@@ -381,7 +381,7 @@ fun MiniPlayer(
         })
             // A hairline keeps the collapsed glass legible over white artwork
             // without replacing the glass on either phone or tablet.
-            .tokiChromeRim(shape, edgeColor)
+            .tokiChromeRim(shape)
             // 本轮（0127）第 12 条：长按触发 Pro 后 600ms 内的点按吞掉
             // （松手时观察者已 consume 抬手事件，这里是双保险）。
             .clickable(
@@ -703,6 +703,7 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
                     .clip(RoundedCornerShape(PopupCornerRadius))
                     .tokiContentGlassMiniPlayer(hazeState, proVeil)
                     .background(proSurface)
+                    .tokiChromeRim(RoundedCornerShape(PopupCornerRadius))
                     .onSizeChanged { panelHeightPx = it.height },
             ) {
                 // 本轮（0132）第 9 条 (2)：右半幅模糊封面背景层——封面
@@ -734,6 +735,7 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
                     .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                     .tokiContentGlassMiniPlayer(hazeState, proVeil)
                     .background(proSurface)
+                    .tokiChromeRim(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                     .onSizeChanged { panelHeightPx = it.height },
             ) {
                 proContent()
@@ -2806,7 +2808,7 @@ private fun CircleArtButton(
         Modifier.size(size)
             .clip(shape)
             .background(bgColor)
-            .then(if (edge.alpha > 0f) Modifier.border(1.dp, edge, shape) else Modifier)
+            .then(if (edge.alpha > 0f) Modifier.tokiChromeRim(shape) else Modifier)
             .then(if (selection != null) Modifier.semantics { selected = selection } else Modifier)
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick)
             // 第六轮第 32 项：按压回弹（上一首/下一首、标题行喜欢/更多、恢复的

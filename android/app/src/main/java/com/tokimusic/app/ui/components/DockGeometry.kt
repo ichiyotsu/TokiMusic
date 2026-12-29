@@ -5,6 +5,7 @@ internal object DockGeometry {
     const val height = 56f
     const val selectionHeight = 48f
     const val inset = 4f
+    const val iconSize = 24f
     const val widthFraction = 0.84f
     const val searchWidth = 56f
     const val separateGap = 8f

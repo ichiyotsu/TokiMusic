@@ -1,9 +1,9 @@
 {
   "name": "Codesign Gaussian Dock",
-  "specRevision": "2026-12-29.2",
+  "specRevision": "2026-12-30.1",
   "schemaVersion": 1,
   "baseTokens": "codesign.beta.022.tokens.json",
-  "status": "standard; TokiCanvas first; other Android projects migrate when explicitly adopting; no existing release migration implied",
+  "status": "standard; global icon-only bottom docks and subdued neutral rim; existing releases unchanged until updated",
   "scope": [
     "android-phone",
     "android-tablet"
@@ -17,17 +17,16 @@
       "inset": 4,
       "widthFraction": 0.84,
       "iconSize": 24,
-      "labelSp": 11,
       "touchHeightMin": 48,
       "touchWidthMin": 48,
       "bottomInset": {
         "systemAdditionDp": 2,
         "minimumDp": 22
       },
-      "widthPolicy": "center within safe content; enlarge if targets need 48dp, switch to rail or horizontal labels in wide layouts; never clip for a fixed fraction",
+      "widthPolicy": "center within safe content; enlarge if targets need 48dp; icon-only in portrait and landscape; optional native side rail in wide layouts",
       "contentPadding": "measured occupied height + safe bottom inset + content gap; 120dp upstream reference only",
       "semantics": "single selected destination; clear a11y role; click commits once, drag preview commits only on release, cancelled drag restores previous selection, external navigation syncs visual without re-emitting",
-      "visual": "single continuous capsule, moving inset selected pill, icon above label on compact portrait; icon beside label in landscape; action docks have no selected pill",
+      "visual": "single continuous capsule, moving inset selected pill, centered 24dp icons only; no printed dock labels; action docks have no selected pill",
       "maxEdgeDisplacement": 4,
       "pressScaleMax": 1.4,
       "dockMotion": {
@@ -40,7 +39,8 @@
         "transitionHaloDp": 56,
         "reduceMotion": "instant correct state; no transient blur or scale"
       },
-      "meltBetweenIndependentControls": false
+      "meltBetweenIndependentControls": false,
+      "labelVisibility": "none; localized labels in accessibility semantics only"
     },
     "material": {
       "algorithm": "Gaussian; no lens refraction, channel dispersion or glass distortion",
@@ -86,13 +86,19 @@
       },
       "rim": {
         "strokeDp": 0.5,
-        "lightDirection": "upper-facing bright edge, lower-facing neutral shadow",
-        "darkDirection": "upper rim readable, restrained lower shadow",
-        "shadowDp": {
-          "light": 3,
-          "dark": 2.25
+        "colorRole": "onSurface",
+        "alpha": {
+          "light": 0.06,
+          "dark": 0.1
         },
-        "outsideClip": true
+        "directionalHighlight": false,
+        "innerOuterDoubleStroke": false,
+        "shadowDp": {
+          "light": 1.5,
+          "dark": 1
+        },
+        "outsideClip": true,
+        "highContrastOverride": "accessible contrast when required"
       },
       "fallback": "opaque readable; 100% no backdrop sampling; API/GPU/reduced transparency/high contrast fallback",
       "performance": "share one bounded sampled layer across dock and selection; no per-item full-screen sampling; skip hidden/settled transitions; no periodic redraw; measure actual frame times"

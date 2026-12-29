@@ -14,3 +14,8 @@
 ## Test.40 · Codesign Gaussian Dock
 
 独立新版 Codesign tokens 取自 [2026-12-29.2](https://github.com/ichiyotsu/Codesign/blob/5a5a40425783363258f5a4fbd99a12eec010e98a/tokens/codesign.gaussian-dock.tokens.json)。Android Test 实现对应于共享 DockGeometry、GlassVisualization、OverlayTitleHeader。TokiUI 旧语义 parser 和其他平台无需迁移。测试包沿用 Android 16+ 和原 Test-next 签名，正式版不变。
+
+
+## 2026-12-30 · Codesign icon-only and neutral rim candidate
+
+独立新版 Tokens 同步至 [2026-12-30.1](https://github.com/ichiyotsu/Codesign/blob/686302044f6d086351a58e7d9ce2d71da0765263/tokens/codesign.gaussian-dock.tokens.json)。悬浮导航保持 56/48/4dp 几何，24dp 图标居中，所有手机与 Pad 浮动底栏仅图标，语言名称留给无障碍语义。顶栏、筛选、底栏、MiniPlayer、详情及弹窗复用同一中性色 0.5dp 边缘和 1.5/1dp 阴影，不增加高光、双线，保留 16/32/48dp 渐进真高斯和 100% 纯色。此分支仅构建验证，版本、签名及现有 Release 不变。

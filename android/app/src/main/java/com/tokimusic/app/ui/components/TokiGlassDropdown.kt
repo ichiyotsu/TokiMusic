@@ -52,6 +52,7 @@ import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.tokiFaintShadow
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import com.tokimusic.app.ui.theme.tokiChromeRim
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -163,9 +164,9 @@ internal fun <T> TokiGlassDropdown(
     // Render one shape-clipped, softly tinted panel; ordinary sheet cards
     // and the established dark dropdown treatment are left alone.
     val frost = when {
-        !dark -> Modifier.clip(radius).background(lerp(surface, Color.White, 0.08f))
+        !dark -> Modifier.clip(radius).background(lerp(surface, Color.White, 0.08f)).tokiChromeRim(radius)
         frostSource != null -> Modifier.tokiSheetButtonGlass(frostSource, surface, radius)
-        else -> Modifier.clip(radius).background(surface)
+        else -> Modifier.clip(radius).background(surface).tokiChromeRim(radius)
     }
     val panelShadow = Modifier.tokiSolidChromeShadow(radius)
 

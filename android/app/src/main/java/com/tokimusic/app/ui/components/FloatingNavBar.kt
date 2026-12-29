@@ -2,13 +2,12 @@ package com.tokimusic.app.ui.components
 
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import com.tokimusic.app.ui.theme.tokiChromeRim
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
+import com.tokimusic.app.ui.theme.CodesignChromeEdge
+import com.tokimusic.app.ui.theme.LocalDarkTheme
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -16,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -45,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,13 +57,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.Dest
 import com.tokimusic.app.ui.pressScale
-import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.navLensSlot
@@ -125,7 +120,6 @@ fun FloatingNavBar(
     glass: Modifier = Modifier,
     localOnly: Boolean = false,
     itemWidth: Dp = 72.dp,
-    horizontalLabels: Boolean = false,
 ) {
     val activeEntries = if (localOnly) navEntries.filter { it.dest != Dest.Explore } else navEntries
     val shape = RoundedCornerShape(percent = 50)
@@ -134,6 +128,7 @@ fun FloatingNavBar(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val direction = if (rtl) -1f else 1f
     val reduceMotion = LocalReduceMotion.current
+    val dark = LocalDarkTheme.current
     val itemWidthPx = with(density) { itemWidth.toPx() }
     // 搜索页不在胶囊内：selectedIndex = -1 时指示器淡出（停在上次
     // 位置），不钳制到 0 跳回主页——Phase C 乱跳根源之一。
@@ -307,7 +302,9 @@ fun FloatingNavBar(
                             scaleX = liftScale
                             scaleY = liftScale
                             alpha = indicatorAlpha.value
-                            shadowElevation = with(density) { 3.dp.toPx() } * (if (reduceMotion) 0f else liftAnim.value)
+                            shadowElevation = with(density) { CodesignChromeEdge.shadowDp(dark).dp.toPx() } * (if (reduceMotion) 0f else liftAnim.value)
+                            ambientShadowColor = Color.Black.copy(alpha = CodesignChromeEdge.shadowAmbientAlpha)
+                            spotShadowColor = Color.Black.copy(alpha = CodesignChromeEdge.shadowSpotAlpha)
                             this.shape = RoundedCornerShape(percent = 50)
                             clip = false
                         }
@@ -325,35 +322,12 @@ fun FloatingNavBar(
                             liftAnim = liftAnim,
                             itemCenterPx = (index + 0.5f) * itemWidthPx,
                             itemWidthPx = itemWidthPx,
-                            horizontalLabels = horizontalLabels,
                         )
                     }
                 }
             }
         }
-        // 2026-12-12 第 1 项：长按选择框顶层渲染——与指示器底色
-        // 同几何同变换（中心/lift/透明度），但画在图标与胶囊
-        // 边框之上、不被任何 clip 裁切，长按时框完整可见。
-        // 2026-12-13 第 10 项：去掉选中框边框与果冻拉伸，只留
-        // lift 高光底色；框形恒定平移。不挡图标、不接指针。
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = inset)
-                .size(width = itemWidth, height = DockGeometry.selectionHeight.dp)
-                .zIndex(2f)
-                .graphicsLayer {
-                    val liftScale = if (reduceMotion) 1f else 1f + 0.08f * liftAnim.value
-                    translationX = direction * navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
-                    scaleX = liftScale
-                    scaleY = liftScale
-                    alpha = indicatorAlpha.value
-                }
-                .background(
-                    Color.White.copy(alpha = if (reduceMotion) 0f else 0.10f * liftAnim.value),
-                    RoundedCornerShape(percent = 50),
-                ),
-        )
+
     }
 }
 
@@ -379,8 +353,7 @@ fun TokiSideActionButton(
     // must not draw outside it, or the animation would cover the capsule.
     // The visible 8dp gap still comes from the outer row.
     Box(modifier.requiredSize(56.dp).tokiSolidChromeShadow(CircleShape).clipToBounds()) {
-        TokiLongPressLabel(contentDescription) {
-            Box(
+        Box(
                 Modifier
                     .size(56.dp)
                     .clip(CircleShape)
@@ -390,6 +363,7 @@ fun TokiSideActionButton(
                     .clickable(
                         interactionSource = interaction,
                         indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        role = Role.Button,
                     ) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onClick()
@@ -401,19 +375,14 @@ fun TokiSideActionButton(
                     icon,
                     contentDescription = contentDescription,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(DockGeometry.iconSize.dp),
                 )
             }
-        }
     }
 }
 
-/**
- * 导航项：纯图标，无文字标签。选中底色已移交 lens 透镜层（本项不再
- * 自绘 pill），图标着色恒为 onSurface（深色方案白、浅色方案墨色，
- * 0.1.21 第 7 项）；宽 64dp、高 56dp，图标 24dp。按下反馈由 lens
- * lift 承担：透镜下图标按与透镜中心的接近度放大到 1.16（拖动跨
- * tab 时放大权重随透镜平滑交接），故本项不再挂 pressScale / ripple。
+/** The floating capsule has centered icons only in every window size.
+ * Localized names stay in the merged accessibility node, not in a printed label.
  */
 @Composable
 private fun NavItem(
@@ -426,68 +395,33 @@ private fun NavItem(
     liftAnim: Animatable<Float, *>,
     itemCenterPx: Float,
     itemWidthPx: Float,
-    horizontalLabels: Boolean,
 ) {
     val haptic = LocalHapticFeedback.current
     val iconTint = MaterialTheme.colorScheme.onSurface
     val reduceMotion = LocalReduceMotion.current
-    // 本轮（0133）第 3 项：胶囊本体是纯图标（0.1.19 形态），它唯一
-    // 会渲染出来的文字就是长按标签——页名标签（Home / Library）
-    // 在这里用 Fredoka SemiBold，与悬浮标题栏的页名同款。
-    TokiLongPressLabel(entryLabel(entry), labelFontFamily = FredokaFamily, labelFontWeight = FontWeight.SemiBold) {
-        Box(
-            modifier = Modifier
-                .size(width = itemWidth, height = DockGeometry.selectionHeight.dp)
-                .semantics { this.selected = selected }
-                .clickable(indication = null, interactionSource = null, role = Role.Tab) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSelect(entry.dest)
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            val renderIcon: @Composable () -> Unit = {
-                Icon(
-                    entry.icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(24.dp).graphicsLayer {
-                        val centerNow = dragCenterPx ?: centerAnim.value * itemWidthPx
-                        val proximity =
-                            (1f - abs(centerNow - itemCenterPx) / itemWidthPx).coerceIn(0f, 1f)
-                        val s = if (reduceMotion) 1f else 1f + 0.12f * liftAnim.value * proximity
-                        scaleX = s
-                        scaleY = s
-                    },
-                )
-            }
-            val renderLabel: @Composable () -> Unit = {
-                TokiText(
-                    entryLabel(entry),
-                    color = iconTint, fontSize = 11.sp, lineHeight = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (horizontalLabels) {
-                Row(
-                    Modifier.padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    renderIcon()
-                    Box(Modifier.weight(1f, fill = false)) { renderLabel() }
-                }
-            } else {
-                Column(
-                    Modifier.padding(horizontal = 3.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    renderIcon()
-                    renderLabel()
-                }
-            }
-        }
+    val label = entryLabel(entry)
+    Box(
+        modifier = Modifier
+            .size(width = itemWidth, height = DockGeometry.selectionHeight.dp)
+            .semantics { this.selected = selected; contentDescription = label }
+            .clickable(indication = null, interactionSource = null, role = Role.Tab) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSelect(entry.dest)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            entry.icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(DockGeometry.iconSize.dp).graphicsLayer {
+                val centerNow = dragCenterPx ?: centerAnim.value * itemWidthPx
+                val proximity = (1f - abs(centerNow - itemCenterPx) / itemWidthPx).coerceIn(0f, 1f)
+                val s = if (reduceMotion) 1f else 1f + 0.12f * liftAnim.value * proximity
+                scaleX = s
+                scaleY = s
+            },
+        )
     }
 }
 

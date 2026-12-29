@@ -220,13 +220,7 @@ fun Modifier.tokiContentGlassMiniPlayer(
     val visualization = LocalGlassVisualization.current
     return tokiContentGlassStrong(state, detailChrome = detailChrome, fallbackVeil = tint)
         .background(tint.copy(alpha = if (TokiBlurCapability.canSampleInWindow) miniPlayerChromeVeilAlpha(visualization, detailChrome, themed = true) else 1f))
-        .then(
-            // Black shadows disappear on charcoal; a fine inward highlight also
-            // separates the player on dark detail pages without another blur.
-            if (detailChrome && dark) Modifier.border(
-                0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(percent = 50),
-            ) else Modifier,
-        )
+
 }
 
 /**
@@ -295,16 +289,15 @@ fun Modifier.tokiGlassFade(
     )
 }
 
-/** A subtle directional edge. Draw this inside the shape but over its glass. */
+/** Codesign 2026-12-30.1: one subdued, neutral rim; no lens glow or paired strokes. */
 @Composable
-fun Modifier.tokiChromeRim(shape: Shape, accent: Color? = null): Modifier {
+fun Modifier.tokiChromeRim(shape: Shape): Modifier {
     val dark = LocalDarkTheme.current
-    val scheme = MaterialTheme.colorScheme
-    val top = if (accent != null) lerp(accent, Color.White, 0.30f).copy(alpha = 0.5f)
-        else Color.White.copy(alpha = if (dark) 0.22f else 0.7f)
-    val bottom = (accent ?: scheme.outlineVariant).copy(alpha = if (dark) 0.12f else 0.25f)
-    val brush = remember(top, bottom) { Brush.verticalGradient(listOf(top, bottom)) }
-    return border(0.5.dp, brush, shape)
+    return border(
+        CodesignChromeEdge.rimWidthDp.dp,
+        MaterialTheme.colorScheme.onSurface.copy(alpha = CodesignChromeEdge.rimAlpha(dark)),
+        shape,
+    )
 }
 
 /**
@@ -348,38 +341,35 @@ fun TokiScrollChipBackdrop(
                     Modifier.background(veilColor.copy(alpha = 1f))
                 },
             )
-            .tokiChromeRim(shape, detailEdgeColor),
+            .tokiChromeRim(shape),
     )
 }
 
-/** Use before shape clipping; skip detail surfaces and surfaces with an existing shadow. */
+/** Use before shape clipping; avoid stacking a second shadow on a floating surface. */
 @Composable
 fun Modifier.tokiSolidChromeShadow(
     shape: Shape,
     detailChrome: Boolean = false,
     alreadyShadowed: Boolean = false,
 ): Modifier =
-    if (alreadyShadowed) this
-    else tokiFaintShadow(if (LocalDarkTheme.current) 0.75f else 1f, shape)
+    if (alreadyShadowed) this else tokiFaintShadow(1f, shape)
 
-internal const val DETAIL_CHROME_SHADOW_DP = 3f
-internal const val DETAIL_CHROME_SHADOW_AMBIENT = 0.24f
-internal const val DETAIL_CHROME_SHADOW_SPOT = 0.38f
-
-/** Apply before the clipping modifier so the soft edge can extend beyond the shape. */
+/** Detail and regular chrome share exactly the same neutral shadow. */
+@Composable
 fun Modifier.tokiFaintShadow(alpha: Float, shape: Shape, detailChrome: Boolean = false): Modifier {
     val a = alpha.coerceIn(0f, 1f)
     if (a <= 0.001f) return this
+    val dark = LocalDarkTheme.current
     return shadow(
-        elevation = ((if (detailChrome) DETAIL_CHROME_SHADOW_DP else 3f) * a).dp,
+        elevation = (CodesignChromeEdge.shadowDp(dark) * a).dp,
         shape = shape,
         clip = false,
-        ambientColor = Color.Black.copy(alpha = (if (detailChrome) DETAIL_CHROME_SHADOW_AMBIENT else 0.10f) * a),
-        spotColor = Color.Black.copy(alpha = (if (detailChrome) DETAIL_CHROME_SHADOW_SPOT else 0.16f) * a),
+        ambientColor = Color.Black.copy(alpha = CodesignChromeEdge.shadowAmbientAlpha * a),
+        spotColor = Color.Black.copy(alpha = CodesignChromeEdge.shadowSpotAlpha * a),
     )
 }
 
-/** [tokiFaintShadow] 的函数式入口（条件拼 modifier 时用）。 */
+@Composable
 fun tokiFaintShadowModifier(alpha: Float, shape: Shape, detailChrome: Boolean = false): Modifier =
     Modifier.tokiFaintShadow(alpha, shape, detailChrome)
 
@@ -420,7 +410,6 @@ fun Modifier.tokiSheetButtonGlass(
     // Keep the song/panel hue; move only its tone toward the theme surface
     // so the ink stays readable even over near-white or near-black artwork.
     val glaze = lerp(veilColor, if (dark) Color.Black else Color.White, if (dark) 0.28f else 0.08f)
-    val edge = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (dark) 0.19f else 0.13f)
     val blur = if (LocalSheetCardBlurEnabled.current && preset.samplesBlur) {
         val style = remember(glaze, preset) {
             HazeBlurStyle {
@@ -441,7 +430,7 @@ fun Modifier.tokiSheetButtonGlass(
     return clip(shape)
         .then(blur)
         .background(glaze.copy(alpha = opacity))
-        .tokiChromeRim(shape, edge)
+        .tokiChromeRim(shape)
 }
 
 /** Theme roles used by content cards and their interactive accents. */

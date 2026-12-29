@@ -7,6 +7,7 @@ import org.junit.Test
 class DockGeometryTest {
     @Test fun equalPillsFitMeasuredPhoneOrTablet() {
         assertEquals(56f, DockGeometry.selectionHeight + 2f * DockGeometry.inset, 0f)
+        assertEquals(24f, DockGeometry.iconSize, 0f)
         for (width in listOf(240f, 320f, 360f, 412f, 600f, 1200f)) {
             val item = DockGeometry.itemWidth(width, 3, true)
             assertTrue(item >= 48f)

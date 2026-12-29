@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.tokimusic.app.ui.theme.tokiChromeRim
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -285,11 +286,7 @@ fun DetailScaffold(
                                     detailHaze, padTheme.container, veilAlpha = 0.50f,
                                 ),
                             )
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                RoundedCornerShape(28.dp),
-                            ),
+                            .tokiChromeRim(RoundedCornerShape(28.dp)),
                     )
                     LazyColumn(
                         state = listState,
@@ -735,6 +732,7 @@ private fun InlineSongAction(
                     Modifier.background(container.copy(alpha = com.tokimusic.app.ui.theme.TokiGlassParams.veilAlpha))
                 },
             )
+            .tokiChromeRim(RoundedCornerShape(16.dp))
             .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onClick() }
             .pressBigButton(interaction)
             .padding(horizontal = if (compact) 4.dp else 8.dp),
@@ -817,6 +815,7 @@ fun DetailPlayControls(
                     Modifier.background((playButtonBg ?: MaterialTheme.colorScheme.inverseSurface).copy(alpha = 0.72f))
                 },
             )
+                .tokiChromeRim(RoundedCornerShape(percent = 50))
                 .clickable { onPlayAll() }
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
@@ -844,6 +843,7 @@ fun DetailPlayControls(
                         Modifier.background(modeButtonBg.copy(alpha = 0.58f))
                     },
                 )
+                .tokiChromeRim(RoundedCornerShape(16.dp))
                 .clickable(interactionSource = modeInteraction, indication = ripple()) { onToggleMode() }
                 .pressRebound(modeInteraction),
             contentAlignment = Alignment.Center,
@@ -877,6 +877,7 @@ fun DetailPlayControls(
                     },
                 )
                     // 第 6 项：下载中/已下载点按打开状态查看，不再禁用。
+                    .tokiChromeRim(RoundedCornerShape(16.dp))
                     .clickable(interactionSource = downloadInteraction, indication = ripple()) { onDownload() }
                     .pressRebound(downloadInteraction),
                 contentAlignment = Alignment.Center,
