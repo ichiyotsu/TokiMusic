@@ -1,6 +1,7 @@
 package com.tokimusic.app.ui.components
 
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import com.tokimusic.app.ui.theme.tokiChromeRim
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
@@ -334,6 +335,7 @@ private fun TokiTwoDetentSheet(
                     .tokiSolidChromeShadow(RoundedCornerShape(cornerRadius))
                     .clip(RoundedCornerShape(cornerRadius))
                     .then(background)
+                    .tokiChromeRim(RoundedCornerShape(cornerRadius))
                     .nestedScroll(nested)
                     .draggable(
                         state = drag,

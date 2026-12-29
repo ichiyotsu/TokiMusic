@@ -182,6 +182,12 @@ object TokiMotion {
     /** 领先边（300/0.15）：运动方向一侧的边缘先到位，指示器被拉长。 */
     fun <T> lensLeadingEdge(): SpringSpec<T> = cirroSpring(300, 0.15f)
 
+    /** Compact dock uses a near-critical stop instead of the older jelly bounce. */
+    fun <T> dockSettle(): SpringSpec<T> = cirroSpring(400, 0.02f)
+
+    /** Separate dock geometry motion; player shared-artwork motion remains unchanged. */
+    fun <T> dockGeometry(): TweenSpec<T> = tween(durationMillis = 400, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+
     /** trailing 边（400/0.15）：拖尾边缘慢一档跟上，果冻回缩。 */
     fun <T> lensTrailingEdge(): SpringSpec<T> = cirroSpring(400, 0.15f)
 

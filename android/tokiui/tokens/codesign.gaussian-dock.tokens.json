@@ -1,0 +1,133 @@
+{
+  "name": "Codesign Gaussian Dock",
+  "specRevision": "2026-12-29.2",
+  "schemaVersion": 1,
+  "baseTokens": "codesign.beta.022.tokens.json",
+  "status": "standard; TokiCanvas first; other Android projects migrate when explicitly adopting; no existing release migration implied",
+  "scope": [
+    "android-phone",
+    "android-tablet"
+  ],
+  "android": {
+    "unit": "dp",
+    "typeUnit": "sp",
+    "navigation": {
+      "height": 56,
+      "selectionHeight": 48,
+      "inset": 4,
+      "widthFraction": 0.84,
+      "iconSize": 24,
+      "labelSp": 11,
+      "touchHeightMin": 48,
+      "touchWidthMin": 48,
+      "bottomInset": {
+        "systemAdditionDp": 2,
+        "minimumDp": 22
+      },
+      "widthPolicy": "center within safe content; enlarge if targets need 48dp, switch to rail or horizontal labels in wide layouts; never clip for a fixed fraction",
+      "contentPadding": "measured occupied height + safe bottom inset + content gap; 120dp upstream reference only",
+      "semantics": "single selected destination; clear a11y role; click commits once, drag preview commits only on release, cancelled drag restores previous selection, external navigation syncs visual without re-emitting",
+      "visual": "single continuous capsule, moving inset selected pill, icon above label on compact portrait; icon beside label in landscape; action docks have no selected pill",
+      "maxEdgeDisplacement": 4,
+      "pressScaleMax": 1.4,
+      "dockMotion": {
+        "geometryMs": 400,
+        "nearCriticalDamping": 0.98,
+        "exitScale": 0.72,
+        "fadeBlurMs": 150,
+        "enterBlurDelayMs": 100,
+        "transitionBlurMaxDp": 16,
+        "transitionHaloDp": 56,
+        "reduceMotion": "instant correct state; no transient blur or scale"
+      },
+      "meltBetweenIndependentControls": false
+    },
+    "material": {
+      "algorithm": "Gaussian; no lens refraction, channel dispersion or glass distortion",
+      "defaultPercent": 50,
+      "presets": [
+        {
+          "percent": 25,
+          "blurDp": 16,
+          "veilAlpha": 0.2125
+        },
+        {
+          "percent": 50,
+          "blurDp": 32,
+          "veilAlpha": 0.425
+        },
+        {
+          "percent": 75,
+          "blurDp": 48,
+          "veilAlpha": 0.6375
+        },
+        {
+          "percent": 100,
+          "blurDp": 0,
+          "veilAlpha": 1
+        }
+      ],
+      "scope": [
+        "primaryFloatingHeader",
+        "secondaryFilterHeader",
+        "navigation",
+        "regularMiniBar",
+        "detailChrome",
+        "dialogs",
+        "actionDock"
+      ],
+      "progressive": {
+        "method": "two separable horizontal and vertical Gaussian passes then apply smooth mask to composite with source; no uniform blur across scroll content",
+        "sampleOncePerBackdrop": true,
+        "mask": "smoothstep from clear content to full blur nearest chrome; top/bottom mirrored; no hard seam",
+        "maxBlurDp": 48,
+        "transparentEdges": "clamp/pad sample; avoid dark seams",
+        "staticFallback": "solid surface with matching edge gradient; no fake blur using transparent text"
+      },
+      "rim": {
+        "strokeDp": 0.5,
+        "lightDirection": "upper-facing bright edge, lower-facing neutral shadow",
+        "darkDirection": "upper rim readable, restrained lower shadow",
+        "shadowDp": {
+          "light": 3,
+          "dark": 2.25
+        },
+        "outsideClip": true
+      },
+      "fallback": "opaque readable; 100% no backdrop sampling; API/GPU/reduced transparency/high contrast fallback",
+      "performance": "share one bounded sampled layer across dock and selection; no per-item full-screen sampling; skip hidden/settled transitions; no periodic redraw; measure actual frame times"
+    },
+    "header": {
+      "rowHeight": 64,
+      "controlHeight": 56,
+      "outerMargin": 24,
+      "controlGap": 12,
+      "titleInset": 16,
+      "singleTitle": {
+        "fontSp": 22,
+        "lineHeightSp": 26,
+        "weight": "semibold"
+      },
+      "twoLine": {
+        "primary": {
+          "fontSp": 19,
+          "lineHeightSp": 22,
+          "weight": "semibold"
+        },
+        "secondary": {
+          "fontSp": 12,
+          "lineHeightSp": 15,
+          "weight": "medium"
+        }
+      },
+      "semantics": "short page type first; actual title/name as secondary; retain full content in body and accessibility; omit empty secondary; single line ellipsis each; validate font scale and narrow layouts",
+      "filterHeight": 48
+    }
+  },
+  "sources": {
+    "navigation": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/PexiovBottomBar.kt",
+    "selection": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/PexiovLiquidBottomBar.kt",
+    "motion": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/DockMotion.kt"
+  },
+  "releasePolicy": "unchanged; Test only latest release, no Test announcement, stable announcements retained"
+}

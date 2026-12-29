@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import com.tokimusic.app.ui.components.DockGeometry
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.offset
@@ -265,7 +266,7 @@ fun PlayerSheet(
     // 边距等距）。nav 显隐切换时 spring 过渡，与 BottomChrome 的
     // nav 收缩动画同行，Mini 平滑滑到新锚点。
     val collapsedBottomTargetDp =
-        if (navVisible) navInsetDp + 8f + navHeightDp + 8f else navInsetDp + 16f
+        DockGeometry.miniPlayerBottom(navInsetDp, navVisible, navHeightDp)
     val collapsedBottomDp by animateDpAsState(
         targetValue = collapsedBottomTargetDp.dp,
         animationSpec = TokiMotion.standard(),
@@ -407,7 +408,7 @@ fun PlayerSheet(
                     // Match the tablet/detail header halo while collapsed; preserve the
                     // existing stronger full-screen sheet shadow through the transition.
                     shadowElevation = maxOf(
-                        (if (detailShadow) DETAIL_CHROME_SHADOW_DP else if (solidChrome) 3f else if (lightMode) 2f else 0f) *
+                        (if (detailShadow) DETAIL_CHROME_SHADOW_DP else if (lightMode) 3f else 2.25f) *
                             dpPx * (1f - p),
                         12f * dpPx * p,
                     )

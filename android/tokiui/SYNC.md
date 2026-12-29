@@ -9,3 +9,8 @@
 - 字体（Inter、PingFang SC、Noto Sans JP/KR）不在这个目录里，直接放在 `android/app/src/main/res/font/`，同样是提交进仓库的。
 
 刷新：从 TokiUI 标签 `v0.1.4`（或更新的正式标签）原样覆盖上面两类文件，并改本说明里的标签和提交号。不要手改解析器或 JSON，也不要在应用源码里另写一套色板。
+
+
+## Test.40 · Codesign Gaussian Dock
+
+独立新版 Codesign tokens 取自 [2026-12-29.2](https://github.com/ichiyotsu/Codesign/blob/5a5a40425783363258f5a4fbd99a12eec010e98a/tokens/codesign.gaussian-dock.tokens.json)。Android Test 实现对应于共享 DockGeometry、GlassVisualization、OverlayTitleHeader。TokiUI 旧语义 parser 和其他平台无需迁移。测试包沿用 Android 16+ 和原 Test-next 签名，正式版不变。

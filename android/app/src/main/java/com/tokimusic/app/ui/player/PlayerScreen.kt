@@ -1,6 +1,7 @@
 package com.tokimusic.app.ui.player
 
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import com.tokimusic.app.ui.theme.tokiChromeRim
 import com.tokimusic.app.ui.theme.LocalGlassVisualization
 import com.tokimusic.shared.player.PadPlayerLayout
 import com.tokimusic.shared.player.PadPlayerMainLayout
@@ -372,9 +373,7 @@ fun MiniPlayer(
                 .then(
                     when {
                         faintShadow -> com.tokimusic.app.ui.theme.tokiFaintShadowModifier(1f, shape, detailChrome = true)
-                        !LocalGlassVisualization.current.samplesBlur -> Modifier.tokiSolidChromeShadow(shape)
-                        !dark -> Modifier.shadow(2.dp, shape, clip = false)
-                        else -> Modifier
+                        else -> Modifier.tokiSolidChromeShadow(shape)
                     },
                 )
                 .then(if (onSurfaceBounds == null) Modifier else Modifier.onGloballyPositioned { onSurfaceBounds(it.boundsInRoot()) })
@@ -382,7 +381,7 @@ fun MiniPlayer(
         })
             // A hairline keeps the collapsed glass legible over white artwork
             // without replacing the glass on either phone or tablet.
-            .then(if (!dark) Modifier.border(0.75.dp, edgeColor, shape) else Modifier)
+            .tokiChromeRim(shape, edgeColor)
             // 本轮（0127）第 12 条：长按触发 Pro 后 600ms 内的点按吞掉
             // （松手时观察者已 consume 抬手事件，这里是双保险）。
             .clickable(

@@ -1,6 +1,7 @@
 package com.tokimusic.app.ui.components
 
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import com.tokimusic.app.ui.theme.tokiChromeRim
 import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -95,9 +97,10 @@ fun TokiDialog(
         Surface(
             modifier = modifier.fillMaxWidth().tokiSolidChromeShadow(shape).clip(shape)
                 .then(if (haze == null) Modifier else tokiSheetGlassModifier(haze))
+                .tokiChromeRim(shape)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
             shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (haze == null) 1f else 0.72f),
+            color = if (haze == null) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {

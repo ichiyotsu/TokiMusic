@@ -20,6 +20,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tokimusic.app.ui.pressScale
 import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
 import com.tokimusic.app.ui.theme.tokiFaintShadow
@@ -117,8 +120,11 @@ fun OverlayTitleHeader(
     // Nested headers are already inside a status-bar-safe sheet.
     includeStatusBarInset: Boolean = true,
     detailEdgeColor: Color? = null,
+    subtitle: String? = null,
 ) {
     val density = LocalDensity.current
+    val secondary = subtitle?.trim()?.takeIf { it.isNotEmpty() && it != title }
+    val compactScale = (1.45f / density.fontScale.coerceAtLeast(1f)).coerceAtMost(1f)
     val content = chipContentColor ?: MaterialTheme.colorScheme.onSurface
     val titleShape = RoundedCornerShape(percent = 50)
     // 2026-12-12 第 5 项：二级页顶栏两段式进出——进入时标题先
@@ -205,7 +211,7 @@ fun OverlayTitleHeader(
             Box(
                 Modifier
                     .weight(1f, fill = false)
-                    .heightIn(min = 56.dp)
+                    .height(56.dp)
                     // 第六轮第 3 项：底色在 graphicsLayer 之内——与文字一起淡入淡出、
                     // 一起上移；放外面时 alpha 管不到底色，进页会留一个空黑框。
                     // 批次 A 第 4 项：淡阴影同样在 graphicsLayer 之内
@@ -231,28 +237,44 @@ fun OverlayTitleHeader(
                 // 0.1.18 第 6 项：淡入淡出走 effects spec、上下滑走 spatial spec
                 //（MD3E motionScheme；之前是手写 tween(300)）。
                             AnimatedContent(
-                    targetState = title,
+                    targetState = title to secondary,
                     transitionSpec = {
                         (fadeIn(TokiMotion.fade()) + slideInVertically(TokiMotion.standard()) { it / 4 }) togetherWith
                             (fadeOut(TokiMotion.fade()) + slideOutVertically(TokiMotion.standard()) { -it / 4 })
                     },
                     label = "headerTitle",
-                ) { currentTitle ->
+                ) { (currentTitle, currentSubtitle) ->
                     Row(
                         Modifier.padding(horizontal = tokiSpace("lg")),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TokiText(
-                            currentTitle,
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = titleFontWeight ?: FontWeight.Bold,
-                            fontFamily = titleFontFamily,
-                            color = content,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(
+                            Modifier.weight(1f, fill = false),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            TokiText(
+                                currentTitle,
+                                fontSize = ((if (currentSubtitle == null) 22f else 19f) * compactScale).sp,
+                                lineHeight = ((if (currentSubtitle == null) 26f else 22f) * compactScale).sp,
+                                fontWeight = titleFontWeight ?: FontWeight.SemiBold,
+                                fontFamily = titleFontFamily,
+                                color = content,
+                                maxLines = 1, softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (currentSubtitle != null) {
+                                TokiText(
+                                    currentSubtitle,
+                                    fontSize = (12f * compactScale).sp,
+                                    lineHeight = (15f * compactScale).sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (chipContentColor == null) MaterialTheme.colorScheme.onSurfaceVariant else content.copy(alpha = 0.86f),
+                                    maxLines = 1, softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                         if (titleBadge != null) {
                             Box(
                                 Modifier.clip(RoundedCornerShape(6.dp))

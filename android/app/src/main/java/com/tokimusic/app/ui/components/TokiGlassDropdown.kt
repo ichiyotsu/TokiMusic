@@ -51,6 +51,7 @@ import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.LocalTokiSheetGlass
 import com.tokimusic.app.ui.theme.tokiFaintShadow
 import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
+import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -166,8 +167,7 @@ internal fun <T> TokiGlassDropdown(
         frostSource != null -> Modifier.tokiSheetButtonGlass(frostSource, surface, radius)
         else -> Modifier.clip(radius).background(surface)
     }
-    val panelShadow = if (dark) Modifier.shadow(8.dp, radius, clip = false)
-        else Modifier.tokiFaintShadow(1f, radius)
+    val panelShadow = Modifier.tokiSolidChromeShadow(radius)
 
     Popup(
         popupPositionProvider = provider,

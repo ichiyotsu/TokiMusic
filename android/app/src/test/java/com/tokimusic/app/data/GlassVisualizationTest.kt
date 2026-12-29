@@ -1,7 +1,6 @@
 package com.tokimusic.app.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -15,9 +14,9 @@ class GlassVisualizationTest {
             assertEquals(alpha, chromeVeilAlpha(level), 0.00001f)
             assertEquals(alpha, miniPlayerChromeVeilAlpha(level, detailChrome = false, themed = false), 0.00001f)
             assertEquals(level, chromeBlurPreset(level, detailChrome = false))
-            assertNull(chromeBlurPreset(level, detailChrome = true))
+            assertEquals(level, chromeBlurPreset(level, detailChrome = true))
         }
-        assertEquals(listOf(8, 16, 24, 0), GlassVisualization.entries.map { it.blurRadiusDp })
+        assertEquals(listOf(16, 32, 48, 0), GlassVisualization.entries.map { it.blurRadiusDp })
         assertEquals(listOf(0.25f, 0.5f, 0.75f, 0f), GlassVisualization.entries.map { it.tintScale })
         assertTrue(GlassVisualization.P25.samplesBlur)
         assertTrue(GlassVisualization.P50.samplesBlur)
@@ -35,17 +34,27 @@ class GlassVisualizationTest {
         assertEquals(GlassVisualization.P50, GlassVisualization.default)
     }
 
-    @Test fun explicitAndDetailOpacityNeverScale() {
+    @Test fun detailChromeTracksPresetAndSolidOverridesExplicitOpacity() {
         GlassVisualization.entries.forEach { level ->
-            assertEquals(0.45f, chromeVeilAlpha(level, detailChrome = true), 0.00001f)
+            assertEquals(level.veilAlpha, chromeVeilAlpha(level, detailChrome = true), 0.00001f)
             listOf(0.26f, 0.4f, 0.5f, 0.58f, 0.72f, 0.84f).forEach { explicit ->
-                assertEquals(explicit, chromeVeilAlpha(level, detailChrome = true, explicitAlpha = explicit), 0.00001f)
-                assertEquals(explicit, chromeVeilAlpha(level, explicitAlpha = explicit), 0.00001f)
+                val expected = if (level == GlassVisualization.P100) 1f else explicit
+                assertEquals(expected, chromeVeilAlpha(level, detailChrome = true, explicitAlpha = explicit), 0.00001f)
+                assertEquals(expected, chromeVeilAlpha(level, explicitAlpha = explicit), 0.00001f)
             }
+            assertEquals(level.veilAlpha, miniPlayerChromeVeilAlpha(level, detailChrome = true, themed = true), 0.00001f)
+            assertEquals(level.veilAlpha, miniPlayerChromeVeilAlpha(level, detailChrome = true, themed = false), 0.00001f)
         }
-        GlassVisualization.entries.forEach { level ->
-            assertEquals(0.84f, miniPlayerChromeVeilAlpha(level, detailChrome = true, themed = true), 0.00001f)
-            assertEquals(0.45f, miniPlayerChromeVeilAlpha(level, detailChrome = true, themed = false), 0.00001f)
+    }
+
+    @Test fun progressiveGaussianMaskIsSmoothMirroredAndBounded() {
+        assertEquals(1f, smoothGlassMaskAlpha(0f, true), 0f)
+        assertEquals(0f, smoothGlassMaskAlpha(1f, true), 0f)
+        assertEquals(0.5f, smoothGlassMaskAlpha(0.5f, true), 0.00001f)
+        val top = (0..100).map { smoothGlassMaskAlpha(it / 100f, true) }
+        assertTrue(top.zipWithNext().all { (a,b) -> a >= b })
+        (0..100).forEach {
+            assertEquals(top[it], smoothGlassMaskAlpha(1f - it / 100f, false), 0.00001f)
         }
     }
 }

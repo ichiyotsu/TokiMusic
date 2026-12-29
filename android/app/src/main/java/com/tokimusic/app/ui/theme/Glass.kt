@@ -5,6 +5,7 @@ import com.tokimusic.app.data.GlassVisualization
 import com.tokimusic.app.data.chromeVeilAlpha
 import com.tokimusic.app.data.chromeBlurPreset
 import com.tokimusic.app.data.miniPlayerChromeVeilAlpha
+import com.tokimusic.app.data.smoothGlassMaskAlpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -163,16 +164,38 @@ fun Modifier.tokiContentGlass(state: HazeState): Modifier {
     )
 }
 
-/** 加强档内容源玻璃（底栏/悬浮标题，见 [TokiGlassParams]）。 */
+/** One bounded Gaussian source effect for every exterior chrome surface.
+ * The neutral veil is applied only once; fallback is opaque and follows the same hue. */
+private fun gaussianChromeStyle(
+    preset: GlassVisualization,
+    veil: Color,
+    maskBrush: Brush? = null,
+    maskVeil: Boolean = false,
+): HazeBlurStyle = HazeBlurStyle {
+    blurEnabled(preset.samplesBlur)
+    blurRadius(preset.blurRadiusDp.dp)
+    noiseFactor(0f)
+    backgroundColor(Color.Transparent)
+    colorEffects(if (maskVeil) listOf(HazeColorEffect.tint(veil.copy(alpha = preset.veilAlpha))) else emptyList())
+    fallbackColorEffect(HazeColorEffect.tint(veil.copy(alpha = 1f)))
+    // A single full Gaussian result is mixed back into the clear backdrop by this mask.
+    if (maskBrush != null) mask(maskBrush)
+}
+
 @Composable
-fun Modifier.tokiContentGlassStrong(state: HazeState, detailChrome: Boolean = false): Modifier {
-    val dark = LocalDarkTheme.current
+fun Modifier.tokiContentGlassStrong(
+    state: HazeState,
+    detailChrome: Boolean = false,
+    fallbackVeil: Color? = null,
+): Modifier {
     val preset = chromeBlurPreset(LocalGlassVisualization.current, detailChrome)
-    if (preset?.samplesBlur == false) return this
+    if (!preset.samplesBlur) return this
+    val veil = fallbackVeil ?: MaterialTheme.colorScheme.surfaceContainer
+    val style = remember(preset, veil) { gaussianChromeStyle(preset, veil) }
     return hazeBlur(
         input = HazeInput.Sources(state),
-        style = tokiBlurStyle(dark, strong = true, preset = preset),
-        performanceMode = HazePerformanceMode.Quality,
+        style = style,
+        performanceMode = HazePerformanceMode.Balanced,
     )
 }
 
@@ -195,8 +218,8 @@ fun Modifier.tokiContentGlassMiniPlayer(
     val dark = LocalDarkTheme.current
     val tint = if (detailChrome) lerp(veil, Color.Black, if (dark) 0.15f else 0.07f) else veil
     val visualization = LocalGlassVisualization.current
-    return tokiContentGlassStrong(state, detailChrome = detailChrome)
-        .background(tint.copy(alpha = miniPlayerChromeVeilAlpha(visualization, detailChrome, themed = true)))
+    return tokiContentGlassStrong(state, detailChrome = detailChrome, fallbackVeil = tint)
+        .background(tint.copy(alpha = if (TokiBlurCapability.canSampleInWindow) miniPlayerChromeVeilAlpha(visualization, detailChrome, themed = true) else 1f))
         .then(
             // Black shadows disappear on charcoal; a fine inward highlight also
             // separates the player on dark detail pages without another blur.
@@ -222,7 +245,8 @@ fun Modifier.tokiChromeGlass(
 ): Modifier {
     val veil = veilColor ?: MaterialTheme.colorScheme.surfaceContainer
     val resolvedAlpha = chromeVeilAlpha(LocalGlassVisualization.current, detailChrome, veilAlpha)
-    return tokiContentGlassStrong(state, detailChrome).background(veil.copy(alpha = resolvedAlpha))
+    return tokiContentGlassStrong(state, detailChrome, fallbackVeil = veil)
+        .background(veil.copy(alpha = if (TokiBlurCapability.canSampleInWindow) resolvedAlpha else 1f))
 }
 
 object TokiGlassFade {
@@ -231,31 +255,42 @@ object TokiGlassFade {
 
 @Composable
 fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean, detailChrome: Boolean = false): Modifier {
-    val dark = LocalDarkTheme.current
     val preset = chromeBlurPreset(LocalGlassVisualization.current, detailChrome)
-    if (preset?.samplesBlur == false) {
-        // Keep the decorative edge fade while not sampling the content at the solid preset.
-        val surface = MaterialTheme.colorScheme.surfaceContainer
-        val colors = if (fadeFromTop) listOf(surface, surface.copy(alpha = 0f))
-            else listOf(surface.copy(alpha = 0f), surface)
-        return background(Brush.verticalGradient(colors))
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    // Nine smoothstep samples keep the gradient continuous and mirror top/bottom.
+    val brush = remember(fadeFromTop) {
+        Brush.verticalGradient(*Array(9) { i ->
+            val position = i / 8f
+            position to Color.Black.copy(alpha = smoothGlassMaskAlpha(position, fadeFromTop))
+        })
     }
-    val fade = if (fadeFromTop) {
-        HazeProgressive.LinearGradient(
-            start = Offset(0f, 0f), startIntensity = 1f,
-            end = Offset(0f, 1f), endIntensity = 0f,
-        )
-    } else {
-        HazeProgressive.LinearGradient(
-            start = Offset(0f, 0f), startIntensity = 0f,
-            end = Offset(0f, 1f), endIntensity = 1f,
-        )
+    if (!preset.samplesBlur || !TokiBlurCapability.canSampleInWindow) {
+        // Solid/reduced-capability fallback deliberately does not capture the backdrop.
+        return background(Brush.verticalGradient(*Array(9) { i ->
+            val position = i / 8f
+            position to surface.copy(alpha = smoothGlassMaskAlpha(position, fadeFromTop))
+        }))
+    }
+    val style = remember(preset, surface, brush) {
+        gaussianChromeStyle(preset, surface, maskBrush = brush, maskVeil = true)
     }
     return hazeBlur(
-        input = HazeInput.Backdrop(state),
-        style = tokiBlurStyle(dark, fade, preset = preset),
-        performanceMode = HazePerformanceMode.Quality,
+        input = HazeInput.Sources(state),
+        style = style,
+        performanceMode = HazePerformanceMode.Balanced,
     )
+}
+
+/** A subtle directional edge. Draw this inside the shape but over its glass. */
+@Composable
+fun Modifier.tokiChromeRim(shape: Shape, accent: Color? = null): Modifier {
+    val dark = LocalDarkTheme.current
+    val scheme = MaterialTheme.colorScheme
+    val top = if (accent != null) lerp(accent, Color.White, 0.30f).copy(alpha = 0.5f)
+        else Color.White.copy(alpha = if (dark) 0.22f else 0.7f)
+    val bottom = (accent ?: scheme.outlineVariant).copy(alpha = if (dark) 0.12f else 0.25f)
+    val brush = remember(top, bottom) { Brush.verticalGradient(listOf(top, bottom)) }
+    return border(0.5.dp, brush, shape)
 }
 
 /**
@@ -289,10 +324,6 @@ fun TokiScrollChipBackdrop(
     )
     val frosted = TokiBlurCapability.canSampleInWindow
     val veilColor = overrideColor ?: scheme.surfaceContainer
-    val edgeWidth = if (detailEdgeColor != null) 0.75.dp else 1.dp
-    val edgeColor = if (detailEdgeColor != null && LocalDarkTheme.current) {
-        lerp(detailEdgeColor, Color.White, 0.18f)
-    } else detailEdgeColor ?: scheme.outlineVariant.copy(alpha = 0.45f)
     Box(
         modifier
             .clip(shape)
@@ -300,10 +331,10 @@ fun TokiScrollChipBackdrop(
                 if (frosted && hazeState != null) {
                     Modifier.tokiChromeGlass(hazeState, veilColor, resolvedAlpha, detailChrome = detailChrome)
                 } else {
-                    Modifier.background(veilColor.copy(alpha = resolvedAlpha))
+                    Modifier.background(veilColor.copy(alpha = 1f))
                 },
             )
-            .border(edgeWidth, edgeColor, shape),
+            .tokiChromeRim(shape, detailEdgeColor),
     )
 }
 
@@ -314,10 +345,10 @@ fun Modifier.tokiSolidChromeShadow(
     detailChrome: Boolean = false,
     alreadyShadowed: Boolean = false,
 ): Modifier =
-    if (LocalGlassVisualization.current.samplesBlur || detailChrome || alreadyShadowed) this
+    if (alreadyShadowed) this
     else tokiFaintShadow(if (LocalDarkTheme.current) 0.75f else 1f, shape)
 
-internal const val DETAIL_CHROME_SHADOW_DP = 6f
+internal const val DETAIL_CHROME_SHADOW_DP = 3f
 internal const val DETAIL_CHROME_SHADOW_AMBIENT = 0.24f
 internal const val DETAIL_CHROME_SHADOW_SPOT = 0.38f
 
@@ -370,16 +401,17 @@ fun Modifier.tokiSheetButtonGlass(
     shape: Shape,
 ): Modifier {
     val dark = LocalDarkTheme.current
-    val opacity = if (dark) TokiGlassParams.sheetCardVeilDarkAlpha else TokiGlassParams.sheetCardVeilLightAlpha
+    val preset = LocalGlassVisualization.current
+    val opacity = if (!preset.samplesBlur) 1f else if (dark) TokiGlassParams.sheetCardVeilDarkAlpha else TokiGlassParams.sheetCardVeilLightAlpha
     // Keep the song/panel hue; move only its tone toward the theme surface
     // so the ink stays readable even over near-white or near-black artwork.
     val glaze = lerp(veilColor, if (dark) Color.Black else Color.White, if (dark) 0.28f else 0.08f)
     val edge = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (dark) 0.19f else 0.13f)
-    val blur = if (LocalSheetCardBlurEnabled.current) {
-        val style = remember(glaze) {
+    val blur = if (LocalSheetCardBlurEnabled.current && preset.samplesBlur) {
+        val style = remember(glaze, preset) {
             HazeBlurStyle {
                 blurEnabled(true)
-                blurRadius(TokiGlassParams.sheetCardBlurRadius)
+                blurRadius(preset.blurRadiusDp.dp)
                 noiseFactor(TokiGlassParams.noise)
                 backgroundColor(Color.Transparent)
                 colorEffects(emptyList())
@@ -395,7 +427,7 @@ fun Modifier.tokiSheetButtonGlass(
     return clip(shape)
         .then(blur)
         .background(glaze.copy(alpha = opacity))
-        .border(0.5.dp, edge, shape)
+        .tokiChromeRim(shape, edge)
 }
 
 /** Theme roles used by content cards and their interactive accents. */

@@ -120,6 +120,7 @@ import com.tokimusic.app.ui.components.predictiveBackScale
 import com.tokimusic.app.ui.components.predictiveBackTranslationX
 import com.tokimusic.app.ui.components.rememberPredictiveBackState
 import com.tokimusic.app.ui.components.FloatingNavBar
+import com.tokimusic.app.ui.components.DockGeometry
 import com.tokimusic.app.ui.components.HeroMotion
 import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.SongActionsSheet
@@ -380,7 +381,7 @@ fun TokiMusicApp(
         // collapsed 矩形在一级页时锚在 nav 上方，底边距 = 导航
         // inset + 8 + nav 高 + 8。初值 72dp = 胶囊行高 56 + 上下
         // inset 各 8，量测到后校正。
-        var navHeightDp by remember { mutableStateOf(72f) }
+        var navHeightDp by remember { mutableStateOf(DockGeometry.height) }
         // 第二轮第 8 项：歌单详情的悬浮标题只在标题行滑出可视区后出现
         // （淡入 + 上移动画）；进新歌单时先复位为隐藏。第三轮第 5 项起，
         // 该动画只作用在标题 chip 上，返回 chip 一直显示。歌手/专辑页
@@ -566,6 +567,12 @@ fun TokiMusicApp(
             dest == Dest.Library -> defaultLibraryTitle
             else -> stringResource(navEntries.first { it.dest == dest }.label)
         }
+        val shortDetailTitle = when {
+            albumId != null || qqAlbumMid != null -> stringResource(R.string.app_album)
+            artistId != null || qqArtistMid != null -> stringResource(R.string.app_artist)
+            playlistId != null -> stringResource(R.string.app_playlist)
+            else -> null
+        }
         // The player is a second-level page: no top bar, no bottom bar, no
         // rail — but it now carries its own floating back chip (0.1.10: every
         // second-level page gets one). Tab pages (Home / Library)
@@ -749,7 +756,8 @@ fun TokiMusicApp(
                                         alpha = 1f - p
                                         translationY = -16.dp.toPx() * p
                                     },
-                                    title = pageTitle,
+                                    title = shortDetailTitle ?: pageTitle,
+                                    subtitle = pageTitle.takeIf { shortDetailTitle != null && it != shortDetailTitle },
                                     onBack = if (searchPageActive) null else onBack,
                                     onHeightMeasured = { topBarHeight = it },
                                     hazeState = hazeState,
@@ -1435,7 +1443,7 @@ fun TokiMusicApp(
                                         ),
                                 )
                             }
-                            if (headerVisible && TokiBlurCapability.canSampleInWindow) {
+                            if (headerVisible) {
                                 Box(
                                     Modifier
                                         .align(Alignment.TopCenter)
@@ -1445,6 +1453,18 @@ fun TokiMusicApp(
                                             alpha = if (pad) 1f else 1f - playerSheetProgress.value
                                         }
                                         .tokiGlassFade(hazeState, fadeFromTop = true, detailChrome = currentDetailKey != null),
+                                )
+                            }
+                            // A bounded, mirrored Gaussian mask behind visible bottom chrome.
+                            // Both masks sample the existing content source, not each other's controls.
+                            if (chromeVisible && !showSettings && !searchTyping && measuredChrome > 0.dp &&
+                                (bottomNavVisible || playerState.current != null)) {
+                                Box(
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(measuredChrome + 32.dp)
+                                        .graphicsLayer { alpha = if (pad) 1f else 1f - playerSheetProgress.value }
+                                        .tokiGlassFade(hazeState, fadeFromTop = false, detailChrome = currentDetailKey != null),
                                 )
                             }
                             BottomChrome(
@@ -1722,6 +1742,7 @@ private fun BottomChrome(
 ) {
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
+    val systemNavInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp().value }
     // 0.1.14 第 12 项：0.1.13 第 26 项的固定槽走偏了——导航栏放在固定
     // 高度的占位槽里，MiniPlayer 被冻住，进二级页底边留空槽。本轮拆掉
     // 固定槽：NavBarSlot 回到 Column 的直接子项（MiniPlayer 之下），
@@ -1751,7 +1772,7 @@ private fun BottomChrome(
                     .fillMaxWidth()
                     .onSizeChanged { onHeight(with(density) { it.height.toDp() }) }
                     .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = DockGeometry.bottomExtra(systemNavInset, navVisible).dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     // Reserve the leading capsule's intrinsic width and give the MiniPlayer
@@ -1783,7 +1804,7 @@ private fun BottomChrome(
         // 里，两态一致，不归 app 控制。
         val miniPlayerAtBottom = !navVisible
         val chromeBottomPad by animateDpAsState(
-            targetValue = if (miniPlayerAtBottom) 16.dp else tokiSpace("sm"),
+            targetValue = DockGeometry.bottomExtra(systemNavInset, !miniPlayerAtBottom).dp,
             animationSpec = if (reduceMotion) snap() else TokiMotion.standard(),
             label = "chromeBottomPad",
         )
@@ -1863,9 +1884,9 @@ private fun NavBarSlot(
         AnimatedVisibility(
             visible = navVisible,
             enter = if (reduceMotion) EnterTransition.None else
-                slideInVertically(TokiMotion.standard()) { it } + fadeIn(TokiMotion.scrimTween()) + expandVertically(TokiMotion.standard()),
+                scaleIn(initialScale = 0.72f, animationSpec = TokiMotion.dockGeometry()) + fadeIn(TokiMotion.fade(150)) + expandVertically(TokiMotion.dockGeometry()),
             exit = if (reduceMotion) ExitTransition.None else
-                slideOutVertically(TokiMotion.exitTween()) { it } + fadeOut(TokiMotion.exitTween()) + shrinkVertically(TokiMotion.exitTween()),
+                scaleOut(targetScale = 0.72f, animationSpec = TokiMotion.dockGeometry()) + fadeOut(TokiMotion.fade(150)) + shrinkVertically(TokiMotion.dockGeometry()),
         ) {
             NavCapsuleRow(dest, glass, onSelect, localOnly)
         }
@@ -1886,17 +1907,25 @@ private fun NavCapsuleRow(
     onSelect: (Dest) -> Unit,
     localOnly: Boolean,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        FloatingNavBar(dest, onSelect, glass = glass, localOnly = localOnly)
-        if (!localOnly) {
-        Spacer(Modifier.width(8.dp))
-        com.tokimusic.app.ui.components.TokiSideActionButton(
-            icon = Icons.Rounded.Search,
-            contentDescription = stringResource(R.string.nav_search),
-            onClick = { onSelect(Dest.Search) },
-            glass = glass,
-            selected = false,
-        )
+    BoxWithConstraints {
+        val count = if (localOnly) 2 else 3
+        val itemWidth = DockGeometry.itemWidth(maxWidth.value, count, hasSearch = !localOnly).dp
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FloatingNavBar(
+                dest, onSelect, glass = glass, localOnly = localOnly,
+                itemWidth = itemWidth,
+                horizontalLabels = maxWidth >= 600.dp && itemWidth >= 90.dp,
+            )
+            if (!localOnly) {
+                Spacer(Modifier.width(DockGeometry.separateGap.dp))
+                com.tokimusic.app.ui.components.TokiSideActionButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.nav_search),
+                    onClick = { onSelect(Dest.Search) },
+                    glass = glass,
+                    selected = false,
+                )
+            }
         }
     }
 }

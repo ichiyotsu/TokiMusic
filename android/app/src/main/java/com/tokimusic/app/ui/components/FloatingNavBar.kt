@@ -1,6 +1,14 @@
 package com.tokimusic.app.ui.components
 
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import com.tokimusic.app.ui.theme.tokiChromeRim
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -116,14 +124,15 @@ fun FloatingNavBar(
     modifier: Modifier = Modifier,
     glass: Modifier = Modifier,
     localOnly: Boolean = false,
+    itemWidth: Dp = 72.dp,
+    horizontalLabels: Boolean = false,
 ) {
     val activeEntries = if (localOnly) navEntries.filter { it.dest != Dest.Explore } else navEntries
     val shape = RoundedCornerShape(percent = 50)
-    val inset = 8.dp
+    val inset = DockGeometry.inset.dp
     val density = LocalDensity.current
-    // 三项等分：单项名义 64dp，窄屏按可用宽收缩不溢出。
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val itemWidth = minOf(64f, (screenWidthDp - 128f) / activeEntries.size).coerceAtLeast(1f).dp
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val direction = if (rtl) -1f else 1f
     val reduceMotion = LocalReduceMotion.current
     val itemWidthPx = with(density) { itemWidth.toPx() }
     // 搜索页不在胶囊内：selectedIndex = -1 时指示器淡出（停在上次
@@ -164,7 +173,7 @@ fun FloatingNavBar(
             pendingReleaseSlot = null
             if (selectedIndex >= 0) {
                 if (reduceMotion) centerAnim.snapTo(selectedIndex + 0.5f)
-                else centerAnim.animateTo(selectedIndex + 0.5f, TokiMotion.lensLeadingEdge())
+                else centerAnim.animateTo(selectedIndex + 0.5f, TokiMotion.dockSettle())
             }
         }
     }
@@ -176,7 +185,7 @@ fun FloatingNavBar(
         if (reduceMotion) liftAnim.snapTo(0f)
     }
 
-    val lensGesture = Modifier.pointerInput(itemWidthPx, reduceMotion, activeEntries) {
+    val lensGesture = Modifier.pointerInput(itemWidthPx, reduceMotion, activeEntries, rtl) {
         try {
             awaitPointerEventScope {
                 while (true) {
@@ -216,7 +225,7 @@ fun FloatingNavBar(
                                 change.consume()
                                 // 手势协程内顺序 snap：中心 1:1 跟手，
                                 // 不 launch 新协程，无竞态。
-                                dragCenterSlot = navLensSlot(lastX, itemWidthPx, activeEntries.size)
+                                dragCenterSlot = navLensSlot(if (rtl) itemWidthPx * activeEntries.size - lastX else lastX, itemWidthPx, activeEntries.size)
                                 val idx = dragCenterSlot.toInt()
                                     .coerceIn(0, activeEntries.lastIndex)
                                 if (idx != nearest) {
@@ -270,7 +279,8 @@ fun FloatingNavBar(
                 .matchParentSize()
                 .tokiSolidChromeShadow(shape)
                 .clip(shape)
-                .then(glass),
+                .then(glass)
+                .tokiChromeRim(shape),
         )
         Row(
             // 2026-12-12 第 1 项：不再给 Row 挂 clipRect 裁剪守卫——
@@ -286,18 +296,18 @@ fun FloatingNavBar(
                 // 位置/拉伸/lift/透明度全走 graphicsLayer 绘制期读。
                 Box(
                     Modifier
-                        .size(width = itemWidth, height = 56.dp)
+                        .size(width = itemWidth, height = DockGeometry.selectionHeight.dp)
                         .align(Alignment.CenterStart)
                         .graphicsLayer {
                             // 2026-12-13 第 10 项：选中框跨项移动取消果冻
                             // 拉伸/椭圆变形——框形恒定、只平移落位（拖拽
                             // 跟手同理不变形）；等比 lift 放大保留。
                             val liftScale = if (reduceMotion) 1f else 1f + 0.08f * liftAnim.value
-                            translationX = navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
+                            translationX = direction * navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
                             scaleX = liftScale
                             scaleY = liftScale
                             alpha = indicatorAlpha.value
-                            shadowElevation = with(density) { 10.dp.toPx() } * (if (reduceMotion) 0f else liftAnim.value)
+                            shadowElevation = with(density) { 3.dp.toPx() } * (if (reduceMotion) 0f else liftAnim.value)
                             this.shape = RoundedCornerShape(percent = 50)
                             clip = false
                         }
@@ -315,6 +325,7 @@ fun FloatingNavBar(
                             liftAnim = liftAnim,
                             itemCenterPx = (index + 0.5f) * itemWidthPx,
                             itemWidthPx = itemWidthPx,
+                            horizontalLabels = horizontalLabels,
                         )
                     }
                 }
@@ -329,11 +340,11 @@ fun FloatingNavBar(
             Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = inset)
-                .size(width = itemWidth, height = 56.dp)
+                .size(width = itemWidth, height = DockGeometry.selectionHeight.dp)
                 .zIndex(2f)
                 .graphicsLayer {
                     val liftScale = if (reduceMotion) 1f else 1f + 0.08f * liftAnim.value
-                    translationX = navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
+                    translationX = direction * navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
                     scaleX = liftScale
                     scaleY = liftScale
                     alpha = indicatorAlpha.value
@@ -367,13 +378,14 @@ fun TokiSideActionButton(
     // Layout and hit area lock inside the 56dp circle. Blur and press-scale
     // must not draw outside it, or the animation would cover the capsule.
     // The visible 8dp gap still comes from the outer row.
-    Box(modifier.requiredSize(56.dp).tokiSolidChromeShadow(CircleShape).clipToBounds()) {
+    Box(modifier.requiredSize(56.dp).tokiSolidChromeShadow(CircleShape)) {
         TokiLongPressLabel(contentDescription) {
             Box(
                 Modifier
                     .size(56.dp)
                     .clip(CircleShape)
                     .then(glass)
+                    .tokiChromeRim(CircleShape)
                     .then(if (selected) Modifier.background(tokiPillColor(), CircleShape) else Modifier)
                     .clickable(
                         interactionSource = interaction,
@@ -414,6 +426,7 @@ private fun NavItem(
     liftAnim: Animatable<Float, *>,
     itemCenterPx: Float,
     itemWidthPx: Float,
+    horizontalLabels: Boolean,
 ) {
     val haptic = LocalHapticFeedback.current
     val iconTint = MaterialTheme.colorScheme.onSurface
@@ -424,29 +437,56 @@ private fun NavItem(
     TokiLongPressLabel(entryLabel(entry), labelFontFamily = FredokaFamily, labelFontWeight = FontWeight.SemiBold) {
         Box(
             modifier = Modifier
-                .size(width = itemWidth, height = 56.dp)
+                .size(width = itemWidth, height = DockGeometry.selectionHeight.dp)
                 .semantics { this.selected = selected }
-                .clickable(indication = null, interactionSource = null) {
+                .clickable(indication = null, interactionSource = null, role = Role.Tab) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onSelect(entry.dest)
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                entry.icon,
-                contentDescription = entryLabel(entry),
-                tint = iconTint,
-                modifier = Modifier
-                    .size(24.dp)
-                    .graphicsLayer {
+            val renderIcon: @Composable () -> Unit = {
+                Icon(
+                    entry.icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(24.dp).graphicsLayer {
                         val centerNow = dragCenterPx ?: centerAnim.value * itemWidthPx
                         val proximity =
                             (1f - abs(centerNow - itemCenterPx) / itemWidthPx).coerceIn(0f, 1f)
-                        val s = if (reduceMotion) 1f else 1f + (TokiMotion.LENS_LIFT_CONTENT_SCALE - 1f) * liftAnim.value * proximity
+                        val s = if (reduceMotion) 1f else 1f + 0.12f * liftAnim.value * proximity
                         scaleX = s
                         scaleY = s
                     },
-            )
+                )
+            }
+            val renderLabel: @Composable () -> Unit = {
+                TokiText(
+                    entryLabel(entry),
+                    color = iconTint, fontSize = 11.sp, lineHeight = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (horizontalLabels) {
+                Row(
+                    Modifier.padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    renderIcon()
+                    Box(Modifier.weight(1f, fill = false)) { renderLabel() }
+                }
+            } else {
+                Column(
+                    Modifier.padding(horizontal = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    renderIcon()
+                    renderLabel()
+                }
+            }
         }
     }
 }

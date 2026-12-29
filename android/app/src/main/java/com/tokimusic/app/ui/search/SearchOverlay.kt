@@ -87,6 +87,7 @@ import com.tokimusic.app.ui.components.TokiFloatingFilterChip
 import com.tokimusic.app.ui.theme.tokiPageBackground
 import com.tokimusic.app.ui.theme.tokiChromeGlass
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
+import com.tokimusic.app.ui.theme.tokiChromeRim
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -279,7 +280,7 @@ internal fun SearchPage(
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         .onSizeChanged { editorHeight = with(density) { it.height.toDp() } }
-                        .tokiSolidChromeShadow(CircleShape).clip(CircleShape).tokiChromeGlass(searchHaze)
+                        .tokiSolidChromeShadow(CircleShape).clip(CircleShape).tokiChromeGlass(searchHaze).tokiChromeRim(CircleShape)
                         .focusRequester(focus)
                         .onPreviewKeyEvent { event ->
                             if (event.key == Key.Enter) {

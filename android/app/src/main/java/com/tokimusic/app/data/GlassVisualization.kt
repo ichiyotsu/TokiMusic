@@ -8,13 +8,14 @@ enum class GlassVisualization(val percent: Int) {
     P100(100);
 
     val veilAlpha: Float get() = if (this == P100) 1f else MAX_FROST_VEIL_ALPHA * percent / 100f
-    val blurRadiusDp: Int get() = if (this == P100) 0 else LEGACY_BLUR_RADIUS_DP * percent / 100
+    val blurRadiusDp: Int get() = if (this == P100) 0 else CHROME_MAX_BLUR_RADIUS_DP * percent / 100
     val tintScale: Float get() = if (this == P100) 0f else percent / 100f
     val samplesBlur: Boolean get() = this != P100
 
     companion object {
         const val MAX_FROST_VEIL_ALPHA = 0.85f
         const val LEGACY_BLUR_RADIUS_DP = 32
+        const val CHROME_MAX_BLUR_RADIUS_DP = 64
         const val LEGACY_DETAIL_VEIL_ALPHA = 0.45f
         const val THEMED_DETAIL_MINIPLAYER_VEIL_ALPHA = 0.84f
         val default = P50
@@ -24,19 +25,25 @@ enum class GlassVisualization(val percent: Int) {
     }
 }
 
-/** Explicit and detail-specific veil values win over the global visualization choice. */
+/** Shared chrome follows the global preset, even on cover-tinted detail pages.
+ * Explicit color roles for content cards may retain their opacity, except in solid mode. */
 internal fun chromeVeilAlpha(
     visualization: GlassVisualization,
     detailChrome: Boolean = false,
     explicitAlpha: Float? = null,
-): Float = explicitAlpha ?: if (detailChrome) GlassVisualization.LEGACY_DETAIL_VEIL_ALPHA else visualization.veilAlpha
+): Float = if (!visualization.samplesBlur) 1f else explicitAlpha ?: visualization.veilAlpha
 
-/** The regular MiniPlayer shares the selected preset; detail artwork keeps its legacy values. */
+/** The theme hue may follow the cover, but all MiniPlayer chrome shares the same preset. */
 internal fun miniPlayerChromeVeilAlpha(visualization: GlassVisualization, detailChrome: Boolean, themed: Boolean): Float =
-    if (!detailChrome) visualization.veilAlpha
-    else if (themed) GlassVisualization.THEMED_DETAIL_MINIPLAYER_VEIL_ALPHA
-    else GlassVisualization.LEGACY_DETAIL_VEIL_ALPHA
+    visualization.veilAlpha
 
-/** Null preset indicates the legacy detail recipe and must retain its original blur/tint. */
-internal fun chromeBlurPreset(visualization: GlassVisualization, detailChrome: Boolean): GlassVisualization? =
-    if (detailChrome) null else visualization
+/** Cover tint is independent from blur; detail chrome no longer bypasses solid mode. */
+internal fun chromeBlurPreset(visualization: GlassVisualization, detailChrome: Boolean): GlassVisualization =
+    visualization
+
+/** Smoothstep mask mixes a single Gaussian result with the unblurred source. */
+internal fun smoothGlassMaskAlpha(position: Float, fadeFromTop: Boolean): Float {
+    val t = position.coerceIn(0f, 1f)
+    val smooth = t * t * (3f - 2f * t)
+    return if (fadeFromTop) 1f - smooth else smooth
+}
