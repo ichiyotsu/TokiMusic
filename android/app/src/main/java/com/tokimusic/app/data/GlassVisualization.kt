@@ -47,3 +47,19 @@ internal fun smoothGlassMaskAlpha(position: Float, fadeFromTop: Boolean): Float 
     val smooth = t * t * (3f - 2f * t)
     return if (fadeFromTop) 1f - smooth else smooth
 }
+
+/** Full frost over occupied chrome; only the final reference-length strip fades.
+ * Position and coverage are normalized to the effect's bounded rectangle.
+ */
+internal fun chromeMaskCoverage(occupiedDp: Float, fadeDp: Float): Float {
+    val occupied = occupiedDp.coerceAtLeast(0f)
+    return if (occupied + fadeDp.coerceAtLeast(0f) > 0f)
+        occupied / (occupied + fadeDp.coerceAtLeast(0f)) else 0f
+}
+
+internal fun coveredChromeMaskAlpha(position: Float, occupiedFraction: Float, fadeFromTop: Boolean): Float {
+    val clearDistance = if (fadeFromTop) position else 1f - position
+    val covered = occupiedFraction.coerceIn(0f, 1f)
+    if (covered >= 1f || clearDistance <= covered) return 1f
+    return smoothGlassMaskAlpha((clearDistance - covered) / (1f - covered), true)
+}

@@ -122,6 +122,7 @@ import com.tokimusic.app.ui.components.rememberPredictiveBackState
 import com.tokimusic.app.ui.components.FloatingNavBar
 import com.tokimusic.app.ui.components.DockGeometry
 import com.tokimusic.app.ui.components.FloatingHeaderGeometry
+import com.tokimusic.app.data.chromeMaskCoverage
 import com.tokimusic.app.ui.components.HeroMotion
 import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.SongActionsSheet
@@ -729,6 +730,9 @@ fun TokiMusicApp(
             else -> dest
         }
 
+        val activeChromePage by rememberUpdatedState(pageKey)
+        var categoryBottom by remember(pageKey) { mutableStateOf(0.dp) }
+        val occupiedTopChrome = maxOf(topPadding, categoryBottom)
         // Status is hosted above the page chrome, outside the page backdrop capture.
         var downloadStatus by remember(pageKey) { mutableStateOf<Pair<Playlist, Int>?>(null) }
 
@@ -1246,6 +1250,7 @@ fun TokiMusicApp(
                                             pad = pad,
                                             // 本轮（0132）第 3 条 (a)：列表顶与收藏钮错开。
                                             topPadding = topPadding,
+                                            onFloatingChromeBottom = { if (activeChromePage == key) categoryBottom = it },
                                         )
                                         // 0.1.15 第 2 项：QQ 歌手页（按 mid 路由）。
                                         (key as? String)?.startsWith("qqartist:") == true -> ArtistScreen(
@@ -1263,6 +1268,7 @@ fun TokiMusicApp(
                                             pad = pad,
                                             // 本轮（0132）第 3 条 (a)：列表顶与收藏钮错开。
                                             topPadding = topPadding,
+                                            onFloatingChromeBottom = { if (activeChromePage == key) categoryBottom = it },
                                         )
                                         // 批次 D Pad 4：Pad 歌单详情只保留统一
                                         // 4:6 一套——1:4:5 封面栏与 2:3:5 三栏
@@ -1341,6 +1347,7 @@ fun TokiMusicApp(
                                                 onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Other },
                                                 onOpenArtist = { artistFromPlayer = false; artistId = it; qqArtistMid = null },
                                                 onOpenQqArtist = { artistFromPlayer = false; qqArtistMid = it; artistId = null },
+                                                onFloatingChromeBottom = { if (activeChromePage == key) categoryBottom = it },
                                             )
                                         }
                                         key == Dest.Home -> HomeScreen(
@@ -1380,6 +1387,7 @@ fun TokiMusicApp(
                                             onOpenArtist = { artistId = it; qqArtistMid = null },
                                             onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                             pad = pad,
+                                            onFloatingChromeBottom = { if (activeChromePage == key) categoryBottom = it },
                                         )
                                         key == MIX_PLAYLIST_ROUTE -> MixPlaylistScreen(
                                             vm = vm,
@@ -1433,7 +1441,7 @@ fun TokiMusicApp(
                                 Box(
                                     Modifier.align(Alignment.TopCenter)
                                         .fillMaxWidth()
-                                        .height(topPadding + 40.dp)
+                                        .height(occupiedTopChrome + TokiGlassFade.topFadeExtra)
                                         .graphicsLayer {
                                             alpha = detailShadowAlpha * (if (pad) 1f else 1f - playerSheetProgress.value)
                                         }
@@ -1451,11 +1459,12 @@ fun TokiMusicApp(
                                     Modifier
                                         .align(Alignment.TopCenter)
                                         .fillMaxWidth()
-                                        .height(topPadding + TokiGlassFade.topFadeExtra)
+                                        .height(occupiedTopChrome + TokiGlassFade.topFadeExtra)
                                         .graphicsLayer {
                                             alpha = if (pad) 1f else 1f - playerSheetProgress.value
                                         }
-                                        .tokiGlassFade(hazeState, fadeFromTop = true, detailChrome = currentDetailKey != null),
+                                        .tokiGlassFade(hazeState, fadeFromTop = true, detailChrome = currentDetailKey != null,
+                                            occupiedFraction = chromeMaskCoverage(occupiedTopChrome.value, TokiGlassFade.topFadeExtra.value)),
                                 )
                             }
                             // A bounded, mirrored Gaussian mask behind visible bottom chrome.
@@ -1465,9 +1474,10 @@ fun TokiMusicApp(
                                 Box(
                                     Modifier.align(Alignment.BottomCenter)
                                         .fillMaxWidth()
-                                        .height(measuredChrome + 32.dp)
+                                        .height(measuredChrome + TokiGlassFade.topFadeExtra)
                                         .graphicsLayer { alpha = if (pad) 1f else 1f - playerSheetProgress.value }
-                                        .tokiGlassFade(hazeState, fadeFromTop = false, detailChrome = currentDetailKey != null),
+                                        .tokiGlassFade(hazeState, fadeFromTop = false, detailChrome = currentDetailKey != null,
+                                            occupiedFraction = chromeMaskCoverage(measuredChrome.value, TokiGlassFade.topFadeExtra.value)),
                                 )
                             }
                             BottomChrome(
@@ -1913,13 +1923,16 @@ private fun NavCapsuleRow(
     BoxWithConstraints {
         val count = if (localOnly) 2 else 3
         val itemWidth = DockGeometry.itemWidth(maxWidth.value, count, hasSearch = !localOnly).dp
+        val navInset = DockGeometry.horizontalInset(maxWidth.value, count, hasSearch = !localOnly).dp
+        val searchGap = DockGeometry.sideGap(maxWidth.value, count, hasSearch = !localOnly).dp
         Row(verticalAlignment = Alignment.CenterVertically) {
             FloatingNavBar(
                 dest, onSelect, glass = glass, localOnly = localOnly,
                 itemWidth = itemWidth,
+                horizontalInset = navInset,
             )
             if (!localOnly) {
-                Spacer(Modifier.width(DockGeometry.separateGap.dp))
+                Spacer(Modifier.width(searchGap))
                 com.tokimusic.app.ui.components.TokiSideActionButton(
                     icon = Icons.Rounded.Search,
                     contentDescription = stringResource(R.string.nav_search),

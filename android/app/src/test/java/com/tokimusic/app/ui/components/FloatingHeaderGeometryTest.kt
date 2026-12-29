@@ -2,6 +2,8 @@ package com.tokimusic.app.ui.components
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FloatingHeaderGeometryTest {
@@ -21,5 +23,13 @@ class FloatingHeaderGeometryTest {
         assertNull(FloatingHeaderGeometry.subtitle("Playlist", "Playlist"))
         assertNull(FloatingHeaderGeometry.subtitle("Playlist", "  "))
         assertNull(FloatingHeaderGeometry.subtitle("Playlist", null))
+    }
+    @Test fun onlyOverflowGetsMarqueeAndReduceMotionRemainsStatic() {
+        assertFalse(FloatingHeaderGeometry.subtitleOverflows(120, 0))
+        assertFalse(FloatingHeaderGeometry.subtitleOverflows(120, 120))
+        assertTrue(FloatingHeaderGeometry.subtitleOverflows(121, 120))
+        assertTrue(FloatingHeaderGeometry.subtitleMarqueeEnabled(121, 120, false))
+        assertFalse(FloatingHeaderGeometry.subtitleMarqueeEnabled(121, 120, true))
+        assertFalse(FloatingHeaderGeometry.subtitleMarqueeEnabled(119, 120, false))
     }
 }

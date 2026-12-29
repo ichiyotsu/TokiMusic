@@ -89,6 +89,7 @@ fun ExploreScreen(
     onOpenArtist: (Long) -> Unit = {},
     onOpenQqArtist: (String) -> Unit = {},
     pad: Boolean = false,
+    onFloatingChromeBottom: (Dp) -> Unit = {},
 ) {
     val home by vm.home.collectAsState()
     val profile by vm.profile.collectAsState()
@@ -183,6 +184,7 @@ fun ExploreScreen(
             // content is allowed to travel beneath the individual Codesign glass capsules.
             val density = LocalDensity.current
             var filterHeight by remember { mutableStateOf(48.dp) }
+            LaunchedEffect(topPadding, filterHeight) { onFloatingChromeBottom(topPadding + 8.dp + filterHeight) }
             // Sample only the sibling scrolling list: the root's hazeSource also
             // contains this filter row and therefore cannot frost its own descendants.
             val filterHaze = rememberHazeState()

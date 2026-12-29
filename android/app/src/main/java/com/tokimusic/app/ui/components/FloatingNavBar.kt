@@ -119,7 +119,8 @@ fun FloatingNavBar(
     modifier: Modifier = Modifier,
     glass: Modifier = Modifier,
     localOnly: Boolean = false,
-    itemWidth: Dp = 72.dp,
+    itemWidth: Dp = DockGeometry.nominalItemWidth.dp,
+    horizontalInset: Dp = DockGeometry.inset.dp,
 ) {
     val activeEntries = if (localOnly) navEntries.filter { it.dest != Dest.Explore } else navEntries
     val shape = RoundedCornerShape(percent = 50)
@@ -194,7 +195,7 @@ fun FloatingNavBar(
                     var nearest = currentSelected.coerceAtLeast(0)
                     val gen = ++liftGen.intValue
                     if (!reduceMotion) scope.launch {
-                        if (liftGen.intValue == gen) liftAnim.animateTo(1f, TokiMotion.lensLift())
+                        if (liftGen.intValue == gen) liftAnim.animateTo(1f, TokiMotion.dockPressStretch())
                     }
                     var finished = false
                     var canceled = false
@@ -246,7 +247,7 @@ fun FloatingNavBar(
                         val remain = TokiMotion.LENS_LIFT_MIN_HOLD_MS - heldMs
                         if (remain > 0) delay(remain)
                         if (liftGen.intValue == gen) {
-                            liftAnim.animateTo(0f, TokiMotion.lensLift())
+                            liftAnim.animateTo(0f, TokiMotion.dockPressStretch())
                         }
                     }
                 }
@@ -283,11 +284,11 @@ fun FloatingNavBar(
             // 旧裁剪（行高 + 左右 8dp slack）会把框的上下/侧边吃掉
             // 一部分。选择框改到本 Box 顶层渲染（见 Row 之后的
             // frame 层），底色层也不再被裁。
-            modifier = Modifier.padding(horizontal = inset, vertical = inset),
+            modifier = Modifier.padding(horizontal = horizontalInset, vertical = inset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.then(lensGesture)) {
-                // 指示器层（图标之下）：pillColor 底 + 高光描边；
+                // 指示器层（图标之下）：pillColor 底，不加方向发光描边；
                 // 位置/拉伸/lift/透明度全走 graphicsLayer 绘制期读。
                 Box(
                     Modifier
@@ -297,10 +298,9 @@ fun FloatingNavBar(
                             // 2026-12-13 第 10 项：选中框跨项移动取消果冻
                             // 拉伸/椭圆变形——框形恒定、只平移落位（拖拽
                             // 跟手同理不变形）；等比 lift 放大保留。
-                            val liftScale = if (reduceMotion) 1f else 1f + 0.08f * liftAnim.value
                             translationX = direction * navLensTranslationPx(if (dragging) dragCenterSlot else pendingReleaseSlot ?: centerAnim.value, itemWidthPx)
-                            scaleX = liftScale
-                            scaleY = liftScale
+                            scaleX = DockGeometry.pressScaleX(liftAnim.value, reduceMotion)
+                            scaleY = DockGeometry.pressScaleY(liftAnim.value, reduceMotion)
                             alpha = indicatorAlpha.value
                             shadowElevation = with(density) { CodesignChromeEdge.shadowDp(dark).dp.toPx() } * (if (reduceMotion) 0f else liftAnim.value)
                             ambientShadowColor = Color.Black.copy(alpha = CodesignChromeEdge.shadowAmbientAlpha)
@@ -417,9 +417,8 @@ private fun NavItem(
             modifier = Modifier.size(DockGeometry.iconSize.dp).graphicsLayer {
                 val centerNow = dragCenterPx ?: centerAnim.value * itemWidthPx
                 val proximity = (1f - abs(centerNow - itemCenterPx) / itemWidthPx).coerceIn(0f, 1f)
-                val s = if (reduceMotion) 1f else 1f + 0.12f * liftAnim.value * proximity
-                scaleX = s
-                scaleY = s
+                scaleX = DockGeometry.pressScaleX(liftAnim.value * proximity, reduceMotion)
+                scaleY = DockGeometry.pressScaleY(liftAnim.value * proximity, reduceMotion)
             },
         )
     }

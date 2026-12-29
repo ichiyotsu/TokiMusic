@@ -102,6 +102,7 @@ internal fun SearchPage(
     onOpenPlaylist: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit,
+    onFloatingChromeBottom: (Dp) -> Unit = {},
 ) {
     val home by vm.home.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -126,6 +127,7 @@ internal fun SearchPage(
     val imeVisible = searchImeVisible(imeBottom, WindowInsets.navigationBars.getBottom(density))
     val bottomAnchor = searchBottomAnchor(imeVisible, with(density) { imeBottom.toDp() }, bottomPadding)
     var filterHeight by remember { mutableStateOf(48.dp) }
+    LaunchedEffect(topPadding, filterHeight) { onFloatingChromeBottom(topPadding + 8.dp + filterHeight) }
     var editorHeight by remember { mutableStateOf(56.dp) }
     val searchHaze = rememberHazeState()
     BackHandler(enabled = imeVisible) { keyboard?.hide(); focusManager.clearFocus() }

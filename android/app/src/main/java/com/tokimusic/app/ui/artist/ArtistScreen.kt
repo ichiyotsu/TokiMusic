@@ -110,6 +110,7 @@ fun ArtistScreen(
     onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
     // 批次 A 第 4 项：列表离顶状态上报（顶栏悬浮件淡阴影）。
     onScrolledChange: (Boolean) -> Unit = {},
+    onFloatingChromeBottom: (Dp) -> Unit = {},
 ) {
     var artist by remember(artistId, qqMid) { mutableStateOf<Artist?>(null) }
     var qqWordmarkUrl by remember(qqMid) { mutableStateOf<String?>(null) }
@@ -285,6 +286,7 @@ fun ArtistScreen(
         palette = pagePalette,
         floatingHeader = artistPillRow,
         floatingHeaderTopPadding = topPadding,
+        onFloatingChromeBottom = onFloatingChromeBottom,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,

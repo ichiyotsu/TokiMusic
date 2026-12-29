@@ -13,4 +13,10 @@ internal object FloatingHeaderGeometry {
 
     fun unmeasuredHeightDp(statusInsetDp: Float, hasSubtitle: Boolean): Float =
         statusInsetDp.coerceAtLeast(0f) + primaryRowHeightDp + if (hasSubtitle) subtitleHeightDp else 0f
+    /** Do not animate an unmeasured or fitting title. */
+    fun subtitleOverflows(measuredTextPx: Int, viewportPx: Int): Boolean =
+        viewportPx > 0 && measuredTextPx > viewportPx
+
+    fun subtitleMarqueeEnabled(measuredTextPx: Int, viewportPx: Int, reduceMotion: Boolean): Boolean =
+        !reduceMotion && subtitleOverflows(measuredTextPx, viewportPx)
 }

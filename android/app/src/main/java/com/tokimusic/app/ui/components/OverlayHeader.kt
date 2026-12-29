@@ -21,11 +21,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
@@ -54,6 +57,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -322,20 +328,74 @@ fun OverlayTitleHeader(
                       overrideColor = chipContainerColor,
                       detailEdgeColor = detailEdgeColor,
                   )
-                  TokiText(
+                  FloatingSubtitleMarquee(
                       displayName,
-                      modifier = Modifier.padding(horizontal = FloatingHeaderGeometry.titleInsetDp.dp),
-                      fontSize = (14f * compactScale).sp,
-                      lineHeight = (18f * compactScale).sp,
-                      fontWeight = FontWeight.Medium,
+                      compactScale = compactScale,
                       color = if (chipContentColor == null) MaterialTheme.colorScheme.onSurfaceVariant else content,
-                      maxLines = 1,
-                      softWrap = false,
-                      overflow = TextOverflow.Ellipsis,
+                      reduceMotion = reduceMotion,
                   )
               }
           }
       }
+    }
+}
+
+/** Only overflow uses a bounded marquee and a viewport edge mask.
+ * Keep the original full string in TokiText for accessibility; static mode
+ * truncates at the trailing edge without scheduling animation.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FloatingSubtitleMarquee(
+    text: String,
+    compactScale: Float,
+    color: Color,
+    reduceMotion: Boolean,
+) {
+    val style = MaterialTheme.typography.titleSmall.copy(
+        fontSize = (14f * compactScale).sp,
+        lineHeight = (18f * compactScale).sp,
+        fontWeight = FontWeight.Medium,
+    )
+    val measurer = rememberTextMeasurer()
+    val widthPx = remember(text, style, measurer) {
+        val (rendered, resolvedStyle) = tokiTextMeasurement(text, style)
+        measurer.measure(
+            rendered,
+            style = resolvedStyle,
+            maxLines = 1,
+            softWrap = false,
+        ).size.width
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    BoxWithConstraints(Modifier.padding(horizontal = FloatingHeaderGeometry.titleInsetDp.dp)) {
+        val density = LocalDensity.current
+        val visibleWidthPx = with(density) { maxWidth.roundToPx() }
+        val overflow = FloatingHeaderGeometry.subtitleOverflows(widthPx, visibleWidthPx)
+        val marquee = FloatingHeaderGeometry.subtitleMarqueeEnabled(widthPx, visibleWidthPx, reduceMotion)
+        Box(
+            Modifier
+                .then(if (overflow) Modifier.width(maxWidth) else Modifier)
+                .then(if (overflow) Modifier.fadingEdges(
+                    horizontal = true, edge = 12.dp,
+                    left = marquee || rtl, right = marquee || !rtl,
+                ) else Modifier),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            TokiText(
+                text,
+                modifier = if (marquee) Modifier.fillMaxWidth().basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1800,
+                    repeatDelayMillis = 3000,
+                    velocity = 24.dp,
+                ) else Modifier,
+                style = style,
+                color = color,
+                maxLines = 1, softWrap = false,
+                overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

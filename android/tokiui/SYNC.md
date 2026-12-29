@@ -22,3 +22,6 @@
 
 
 Codesign 2026-12-30.2（token blob 6521741ef883f90a29b6ab6e1a7269ba60ed5739）：主标题保持 64dp 行、56dp 胶囊，实际名称放在下一行单独 48dp 小标题胶囊（24dp 外边距/14sp）。不存在副标题时不占空间；包含真实名称且自然单行省略，统一量测状态栏、主行、小标题总高度，悬浮分类使用实测 topPadding。
+
+
+Codesign [2026-12-30.3](https://github.com/ichiyotsu/Codesign/blob/8146bea248e820422dfa5eed8b66a783c3a7b0bd/tokens/codesign.gaussian-dock.tokens.json)：恢复正式版实际导航几何，72dp 外壳、56dp 选中块、8dp 四边内距、64dp 名义项宽，独立搜索56dp/8dp；按压拉伸不改变量测和触控区域（X≤1.10/Y≤1.08，减少动效无装饰动画）。主/副标题、探索/搜索实际分类及显示中的歌手悬浮分类报告实测最末边，顶部/底部 Gaussian mask 满强度至该边，再24dp平滑渐隐；艺术封面独立处理。详情副标题仅真实溢出才缓慢 marquee，显示区域淡边和减少动效静态，完整文本不变。候选 CI，仅构建验证，不发布。

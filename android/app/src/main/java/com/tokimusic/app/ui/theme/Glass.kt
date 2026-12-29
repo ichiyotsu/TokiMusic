@@ -6,6 +6,7 @@ import com.tokimusic.app.data.chromeVeilAlpha
 import com.tokimusic.app.data.chromeBlurPreset
 import com.tokimusic.app.data.miniPlayerChromeVeilAlpha
 import com.tokimusic.app.data.smoothGlassMaskAlpha
+import com.tokimusic.app.data.coveredChromeMaskAlpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -244,7 +245,7 @@ fun Modifier.tokiChromeGlass(
 }
 
 object TokiGlassFade {
-    val topFadeExtra: Dp = 56.dp
+    val topFadeExtra: Dp = 24.dp
 }
 
 @Composable
@@ -253,23 +254,27 @@ fun Modifier.tokiGlassFade(
     fadeFromTop: Boolean,
     detailChrome: Boolean = false,
     artworkSurface: Boolean = false,
+    occupiedFraction: Float = 0f,
 ): Modifier {
     val preset = chromeBlurPreset(LocalGlassVisualization.current, detailChrome)
     val surface = MaterialTheme.colorScheme.surfaceContainer
-    // Nine smoothstep samples keep the gradient continuous and mirror top/bottom.
-    val brush = remember(fadeFromTop) {
-        Brush.verticalGradient(*Array(9) { i ->
-            val position = i / 8f
-            position to Color.Black.copy(alpha = smoothGlassMaskAlpha(position, fadeFromTop))
-        })
+    // Include the exact occupied edge as a stop: the complete header/filter
+    // remains at full intensity and the fade starts strictly outside it.
+    val covered = if (artworkSurface) 0f else occupiedFraction.coerceIn(0f, 1f)
+    fun maskStops(color: Color): Array<Pair<Float, Color>> {
+        val positions = (listOf(0f, 1f) + (0..8).map { i ->
+            val fromEdge = covered + (1f - covered) * i / 8f
+            if (fadeFromTop) fromEdge else 1f - fromEdge
+        }).distinct().sorted()
+        return positions.map { position ->
+            position to color.copy(alpha = coveredChromeMaskAlpha(position, covered, fadeFromTop))
+        }.toTypedArray()
     }
+    val brush = remember(fadeFromTop, covered) { Brush.verticalGradient(*maskStops(Color.Black)) }
     if (artworkSurface && (!preset.samplesBlur || !TokiBlurCapability.canSampleInWindow)) return this
     if (!preset.samplesBlur || !TokiBlurCapability.canSampleInWindow) {
-        // Solid/reduced-capability fallback deliberately does not capture the backdrop.
-        return background(Brush.verticalGradient(*Array(9) { i ->
-            val position = i / 8f
-            position to surface.copy(alpha = smoothGlassMaskAlpha(position, fadeFromTop))
-        }))
+        // No sampling in the solid preset; keep the same measured edge fade.
+        return background(Brush.verticalGradient(*maskStops(surface)))
     }
     val style = remember(preset, surface, brush, artworkSurface) {
         if (artworkSurface) HazeBlurStyle {

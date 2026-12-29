@@ -57,4 +57,17 @@ class GlassVisualizationTest {
             assertEquals(top[it], smoothGlassMaskAlpha(1f - it / 100f, false), 0.00001f)
         }
     }
+    @Test fun progressiveChromeCoversFullMeasuredRowsThenFadesOver24dp() {
+        val full = chromeMaskCoverage(160f, 24f)
+        assertEquals(160f / 184f, full, 0.00001f)
+        assertEquals(1f, coveredChromeMaskAlpha(0f, full, true), 0f)
+        assertEquals(1f, coveredChromeMaskAlpha(full, full, true), 0.00001f)
+        assertEquals(0.5f, coveredChromeMaskAlpha(full + (1f - full) / 2f, full, true), 0.00001f)
+        assertEquals(0f, coveredChromeMaskAlpha(1f, full, true), 0.00001f)
+        (0..100).forEach {
+            val position = it / 100f
+            assertEquals(coveredChromeMaskAlpha(position, full, true),
+                coveredChromeMaskAlpha(1f - position, full, false), 0.00001f)
+        }
+    }
 }

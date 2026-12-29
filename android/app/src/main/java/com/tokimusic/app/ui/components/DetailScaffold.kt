@@ -57,6 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -124,6 +127,7 @@ fun DetailScaffold(
     // 整个机制不启用（歌单页不传、行为不变）。
     floatingHeader: (@Composable () -> Unit)? = null,
     floatingHeaderTopPadding: Dp = 0.dp,
+    onFloatingChromeBottom: (Dp) -> Unit = {},
     // 2026-12-11 第 2 项：列表开始滚动时回调（行内展开的长按操作区
     // 随滚动收起）；调用方传收起动作，空实现 = 不收。
     onListScrolling: () -> Unit = {},
@@ -156,6 +160,14 @@ fun DetailScaffold(
         derivedStateOf {
             floatingHeader != null && floatingHeaderVisible(listState.firstVisibleItemIndex, detailFloatingHeaderIndex(pad))
         }
+    }
+    val floatingDensity = LocalDensity.current
+    var floatingHeaderHeight by remember { mutableStateOf(0.dp) }
+    // The full-width pinned category participates in the root mask only when visible.
+    // A Pad-local panel is not fullscreen top chrome and retains its existing local treatment.
+    LaunchedEffect(showFloatingHeader, floatingHeaderTopPadding, floatingHeaderHeight, pad) {
+        onFloatingChromeBottom(if (!pad && showFloatingHeader && floatingHeaderHeight > 0.dp)
+            floatingHeaderTopPadding + floatingHeaderHeight else 0.dp)
     }
     LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
     LaunchedEffect(listState) {
@@ -385,7 +397,8 @@ fun DetailScaffold(
                 // 悬浮标题栏下方（top 由调用方按顶栏高传），与 Pad
                 // 同机制；流内首项滚出后才出现。
                 if (showFloatingHeader && floatingHeader != null) {
-                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = floatingHeaderTopPadding)) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = floatingHeaderTopPadding)
+                        .onSizeChanged { floatingHeaderHeight = with(floatingDensity) { it.height.toDp() } }) {
                         floatingHeader()
                     }
                 }

@@ -185,6 +185,9 @@ object TokiMotion {
     /** Compact dock uses a near-critical stop instead of the older jelly bounce. */
     fun <T> dockSettle(): SpringSpec<T> = cirroSpring(400, 0.02f)
 
+    /** Tactile dock stretch quickly returns with 0.98 damping; geometry remains unaffected. */
+    fun <T> dockPressStretch(): SpringSpec<T> = cirroSpring(250, 0.02f)
+
     /** Separate dock geometry motion; player shared-artwork motion remains unchanged. */
     fun <T> dockGeometry(): TweenSpec<T> = tween(durationMillis = 400, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 

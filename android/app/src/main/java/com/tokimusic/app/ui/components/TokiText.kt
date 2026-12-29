@@ -122,3 +122,14 @@ private fun tokiBaseFamily(text: String, explicit: FontFamily?, style: TextStyle
 
 /** String 版分段：把纯文本包成带 Inter 段 span 的 AnnotatedString。 */
 private fun String.withInterRunsBase(): AnnotatedString = AnnotatedString(this).withInterRuns()
+
+/** Measure a String using exactly the same family routing and mixed-script spans as TokiText.
+ * Header overflow checks must use the actually rendered width, not a default-family estimate.
+ */
+internal fun tokiTextMeasurement(text: String, style: TextStyle): Pair<AnnotatedString, TextStyle> {
+    val base = tokiBaseFamily(text, null, style)
+    val rendered = if (base == InterFamily || segmentTextRuns(text).none { it.inter }) {
+        AnnotatedString(text)
+    } else text.withInterRunsBase()
+    return rendered to if (base != null) style.merge(fontFamily = base) else style
+}

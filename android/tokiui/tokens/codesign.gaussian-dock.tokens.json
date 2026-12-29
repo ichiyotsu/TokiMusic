@@ -1,6 +1,6 @@
 {
   "name": "Codesign Gaussian Dock",
-  "specRevision": "2026-12-30.2",
+  "specRevision": "2026-12-30.3",
   "schemaVersion": 1,
   "baseTokens": "codesign.beta.022.tokens.json",
   "status": "standard; global icon-only bottom docks and subdued neutral rim; existing releases unchanged until updated",
@@ -12,10 +12,9 @@
     "unit": "dp",
     "typeUnit": "sp",
     "navigation": {
-      "height": 56,
-      "selectionHeight": 48,
-      "inset": 4,
-      "widthFraction": 0.84,
+      "height": 72,
+      "selectionHeight": 56,
+      "inset": 8,
       "iconSize": 24,
       "touchHeightMin": 48,
       "touchWidthMin": 48,
@@ -23,12 +22,12 @@
         "systemAdditionDp": 2,
         "minimumDp": 22
       },
-      "widthPolicy": "center within safe content; enlarge if targets need 48dp; icon-only in portrait and landscape; optional native side rail in wide layouts",
+      "widthPolicy": "intrinsic centered dock based on nominal 64dp per item, actual available width and independent side controls; preserve >=48dp touch width; use adaptive padding or rail in narrow/large windows",
       "contentPadding": "measured occupied height + safe bottom inset + content gap; 120dp upstream reference only",
       "semantics": "single selected destination; clear a11y role; click commits once, drag preview commits only on release, cancelled drag restores previous selection, external navigation syncs visual without re-emitting",
       "visual": "single continuous capsule, moving inset selected pill, centered 24dp icons only; no printed dock labels; action docks have no selected pill",
       "maxEdgeDisplacement": 4,
-      "pressScaleMax": 1.4,
+      "pressScaleMax": 1.1,
       "dockMotion": {
         "geometryMs": 400,
         "nearCriticalDamping": 0.98,
@@ -40,7 +39,19 @@
         "reduceMotion": "instant correct state; no transient blur or scale"
       },
       "meltBetweenIndependentControls": false,
-      "labelVisibility": "none; localized labels in accessibility semantics only"
+      "labelVisibility": "none; localized labels in accessibility semantics only",
+      "nominalItemWidth": 64,
+      "sideAction": {
+        "height": 56,
+        "gap": 8
+      },
+      "pressStretch": {
+        "horizontalMax": 1.1,
+        "verticalMax": 1.08,
+        "restingLayoutUnaffected": true,
+        "settleDamping": 0.98,
+        "reducedMotion": "no decorative stretch or bounce"
+      }
     },
     "material": {
       "algorithm": "Gaussian; no lens refraction, channel dispersion or glass distortion",
@@ -79,10 +90,11 @@
       "progressive": {
         "method": "two separable horizontal and vertical Gaussian passes then apply smooth mask to composite with source; no uniform blur across scroll content",
         "sampleOncePerBackdrop": true,
-        "mask": "smoothstep from clear content to full blur nearest chrome; top/bottom mirrored; no hard seam",
+        "mask": "full blur/veil through measured bottom edge of last visible header or subtitle/filter row, then smoothstep fade outside occupied chrome toward clear content over 24dp reference; mirror bottom chrome; measured once",
         "maxBlurDp": 48,
         "transparentEdges": "clamp/pad sample; avoid dark seams",
-        "staticFallback": "solid surface with matching edge gradient; no fake blur using transparent text"
+        "staticFallback": "solid surface with matching edge gradient; no fake blur using transparent text",
+        "fadeAfterChromeDp": 24
       },
       "rim": {
         "strokeDp": 0.5,
@@ -127,14 +139,16 @@
         "material": "shared Gaussian surface",
         "whenEmpty": "omit entirely",
         "collisionPolicy": "coordinate other visible category filters; measure occupied height once; no duplicate system inset; underlying content scrolls behind",
-        "semantics": "full actual name in content and a11y; one visual line ellipsis"
+        "semantics": "full actual name in content and a11y; one visual line ellipsis",
+        "overflow": "fade at clipped edge, slow horizontal marquee only on overflow; delay and pause between iterations; static truncate/fade under reduce motion; keep full text for accessibility"
       }
     }
   },
   "sources": {
     "navigation": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/PexiovBottomBar.kt",
     "selection": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/PexiovLiquidBottomBar.kt",
-    "motion": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/DockMotion.kt"
+    "motion": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/DockMotion.kt",
+    "geometry": "https://github.com/ichiyotsu/TokiMusic/blob/0.2.2/android/app/src/main/java/com/tokimusic/app/ui/components/FloatingNavBar.kt"
   },
   "releasePolicy": "unchanged; Test only latest release, no Test announcement, stable announcements retained"
 }
