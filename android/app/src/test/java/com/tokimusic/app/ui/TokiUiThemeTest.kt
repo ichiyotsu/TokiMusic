@@ -72,7 +72,16 @@ class TokiUiThemeTest {
         // 分流——原 assertTrue(solidStroke) 随之反转。
         assertFalse(nav.contains("solidStroke"))
         assertFalse(nav.contains("solidFill"))
-        assertTrue(nav.contains("PlainTooltip") || nav.contains("TokiLongPressLabel"))
+        // Codesign 2026-12-30.1 replaces visual dock labels/tooltips with the
+        // localized accessibility node; icon geometry and selected role remain.
+        assertFalse(nav.contains("PlainTooltip"))
+        assertFalse(nav.contains("TokiLongPressLabel"))
+        assertFalse(nav.contains("horizontalLabels"))
+        assertFalse(nav.contains("renderLabel"))
+        assertTrue(nav.contains("contentDescription = label"))
+        assertTrue(nav.contains("entryLabel(entry)"))
+        assertTrue(nav.contains("DockGeometry.iconSize.dp"))
+        assertTrue(nav.contains("role = Role.Tab"))
         assertFalse(File("src/main/java/com/tokimusic/app/ui/theme/AppTypeface.kt").readText().contains("Font(R.font")) // 第 7 项系统字体
         assertFalse(File("src/main/java/com/tokimusic/app/ui/theme/Shape.kt").exists())
         // TokiStudio 0.1.10 alignment: always-on header frost, emphasized
