@@ -11,6 +11,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import com.tokimusic.app.ui.theme.tokiChromeRim
+import com.tokimusic.app.data.chromeMaskCoverage
+import com.tokimusic.app.ui.theme.TokiGlassFade
+import com.tokimusic.app.ui.theme.tokiGlassFade
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -163,11 +167,13 @@ fun DetailScaffold(
     }
     val floatingDensity = LocalDensity.current
     var floatingHeaderHeight by remember { mutableStateOf(0.dp) }
+    val floatingChromeHaze = rememberHazeState()
+    val visibleFloatingHeaderHeight = if (floatingHeaderHeight > 0.dp) floatingHeaderHeight else 48.dp
     // The full-width pinned category participates in the root mask only when visible.
     // A Pad-local panel is not fullscreen top chrome and retains its existing local treatment.
-    LaunchedEffect(showFloatingHeader, floatingHeaderTopPadding, floatingHeaderHeight, pad) {
-        onFloatingChromeBottom(if (!pad && showFloatingHeader && floatingHeaderHeight > 0.dp)
-            floatingHeaderTopPadding + floatingHeaderHeight else 0.dp)
+    LaunchedEffect(showFloatingHeader, floatingHeaderTopPadding, visibleFloatingHeaderHeight, pad) {
+        onFloatingChromeBottom(if (!pad && showFloatingHeader)
+            floatingHeaderTopPadding + visibleFloatingHeaderHeight else 0.dp)
     }
     LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
     LaunchedEffect(listState) {
@@ -371,7 +377,9 @@ fun DetailScaffold(
                 // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(
+                        if (floatingHeader != null && showFloatingHeader) Modifier.hazeSource(floatingChromeHaze) else Modifier
+                    ),
                     contentPadding = PaddingValues(bottom = bottomPadding),
                 ) {
                     item {
@@ -397,6 +405,12 @@ fun DetailScaffold(
                 // 悬浮标题栏下方（top 由调用方按顶栏高传），与 Pad
                 // 同机制；流内首项滚出后才出现。
                 if (showFloatingHeader && floatingHeader != null) {
+                    val occupied = floatingHeaderTopPadding + visibleFloatingHeaderHeight
+                    // Sibling of the scrolling source and below the actual category row.
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .height(occupied + TokiGlassFade.topFadeExtra)
+                        .tokiGlassFade(floatingChromeHaze, fadeFromTop = true, detailChrome = true,
+                            occupiedFraction = chromeMaskCoverage(occupied.value, TokiGlassFade.topFadeExtra.value)))
                     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = floatingHeaderTopPadding)
                         .onSizeChanged { floatingHeaderHeight = with(floatingDensity) { it.height.toDp() } }) {
                         floatingHeader()

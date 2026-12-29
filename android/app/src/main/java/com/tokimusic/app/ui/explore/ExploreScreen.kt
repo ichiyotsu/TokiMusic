@@ -48,6 +48,9 @@ import com.tokimusic.app.ui.components.DiscoverySectionHeader
 import com.tokimusic.app.ui.components.DiscoveryTrackRow
 import com.tokimusic.app.ui.components.DiscoveryTrackTwoRows
 import com.tokimusic.app.ui.components.TokiFloatingFilterChip
+import com.tokimusic.app.data.chromeMaskCoverage
+import com.tokimusic.app.ui.theme.TokiGlassFade
+import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.home.MemoryFeatureCard
 import com.tokimusic.app.ui.home.monthCoverTitle
@@ -331,7 +334,12 @@ fun ExploreScreen(
                         }
                     }
             }
-            Box(Modifier.fillMaxWidth().height(32.dp).background(Brush.verticalGradient(listOf(tokiPageColor(), Color.Transparent))))
+            // Frost only the scrolling body, below the readable floating filter controls.
+            val occupied = topPadding + 8.dp + filterHeight
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .height(occupied + TokiGlassFade.topFadeExtra)
+                .tokiGlassFade(filterHaze, fadeFromTop = true,
+                    occupiedFraction = chromeMaskCoverage(occupied.value, TokiGlassFade.topFadeExtra.value)))
             Box(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp),
             ) {

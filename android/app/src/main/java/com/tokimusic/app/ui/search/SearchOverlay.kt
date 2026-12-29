@@ -84,6 +84,9 @@ import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.TokiFloatingFilterChip
+import com.tokimusic.app.data.chromeMaskCoverage
+import com.tokimusic.app.ui.theme.TokiGlassFade
+import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.theme.tokiPageBackground
 import com.tokimusic.app.ui.theme.tokiChromeGlass
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
@@ -233,6 +236,11 @@ internal fun SearchPage(
                     }
                 }
             }
+            // The body is the one source; scope labels stay above the full-strength mask.
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .height(topContentInset + TokiGlassFade.topFadeExtra)
+                .tokiGlassFade(searchHaze, fadeFromTop = true,
+                    occupiedFraction = chromeMaskCoverage(topContentInset.value, TokiGlassFade.topFadeExtra.value)))
             Row(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp)
                     .padding(horizontal = 16.dp).horizontalScroll(rememberScrollState())

@@ -733,6 +733,9 @@ fun TokiMusicApp(
         val activeChromePage by rememberUpdatedState(pageKey)
         var categoryBottom by remember(pageKey) { mutableStateOf(0.dp) }
         val occupiedTopChrome = maxOf(topPadding, categoryBottom)
+        // Categories are themselves in the page; their real mask belongs BELOW them.
+        // Never frost their icons/text with a second root overlay.
+        val localCategoryMaskActive = pageKey == Dest.Explore || pageKey == "search" || categoryBottom > topPadding
         // Status is hosted above the page chrome, outside the page backdrop capture.
         var downloadStatus by remember(pageKey) { mutableStateOf<Pair<Playlist, Int>?>(null) }
 
@@ -1436,7 +1439,7 @@ fun TokiMusicApp(
                                     },
                                 )
                             }
-                            if (headerVisible && currentDetailKey != null && currentDetailKey != MIX_PLAYLIST_ROUTE) {
+                            if (headerVisible && !localCategoryMaskActive && currentDetailKey != null && currentDetailKey != MIX_PLAYLIST_ROUTE) {
                                 val veil = detailTheme?.container ?: MaterialTheme.colorScheme.surface
                                 Box(
                                     Modifier.align(Alignment.TopCenter)
@@ -1454,7 +1457,7 @@ fun TokiMusicApp(
                                         ),
                                 )
                             }
-                            if (headerVisible) {
+                            if (headerVisible && !localCategoryMaskActive) {
                                 Box(
                                     Modifier
                                         .align(Alignment.TopCenter)
