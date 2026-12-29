@@ -378,7 +378,7 @@ fun TokiSideActionButton(
     // Layout and hit area lock inside the 56dp circle. Blur and press-scale
     // must not draw outside it, or the animation would cover the capsule.
     // The visible 8dp gap still comes from the outer row.
-    Box(modifier.requiredSize(56.dp).tokiSolidChromeShadow(CircleShape)) {
+    Box(modifier.requiredSize(56.dp).tokiSolidChromeShadow(CircleShape).clipToBounds()) {
         TokiLongPressLabel(contentDescription) {
             Box(
                 Modifier

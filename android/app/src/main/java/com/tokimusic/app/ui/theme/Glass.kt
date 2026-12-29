@@ -254,7 +254,12 @@ object TokiGlassFade {
 }
 
 @Composable
-fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean, detailChrome: Boolean = false): Modifier {
+fun Modifier.tokiGlassFade(
+    state: HazeState,
+    fadeFromTop: Boolean,
+    detailChrome: Boolean = false,
+    artworkSurface: Boolean = false,
+): Modifier {
     val preset = chromeBlurPreset(LocalGlassVisualization.current, detailChrome)
     val surface = MaterialTheme.colorScheme.surfaceContainer
     // Nine smoothstep samples keep the gradient continuous and mirror top/bottom.
@@ -264,6 +269,7 @@ fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean, detailChrome:
             position to Color.Black.copy(alpha = smoothGlassMaskAlpha(position, fadeFromTop))
         })
     }
+    if (artworkSurface && (!preset.samplesBlur || !TokiBlurCapability.canSampleInWindow)) return this
     if (!preset.samplesBlur || !TokiBlurCapability.canSampleInWindow) {
         // Solid/reduced-capability fallback deliberately does not capture the backdrop.
         return background(Brush.verticalGradient(*Array(9) { i ->
@@ -271,11 +277,19 @@ fun Modifier.tokiGlassFade(state: HazeState, fadeFromTop: Boolean, detailChrome:
             position to surface.copy(alpha = smoothGlassMaskAlpha(position, fadeFromTop))
         }))
     }
-    val style = remember(preset, surface, brush) {
-        gaussianChromeStyle(preset, surface, maskBrush = brush, maskVeil = true)
+    val style = remember(preset, surface, brush, artworkSurface) {
+        if (artworkSurface) HazeBlurStyle {
+            // Artwork keeps its own themed gradient and existing current-window backdrop.
+            blurEnabled(true)
+            blurRadius(preset.blurRadiusDp.dp)
+            backgroundColor(Color.Transparent)
+            colorEffects(emptyList())
+            fallbackColorEffect(null)
+            mask(brush)
+        } else gaussianChromeStyle(preset, surface, maskBrush = brush, maskVeil = true)
     }
     return hazeBlur(
-        input = HazeInput.Sources(state),
+        input = if (artworkSurface) HazeInput.Backdrop(state) else HazeInput.Sources(state),
         style = style,
         performanceMode = HazePerformanceMode.Balanced,
     )

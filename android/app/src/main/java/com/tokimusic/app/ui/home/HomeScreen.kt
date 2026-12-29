@@ -709,7 +709,7 @@ private fun RecommendCard(
                 if (blurOn) {
                     Box(
                         Modifier.align(Alignment.BottomStart).fillMaxWidth().height(132.dp)
-                            .tokiGlassFade(hazeState, fadeFromTop = false),
+                            .tokiGlassFade(hazeState, fadeFromTop = false, artworkSurface = true),
                     )
                 }
                 Box(
