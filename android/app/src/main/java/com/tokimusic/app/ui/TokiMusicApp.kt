@@ -1910,11 +1910,12 @@ private fun NavCapsuleRow(
     BoxWithConstraints {
         val count = if (localOnly) 2 else 3
         val itemWidth = DockGeometry.itemWidth(maxWidth.value, count, hasSearch = !localOnly).dp
+        val horizontalLabels = maxWidth >= 600.dp && itemWidth >= 90.dp
         Row(verticalAlignment = Alignment.CenterVertically) {
             FloatingNavBar(
                 dest, onSelect, glass = glass, localOnly = localOnly,
                 itemWidth = itemWidth,
-                horizontalLabels = maxWidth >= 600.dp && itemWidth >= 90.dp,
+                horizontalLabels = horizontalLabels,
             )
             if (!localOnly) {
                 Spacer(Modifier.width(DockGeometry.separateGap.dp))
