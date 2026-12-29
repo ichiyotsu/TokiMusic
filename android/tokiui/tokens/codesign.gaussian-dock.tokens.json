@@ -1,6 +1,6 @@
 {
   "name": "Codesign Gaussian Dock",
-  "specRevision": "2026-12-30.1",
+  "specRevision": "2026-12-30.2",
   "schemaVersion": 1,
   "baseTokens": "codesign.beta.022.tokens.json",
   "status": "standard; global icon-only bottom docks and subdued neutral rim; existing releases unchanged until updated",
@@ -114,20 +114,21 @@
         "lineHeightSp": 26,
         "weight": "semibold"
       },
-      "twoLine": {
-        "primary": {
-          "fontSp": 19,
-          "lineHeightSp": 22,
-          "weight": "semibold"
-        },
-        "secondary": {
-          "fontSp": 12,
-          "lineHeightSp": 15,
-          "weight": "medium"
-        }
-      },
-      "semantics": "short page type first; actual title/name as secondary; retain full content in body and accessibility; omit empty secondary; single line ellipsis each; validate font scale and narrow layouts",
-      "filterHeight": 48
+      "semantics": "short page type on primary; actual title/name on independent small floating subtitle; retain full content in body and accessibility; omit empty secondary; single line ellipsis each; validate font scale and narrow layouts",
+      "filterHeight": 48,
+      "subtitle": {
+        "placement": "independent floating capsule below primary header; never stack inside primary capsule",
+        "heightMin": 48,
+        "outerMargin": 24,
+        "titleInset": 16,
+        "fontSp": 14,
+        "lineHeightSp": 18,
+        "weight": "medium",
+        "material": "shared Gaussian surface",
+        "whenEmpty": "omit entirely",
+        "collisionPolicy": "coordinate other visible category filters; measure occupied height once; no duplicate system inset; underlying content scrolls behind",
+        "semantics": "full actual name in content and a11y; one visual line ellipsis"
+      }
     }
   },
   "sources": {

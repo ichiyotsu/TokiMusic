@@ -2,6 +2,11 @@ package com.tokimusic.app.ui.components
 
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.theme.TokiMotion
+import com.tokimusic.app.ui.theme.LocalReduceMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -123,7 +129,10 @@ fun OverlayTitleHeader(
     subtitle: String? = null,
 ) {
     val density = LocalDensity.current
-    val secondary = subtitle?.trim()?.takeIf { it.isNotEmpty() && it != title }
+    val secondary = FloatingHeaderGeometry.subtitle(title, subtitle)
+    val reduceMotion = LocalReduceMotion.current
+    var lastSubtitle by remember { mutableStateOf(secondary) }
+    if (secondary != null) lastSubtitle = secondary
     val compactScale = (1.45f / density.fontScale.coerceAtLeast(1f)).coerceAtMost(1f)
     val content = chipContentColor ?: MaterialTheme.colorScheme.onSurface
     val titleShape = RoundedCornerShape(percent = 50)
@@ -155,7 +164,7 @@ fun OverlayTitleHeader(
             lastOnBack = null
         }
     }
-    Row(
+    Column(
         modifier
             // 0.1.18 第 17 项曾无条件把顶栏注册为 haze 源，好让设置遮罩
             // 糊到标题与头像；0.1.19 第 1 项定位到这正是标题模糊在正常
@@ -172,11 +181,13 @@ fun OverlayTitleHeader(
             .fillMaxWidth()
             .onSizeChanged { onHeightMeasured(with(density) { it.height.toDp() }) }
             .then(if (includeStatusBarInset) Modifier.statusBarsPadding() else Modifier)
-            .heightIn(min = 64.dp)
-            .padding(horizontal = tokiSpace("xl")),
+            .padding(horizontal = FloatingHeaderGeometry.outerMarginDp.dp),
+    ) {
+      Row(
+        Modifier.fillMaxWidth().heightIn(min = FloatingHeaderGeometry.primaryRowHeightDp.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-    ) {
+      ) {
         // 标题组贴左：返回 chip 与标题 chip 固定 12dp 间距；标题 chip 只取
         // 文字所需宽度（weight fill=false），长标题在组内截断。
         Row(
@@ -211,7 +222,7 @@ fun OverlayTitleHeader(
             Box(
                 Modifier
                     .weight(1f, fill = false)
-                    .height(56.dp)
+                    .height(FloatingHeaderGeometry.primaryControlHeightDp.dp)
                     // 第六轮第 3 项：底色在 graphicsLayer 之内——与文字一起淡入淡出、
                     // 一起上移；放外面时 alpha 管不到底色，进页会留一个空黑框。
                     // 批次 A 第 4 项：淡阴影同样在 graphicsLayer 之内
@@ -237,44 +248,29 @@ fun OverlayTitleHeader(
                 // 0.1.18 第 6 项：淡入淡出走 effects spec、上下滑走 spatial spec
                 //（MD3E motionScheme；之前是手写 tween(300)）。
                             AnimatedContent(
-                    targetState = title to secondary,
+                    targetState = title,
                     transitionSpec = {
                         (fadeIn(TokiMotion.fade()) + slideInVertically(TokiMotion.standard()) { it / 4 }) togetherWith
                             (fadeOut(TokiMotion.fade()) + slideOutVertically(TokiMotion.standard()) { -it / 4 })
                     },
                     label = "headerTitle",
-                ) { (currentTitle, currentSubtitle) ->
+                ) { currentTitle ->
                     Row(
                         Modifier.padding(horizontal = tokiSpace("lg")),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(
-                            Modifier.weight(1f, fill = false),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            TokiText(
-                                currentTitle,
-                                fontSize = ((if (currentSubtitle == null) 22f else 19f) * compactScale).sp,
-                                lineHeight = ((if (currentSubtitle == null) 26f else 22f) * compactScale).sp,
-                                fontWeight = titleFontWeight ?: FontWeight.SemiBold,
-                                fontFamily = titleFontFamily,
-                                color = content,
-                                maxLines = 1, softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (currentSubtitle != null) {
-                                TokiText(
-                                    currentSubtitle,
-                                    fontSize = (12f * compactScale).sp,
-                                    lineHeight = (15f * compactScale).sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (chipContentColor == null) MaterialTheme.colorScheme.onSurfaceVariant else content.copy(alpha = 0.86f),
-                                    maxLines = 1, softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                        TokiText(
+                            currentTitle,
+                            modifier = Modifier.weight(1f, fill = false),
+                            fontSize = (22f * compactScale).sp,
+                            lineHeight = (26f * compactScale).sp,
+                            fontWeight = titleFontWeight ?: FontWeight.SemiBold,
+                            fontFamily = titleFontFamily,
+                            color = content,
+                            maxLines = 1, softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         if (titleBadge != null) {
                             Box(
                                 Modifier.clip(RoundedCornerShape(6.dp))
@@ -298,6 +294,48 @@ fun OverlayTitleHeader(
                 trailing()
             }
         }
+      }
+      // Independent small-title capsule, measured as part of the same outer header.
+      // Empty subtitles consume zero settled height; during exit the previous full
+      // name remains readable as the row shrinks and content padding follows.
+      AnimatedVisibility(
+          visible = secondary != null,
+          enter = if (reduceMotion) EnterTransition.None else
+              expandVertically(TokiMotion.standard(), expandFrom = Alignment.Top) + fadeIn(TokiMotion.fade()),
+          exit = if (reduceMotion) ExitTransition.None else
+              shrinkVertically(TokiMotion.standard(), shrinkTowards = Alignment.Top) + fadeOut(TokiMotion.fade()),
+      ) {
+          lastSubtitle?.let { displayName ->
+              Box(
+                  Modifier.heightIn(min = FloatingHeaderGeometry.subtitleHeightDp.dp)
+                      .graphicsLayer { alpha = titleAlpha; translationY = titleOffsetY }
+                      .tokiFaintShadow(shadowAlpha, titleShape, detailChrome = true)
+                      .tokiSolidChromeShadow(titleShape, alreadyShadowed = shadowAlpha > 0.001f)
+                      .clip(titleShape),
+                  contentAlignment = Alignment.CenterStart,
+              ) {
+                  TokiScrollChipBackdrop(
+                      shape = titleShape,
+                      modifier = Modifier.matchParentSize(),
+                      hazeState = hazeState,
+                      strong = strong,
+                      overrideColor = chipContainerColor,
+                      detailEdgeColor = detailEdgeColor,
+                  )
+                  TokiText(
+                      displayName,
+                      modifier = Modifier.padding(horizontal = FloatingHeaderGeometry.titleInsetDp.dp),
+                      fontSize = (14f * compactScale).sp,
+                      lineHeight = (18f * compactScale).sp,
+                      fontWeight = FontWeight.Medium,
+                      color = if (chipContentColor == null) MaterialTheme.colorScheme.onSurfaceVariant else content,
+                      maxLines = 1,
+                      softWrap = false,
+                      overflow = TextOverflow.Ellipsis,
+                  )
+              }
+          }
+      }
     }
 }
 

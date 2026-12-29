@@ -121,6 +121,7 @@ import com.tokimusic.app.ui.components.predictiveBackTranslationX
 import com.tokimusic.app.ui.components.rememberPredictiveBackState
 import com.tokimusic.app.ui.components.FloatingNavBar
 import com.tokimusic.app.ui.components.DockGeometry
+import com.tokimusic.app.ui.components.FloatingHeaderGeometry
 import com.tokimusic.app.ui.components.HeroMotion
 import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.SongActionsSheet
@@ -573,6 +574,7 @@ fun TokiMusicApp(
             playlistId != null -> stringResource(R.string.app_playlist)
             else -> null
         }
+        val detailSubtitle = shortDetailTitle?.let { FloatingHeaderGeometry.subtitle(it, pageTitle) }
         // The player is a second-level page: no top bar, no bottom bar, no
         // rail — but it now carries its own floating back chip (0.1.10: every
         // second-level page gets one). Tab pages (Home / Library)
@@ -701,7 +703,8 @@ fun TokiMusicApp(
         }
         var topBarHeight by remember { mutableStateOf(0.dp) }
         var measuredChrome by remember { mutableStateOf(0.dp) }
-        val topPadding = if (topBarHeight > 0.dp) topBarHeight else statusBarHeight + 64.dp
+        val topPadding = if (topBarHeight > 0.dp) topBarHeight else
+            FloatingHeaderGeometry.unmeasuredHeightDp(statusBarHeight.value, detailSubtitle != null).dp
         val bottomPadding = measuredChrome + contentGap
 
         // Page identity drives the transitions: the player slides up from the
@@ -757,7 +760,7 @@ fun TokiMusicApp(
                                         translationY = -16.dp.toPx() * p
                                     },
                                     title = shortDetailTitle ?: pageTitle,
-                                    subtitle = pageTitle.takeIf { shortDetailTitle != null && it != shortDetailTitle },
+                                    subtitle = detailSubtitle,
                                     onBack = if (searchPageActive) null else onBack,
                                     onHeightMeasured = { topBarHeight = it },
                                     hazeState = hazeState,
@@ -1430,7 +1433,7 @@ fun TokiMusicApp(
                                 Box(
                                     Modifier.align(Alignment.TopCenter)
                                         .fillMaxWidth()
-                                        .height(statusBarHeight + 104.dp)
+                                        .height(topPadding + 40.dp)
                                         .graphicsLayer {
                                             alpha = detailShadowAlpha * (if (pad) 1f else 1f - playerSheetProgress.value)
                                         }
@@ -1448,7 +1451,7 @@ fun TokiMusicApp(
                                     Modifier
                                         .align(Alignment.TopCenter)
                                         .fillMaxWidth()
-                                        .height(statusBarHeight + 64.dp + TokiGlassFade.topFadeExtra)
+                                        .height(topPadding + TokiGlassFade.topFadeExtra)
                                         .graphicsLayer {
                                             alpha = if (pad) 1f else 1f - playerSheetProgress.value
                                         }

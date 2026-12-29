@@ -19,3 +19,6 @@
 ## 2026-12-30 · Codesign icon-only and neutral rim candidate
 
 独立新版 Tokens 同步至 [2026-12-30.1](https://github.com/ichiyotsu/Codesign/blob/686302044f6d086351a58e7d9ce2d71da0765263/tokens/codesign.gaussian-dock.tokens.json)。悬浮导航保持 56/48/4dp 几何，24dp 图标居中，所有手机与 Pad 浮动底栏仅图标，语言名称留给无障碍语义。顶栏、筛选、底栏、MiniPlayer、详情及弹窗复用同一中性色 0.5dp 边缘和 1.5/1dp 阴影，不增加高光、双线，保留 16/32/48dp 渐进真高斯和 100% 纯色。此分支仅构建验证，版本、签名及现有 Release 不变。
+
+
+Codesign 2026-12-30.2（token blob 6521741ef883f90a29b6ab6e1a7269ba60ed5739）：主标题保持 64dp 行、56dp 胶囊，实际名称放在下一行单独 48dp 小标题胶囊（24dp 外边距/14sp）。不存在副标题时不占空间；包含真实名称且自然单行省略，统一量测状态栏、主行、小标题总高度，悬浮分类使用实测 topPadding。

@@ -1,0 +1,16 @@
+package com.tokimusic.app.ui.components
+
+/** Independent primary and small-title rows; the status inset is counted once. */
+internal object FloatingHeaderGeometry {
+    const val primaryRowHeightDp = 64f
+    const val primaryControlHeightDp = 56f
+    const val subtitleHeightDp = 48f
+    const val outerMarginDp = 24f
+    const val titleInsetDp = 16f
+
+    fun subtitle(primary: String, name: String?): String? =
+        name?.trim()?.takeIf { it.isNotEmpty() && it != primary.trim() }
+
+    fun unmeasuredHeightDp(statusInsetDp: Float, hasSubtitle: Boolean): Float =
+        statusInsetDp.coerceAtLeast(0f) + primaryRowHeightDp + if (hasSubtitle) subtitleHeightDp else 0f
+}
