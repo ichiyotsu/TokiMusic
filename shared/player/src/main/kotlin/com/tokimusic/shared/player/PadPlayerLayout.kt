@@ -13,6 +13,29 @@ object PadPlayerLayout {
     fun coverWidthDp(leftInnerWidthDp: Float): Float =
         (leftInnerWidthDp * 0.80f).coerceAtLeast(328f).coerceAtMost(leftInnerWidthDp.coerceAtLeast(0f))
 
+    /**
+     * Measured-window supporting-pane geometry. Keep the normal 5:5 design,
+     * let a narrow viewport reserve at least 264dp for the lyrics, and avoid
+     * an ever-growing artwork/control surface on wide desktop-size windows.
+     * Short windows and large fonts shrink art before controls; the left pane
+     * remains vertically scrollable for accessibility.
+     */
+    fun supportingPaneMetrics(widthDp: Float, heightDp: Float, fontScale: Float = 1f): PadSupportingPaneMetrics {
+        val width = widthDp.coerceAtLeast(0f)
+        val height = heightDp.coerceAtLeast(0f)
+        val inset = if (width < 720f) 16f else 24f
+        val left = (width * .5f).coerceAtLeast(320f)
+            .coerceAtMost(minOf(600f, (width - 264f).coerceAtLeast(0f)))
+        val inner = (left - 2 * inset).coerceAtLeast(0f)
+        val compact = inner < 350f || height < 660f
+        val controls = (inner * .8f).coerceAtLeast(if (compact) 244f else 328f)
+            .coerceAtMost(minOf(inner, 440f))
+        val textExtra = 96f * (fontScale.coerceAtLeast(1f) - 1f)
+        val reserve = (if (compact) 304f else 356f) + textExtra
+        val art = minOf(controls, (height - reserve).coerceAtLeast(96f))
+        return PadSupportingPaneMetrics(left, controls, art, inset, compact)
+    }
+
     fun queueHeightDp(availableHeightDp: Float, shortControls: Boolean): Float {
         val playbackBudget = if (shortControls) 204f else 290f
         return minOf(availableHeightDp * 0.45f, (availableHeightDp - playbackBudget).coerceAtLeast(0f))
@@ -44,6 +67,14 @@ object PadPlayerLayout {
             else -> stage
         }
 }
+
+data class PadSupportingPaneMetrics(
+    val leftWidthDp: Float,
+    val controlsWidthDp: Float,
+    val artworkWidthDp: Float,
+    val sideInsetDp: Float,
+    val compactControls: Boolean,
+)
 
 /** Keep the half reveal while opening or dismissing the full queue on either device. */
 enum class PlayerQueueStage {

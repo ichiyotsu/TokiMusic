@@ -204,6 +204,107 @@ class QqClientTest {
     }
 
     @Test
+    fun manualProfileRetryRenewsCachedSessionOnceWithSameCredential() = runBlocking {
+        loggedIn()
+        settings.qqStrMusicId = "SYNTHETIC_ID"
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json(cgiOk("""{"nickname":"Verified before"}""")))
+        assertTrue(client.checkSession() is QqSessionCheck.Valid)
+        repeat(2) { server.takeRequest() }
+
+        server.enqueue(json("""{"code":0,"req_0":{"code":10006,"data":{}}}"""))
+        server.enqueue(json(cgiOk("""{"session":{"uid":"NEW_UID","sid":"NEW_SID"}}""")))
+        server.enqueue(json(cgiOk("""{"nickname":"Verified again"}""")))
+        val result = client.checkSession(retryProfileOnUnknown = true)
+        assertEquals(QqSessionCheck.Valid(QqProfile("Verified again", null, "123456")), result)
+        val old = server.takeRequest()
+        val handshake = server.takeRequest()
+        val fresh = server.takeRequest()
+        assertEquals("GetSession", JSONObject(handshake.body.readUtf8()).getJSONObject("req_0").getString("method"))
+        assertNull(handshake.getHeader("Cookie"))
+        assertEquals(old.getHeader("Cookie"), fresh.getHeader("Cookie"))
+        assertTrue(fresh.getHeader("Cookie").orEmpty().contains("qqmusic_uin=SYNTHETIC_ID"))
+        val oldComm = JSONObject(old.body.readUtf8()).getJSONObject("comm")
+        val newComm = JSONObject(fresh.body.readUtf8()).getJSONObject("comm")
+        assertEquals("UID123", oldComm.getString("uid"))
+        assertEquals("NEW_UID", newComm.getString("uid"))
+        assertEquals("NEW_SID", newComm.getString("sid"))
+        assertEquals(oldComm.getString("qq"), newComm.getString("qq"))
+        assertEquals(oldComm.getString("authst"), newComm.getString("authst"))
+        assertEquals("KEY123", settings.qqMusicKey)
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test
+    fun repeatedUnknownProfileErrorStopsAfterOneFreshHandshakeAndStaysUnverified() = runBlocking {
+        loggedIn()
+        val unknown = """{"code":0,"req_0":{"code":10006,"data":{}}}"""
+        val expected = QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.Provider, 10006))
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json(unknown))
+        // First attempt already had a fresh session, so no automatic retry.
+        assertEquals(expected, client.checkSession(retryProfileOnUnknown = true))
+        assertEquals(2, server.requestCount)
+        server.enqueue(json(unknown))
+        server.enqueue(json(cgiOk("""{"session":{"uid":"NEXT_UID","sid":"NEXT_SID"}}""")))
+        server.enqueue(json(unknown))
+        assertEquals(expected, client.checkSession(retryProfileOnUnknown = true))
+        assertEquals(5, server.requestCount)
+        assertEquals("KEY123", settings.qqMusicKey)
+    }
+
+    @Test
+    fun manualRetryNeverOverridesExplicitEnvelopeRejection() = runBlocking {
+        loggedIn()
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json(cgiOk("""{"nickname":"Before"}""")))
+        assertTrue(client.checkSession() is QqSessionCheck.Valid)
+        server.enqueue(json("""{"code":10006,"req_0":{"code":0,"data":{"nickname":"Unverified"}}}"""))
+        assertEquals(
+            QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.ProviderEnvelope, 10006)),
+            client.checkSession(retryProfileOnUnknown = true),
+        )
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun manualRetryDoesNotSendProfileWhenFreshHandshakeRejected() = runBlocking {
+        loggedIn()
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json(cgiOk("""{"nickname":"Before"}""")))
+        assertTrue(client.checkSession() is QqSessionCheck.Valid)
+        server.enqueue(json("""{"code":0,"req_0":{"code":10006,"data":{}}}"""))
+        server.enqueue(json("""{"code":0,"req_0":{"code":10006,"data":{"session":{"uid":"REJECTED_UID","sid":"REJECTED_SID"}}}}"""))
+        assertEquals(
+            QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionRequest, 10006)),
+            client.checkSession(retryProfileOnUnknown = true),
+        )
+        assertEquals(4, server.requestCount)
+        assertEquals("KEY123", settings.qqMusicKey)
+    }
+
+    @Test
+    fun manualRetryStopsWhenStoredAccountChangesDuringCheck() = runBlocking {
+        loggedIn()
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json(cgiOk("""{"nickname":"Before"}""")))
+        assertTrue(client.checkSession() is QqSessionCheck.Valid)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                settings.qqMusicId = "654321"
+                settings.qqMusicKey = "NEW_SYNTHETIC_KEY"
+                return json("""{"code":0,"req_0":{"code":10006,"data":{}}}""")
+            }
+        }
+        assertEquals(
+            QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionChanged)),
+            client.checkSession(retryProfileOnUnknown = true),
+        )
+        assertEquals(3, server.requestCount)
+        assertEquals("NEW_SYNTHETIC_KEY", settings.qqMusicKey)
+    }
+
+    @Test
     fun explicitHandshakeRejectionCannotCacheSuccessfulLookingIdentifiers() = runBlocking {
         loggedIn()
         // Outer failure despite nested identifiers.

@@ -12,6 +12,7 @@ import com.tokimusic.app.data.model.qqArtistId
 import com.tokimusic.app.data.model.qqSongId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -630,25 +631,70 @@ class QqClient(
      * Keep the stored identity (including str_musicid) intact. A service error,
      * missing code, invalid response or network interruption is not proof of expiry.
      */
-    suspend fun checkSession(): QqSessionCheck {
-        val credential = storedCredential() ?: return QqSessionCheck.NoCredential
+    private val sessionCheckMutex = Mutex()
+
+    /**
+     * Manual verification may retry a cached session's ambiguous profile response
+     * once using a newly negotiated session and the exact same stored credential.
+     * No retry on an explicit auth/envelope rejection or a freshly negotiated
+     * session's failure; never infer success from playlist metadata.
+     */
+    suspend fun checkSession(retryProfileOnUnknown: Boolean = false): QqSessionCheck = sessionCheckMutex.withLock {
+        val credential = storedCredential() ?: return@withLock QqSessionCheck.NoCredential
+        if (!networkAllowed()) return@withLock QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.Network))
+        val previousSession = cachedSession
+        val first = checkSessionOnce(credential, previousSession)
+        currentCoroutineContext().ensureActive()
+        val ambiguousProfile = first is QqSessionCheck.Unverified &&
+            first.diagnostic.kind == QqSessionDiagnostic.Kind.Provider && first.diagnostic.code == 10006
+        if (!retryProfileOnUnknown || !ambiguousProfile || previousSession == null || !networkAllowed()) {
+            return@withLock first
+        }
+        if (!sameStoredIdentity(credential)) {
+            return@withLock QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionChanged))
+        }
+        // Do not reuse the suspected stale session if the new handshake fails.
+        if (cachedSession == previousSession) cachedSession = null
+        checkSessionOnce(credential, existingSession = null, requireFreshSession = true)
+    }
+
+    private fun sameStoredIdentity(credential: QqCredential): Boolean =
+        storedCredential()?.let {
+            it.musicId == credential.musicId && it.musicKey == credential.musicKey &&
+                it.strMusicId == credential.strMusicId
+        } == true
+
+    private suspend fun checkSessionOnce(
+        credential: QqCredential,
+        existingSession: QqSession?,
+        requireFreshSession: Boolean = false,
+    ): QqSessionCheck {
         val musicId = credential.musicId
         // Separate the optional session handshake from the profile request.
         // An explicit rejection is diagnostic, not an excuse to retry with
         // fabricated/stale identifiers or to mark the account as expired.
         val session = try {
-            cachedSession ?: getSession()
+            existingSession ?: getSession()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: QqSessionRequestRejected) {
             return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionRequest, e.providerCode))
         } catch (e: ApiException) {
             if (e.apiCode != 0) return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionEnvelope, e.apiCode))
+            if (requireFreshSession) return QqSessionCheck.Unverified(
+                if (e.httpCode in 100..599) QqSessionDiagnostic(QqSessionDiagnostic.Kind.Http, e.httpCode)
+                else QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse),
+            )
             null // Existing optional handshake remains best effort on transport failure.
+        } catch (_: java.io.IOException) {
+            if (requireFreshSession) return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.Network))
+            null
         } catch (_: Exception) {
+            if (requireFreshSession) return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse))
             null
         }
-        if (storedCredential()?.let { it.musicId == credential.musicId && it.musicKey == credential.musicKey } != true) {
+        currentCoroutineContext().ensureActive()
+        if (!sameStoredIdentity(credential)) {
             return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionChanged))
         }
         if (session != null) cachedSession = session
@@ -674,7 +720,8 @@ class QqClient(
         } catch (_: Exception) {
             return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.InvalidResponse))
         }
-        if (storedCredential()?.let { it.musicId == credential.musicId && it.musicKey == credential.musicKey } != true) {
+        currentCoroutineContext().ensureActive()
+        if (!sameStoredIdentity(credential)) {
             return QqSessionCheck.Unverified(QqSessionDiagnostic(QqSessionDiagnostic.Kind.SessionChanged))
         }
         val code = resp.optInt("code", Int.MIN_VALUE)
@@ -716,7 +763,7 @@ class QqClient(
     private var cachedSip: List<String>? = null
 
     /** In-memory Android session (GetSession uid/sid, one call per client lifetime). */
-    private var cachedSession: QqSession? = null
+    @Volatile private var cachedSession: QqSession? = null
 
     /** euin 解析的内存缓存（resolveEuin 只探一次；换凭证 / 退出登录时清掉）。 */
     private var euinCacheTried = false

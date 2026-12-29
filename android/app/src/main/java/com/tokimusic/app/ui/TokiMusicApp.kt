@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -1753,16 +1754,20 @@ private fun BottomChrome(
                     .padding(bottom = 16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // Reserve the leading capsule's intrinsic width and give the MiniPlayer
+                    // the remaining window, capped on very wide tablets. The old 60/40
+                    // split could leave virtually no usable lyric/title width at 600dp.
                     if (navVisible) {
-                        Box(Modifier.weight(if (showMiniPlayer) 6f else 1f)) {
-                            Box(Modifier.align(Alignment.CenterStart)) {
-                                NavCapsuleRow(dest, glass, onSelect, localOnly)
-                            }
+                        Box(Modifier.padding(start = 16.dp)) {
+                            NavCapsuleRow(dest, glass, onSelect, localOnly)
                         }
                     }
+                    if (navVisible) Spacer(Modifier.weight(1f))
                     if (showMiniPlayer) {
-                        Box(Modifier.weight(if (navVisible) 4f else 1f)) {
-                            MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger, theme = miniTheme, faintShadow = miniShadow, onSurfaceBounds = onMiniSurfaceBounds, onArtworkBounds = onMiniArtworkBounds)
+                        Box(Modifier.weight(6f), contentAlignment = Alignment.CenterEnd) {
+                            Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                                MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger, theme = miniTheme, faintShadow = miniShadow, onSurfaceBounds = onMiniSurfaceBounds, onArtworkBounds = onMiniArtworkBounds)
+                            }
                         }
                     }
                 }

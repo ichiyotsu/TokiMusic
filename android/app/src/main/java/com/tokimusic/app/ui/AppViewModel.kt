@@ -1876,7 +1876,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!_qqEnabled.value) return@launch
             _qqAuthState.value = AuthState.Unknown
-            val first = qqClient.checkSession()
+            val first = qqClient.checkSession(retryProfileOnUnknown = explicit)
             val result = if (first == QqSessionCheck.Expired) {
                 // The old credential is explicitly dead; try the existing authorized
                 // refresh flow. A successful refresh still needs independent verification.
@@ -1884,7 +1884,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (qqClient.refreshCredential()) {
                     coroutineContext.ensureActive()
                     _qqLoginAccepted.value = true
-                    qqClient.checkSession()
+                    qqClient.checkSession(retryProfileOnUnknown = explicit)
                 } else first
             } else first
             coroutineContext.ensureActive()

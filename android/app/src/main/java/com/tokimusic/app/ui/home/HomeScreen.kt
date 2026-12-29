@@ -224,7 +224,7 @@ fun HomeScreen(
         blockOrder, dailySongs.isNotEmpty(), showRadar, showQqDaily, showQqRadar,
     )
     val mixHasSongs = home.favoriteMix.songs.isNotEmpty()
-    val months = home.retrospectives.filter { it.second.isNotEmpty() }
+    val months = remember(home.retrospectives) { home.retrospectives.filter { it.second.isNotEmpty() }.sortedByDescending { it.first } }
     val hasContent = home.localMode || visibleBlocks.isNotEmpty() || mixHasSongs || months.isNotEmpty()
     val pullState = rememberPullToRefreshState()
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
@@ -599,7 +599,7 @@ private fun LazyListScope.musicMemoryItems(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 items(months, key = { it.first }) { (monthKey, tracks) ->
-                    RetrospectiveCard(monthKey, tracks.size, pad, playlistKnownDuration(tracks)) {
+                    RetrospectiveCard(monthKey, tracks, pad, playlistKnownDuration(tracks)) {
                         onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
                     }
                 }
@@ -835,12 +835,13 @@ private fun LocalGeneratedCard(title: String, count: Int, modifier: Modifier = M
 
 /** Generated monthly artwork. The date is part of the cover, not a second row title. */
 @Composable
-private fun RetrospectiveCard(monthKey: Int, songCount: Int, pad: Boolean, duration: Long?, onClick: () -> Unit) {
+private fun RetrospectiveCard(monthKey: Int, tracks: List<Song>, pad: Boolean, duration: Long?, onClick: () -> Unit) {
     val darkTheme = com.tokimusic.app.ui.theme.LocalDarkTheme.current
     val colors = com.tokimusic.app.player.Retrospective.coverColors(monthKey, darkTheme)
-    MemoryFeatureCard(monthCoverTitle(monthKey), colors, songCount, onClick,
+    val artworkUrls = remember(tracks) { memoryArtworkUrls(tracks) }
+    MemoryFeatureCard(monthCoverTitle(monthKey), colors, tracks.size, onClick,
         description = stringResource(R.string.msg_retrospective_name, com.tokimusic.app.player.Retrospective.monthOf(monthKey)),
-        cardWidth = if (pad) 200.dp else 174.dp, duration = duration)
+        cardWidth = if (pad) 200.dp else 174.dp, duration = duration, artworkUrls = artworkUrls)
 }
 
 /**

@@ -19,18 +19,16 @@ class SourceGateTest {
     )
 
     @Test
-    fun maintenanceForcesQqOffWithoutDisablingOtherSourcesOrLocalFiles() {
-        assertTrue(QqSourceAvailability.underMaintenance)
+    fun qqSourceIsOptInAndDoesNotDisableOtherSourcesOrLocalFiles() {
+        assertFalse(QqSourceAvailability.underMaintenance)
         assertFalse(QqSourceAvailability.effectiveEnabled(false))
-        // A prior saved enabled preference and a new enable attempt are both forced off.
-        val effective = QqSourceAvailability.effectiveEnabled(true)
-        assertFalse(effective)
-        assertFalse(isLocalMode(neteaseEnabled = true, qqEnabled = effective))
-        assertTrue(isLocalMode(neteaseEnabled = false, qqEnabled = effective))
-        assertEquals("源已关闭暂不可用", songBlockedReason(song(MusicSource.QQ), true, effective, false))
-        assertNull(songBlockedReason(song(MusicSource.NETEASE), true, effective, false))
-        assertNull(songBlockedReason(song(MusicSource.LOCAL), false, effective, false))
-        assertNull(songBlockedReason(song(MusicSource.QQ), false, effective, locallyAvailable = true))
+        assertTrue(QqSourceAvailability.effectiveEnabled(true))
+        assertTrue(isLocalMode(neteaseEnabled = false, qqEnabled = QqSourceAvailability.effectiveEnabled(false)))
+        assertFalse(isLocalMode(neteaseEnabled = false, qqEnabled = QqSourceAvailability.effectiveEnabled(true)))
+        assertEquals("源已关闭暂不可用", songBlockedReason(song(MusicSource.QQ), true, false, false))
+        assertNull(songBlockedReason(song(MusicSource.NETEASE), true, false, false))
+        assertNull(songBlockedReason(song(MusicSource.LOCAL), false, false, false))
+        assertNull(songBlockedReason(song(MusicSource.QQ), false, false, locallyAvailable = true))
     }
 
     @Test

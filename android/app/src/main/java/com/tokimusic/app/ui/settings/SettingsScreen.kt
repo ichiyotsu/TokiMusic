@@ -874,12 +874,13 @@ private fun LazyListScope.sourceSections(
                 }
                 } else null,
             ).joinToString("\n").ifBlank { null },
-            onVerify = if (qqLoggedIn && (qqAuthState == AuthState.Offline || qqAuthState == AuthState.Unknown || qqAuthState == AuthState.Expired)) {
+            onVerify = if (qqEnabled && qqLoggedIn) {
                 { vm.refreshQqSession(explicit = true); Unit }
             } else null,
             enabled = qqEnabled,
             localMode = localMode,
             maintenance = QqSourceAvailability.underMaintenance,
+            loginEnabled = qqEnabled,
             onToggle = { onRequestConfirm(SourceConfirm.Toggle(MusicSource.QQ, it)) },
             onLogout = { onRequestConfirm(SourceConfirm.Logout(MusicSource.QQ)) },
             onLogin = onShowQqLogin,
@@ -2093,6 +2094,7 @@ private fun SourceRow(
     diagnosticText: String? = null,
     onVerify: (() -> Unit)? = null,
     maintenance: Boolean = false,
+    loginEnabled: Boolean = true,
 ) {
     MusicSourceCard(
         title = name,
@@ -2142,7 +2144,7 @@ private fun SourceRow(
                 if (onVerify != null) FilledTonalButton(onClick = onVerify, shape = CircleShape) {
                     TokiText(stringResource(R.string.settings_source_session_retry))
                 }
-                if (!loggedIn || expired) FilledTonalButton(onClick = onLogin, shape = CircleShape) {
+                if (!loggedIn || expired) FilledTonalButton(onClick = onLogin, enabled = loginEnabled, shape = CircleShape) {
                     SourceActionIcon(Icons.AutoMirrored.Rounded.Login)
                     TokiText(stringResource(R.string.settings_login))
                 }

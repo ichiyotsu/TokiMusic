@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +24,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.tokimusic.app.data.model.Song
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -136,16 +143,62 @@ private fun FittedMemoryDate(title: AnnotatedString, modifier: Modifier = Modifi
     }
 }
 
+/** A month may only depict covers actually attached to its retained songs.
+ * Missing artwork never creates a synthetic song or repeats a cover. */
+internal fun memoryArtworkUrls(songs: List<Song>): List<String> =
+    songs.asSequence().map { it.picUrl.trim() }.filter { it.isNotEmpty() }
+        .distinct().take(4).toList()
+
+@Composable
+private fun MemoryArtworkMosaic(urls: List<String>, modifier: Modifier = Modifier) {
+    val covers = urls.take(4)
+    if (covers.isEmpty()) return
+    val tile: @Composable (String, Modifier) -> Unit = { url, bounds ->
+        AsyncImage(model = url, contentDescription = null, modifier = bounds, contentScale = ContentScale.Crop)
+    }
+    when (covers.size) {
+        1 -> tile(covers[0], modifier)
+        2 -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            covers.forEach { tile(it, Modifier.weight(1f).fillMaxHeight()) }
+        }
+        3 -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            tile(covers[0], Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                tile(covers[1], Modifier.weight(1f).fillMaxWidth())
+                tile(covers[2], Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+        else -> Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            repeat(2) { row ->
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    repeat(2) { column -> tile(covers[row * 2 + column], Modifier.weight(1f).fillMaxHeight()) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MemoryFeatureArtwork(
     title: AnnotatedString,
     colors: List<Color>,
     modifier: Modifier = Modifier,
     songCount: Int? = null,
+    artworkUrls: List<String> = emptyList(),
 ) {
     Box(modifier.background(Brush.linearGradient(
         colors, start = Offset.Zero, end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     ))) {
+        if (artworkUrls.isNotEmpty()) {
+            MemoryArtworkMosaic(artworkUrls, Modifier.matchParentSize())
+            // Each month's color family unifies the real artwork; keep the Inter
+            // date readable over both bright and dark album art.
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = .58f),
+                .38f to colors.first().copy(alpha = .24f),
+                1f to colors.last().copy(alpha = .72f),
+            )))
+        }
         // Keep the white card title legible over the bright light-mode color families.
         Box(
             Modifier.matchParentSize().background(
@@ -180,11 +233,20 @@ internal fun MemoryDetailCover(color: Color, modifier: Modifier) {
 }
 
 @Composable
+internal fun MonthlyMemoryDetailCover(
+    monthKey: Int, colors: List<Color>, tracks: List<Song>, modifier: Modifier,
+) {
+    val urls = remember(tracks) { memoryArtworkUrls(tracks) }
+    MemoryFeatureArtwork(monthCoverTitle(monthKey), colors, modifier, artworkUrls = urls)
+}
+
+@Composable
 internal fun MemoryFeatureCard(
     title: AnnotatedString, colors: List<Color>, count: Int, onOpen: () -> Unit,
     description: String,
     cardWidth: Dp = 174.dp,
     duration: Long? = null,
+    artworkUrls: List<String> = emptyList(),
 ) {
     val palette = com.tokimusic.app.ui.theme.detailCoverThemeFor(CoverColors(colors.first(), colors.last()),
         lightMode = !LocalDarkTheme.current)
@@ -192,7 +254,7 @@ internal fun MemoryFeatureCard(
         title = description,
         trackCount = count,
         palette = palette, modifier = Modifier.width(cardWidth),
-        artwork = { MemoryFeatureArtwork(title, colors, Modifier.fillMaxSize()) },
+        artwork = { MemoryFeatureArtwork(title, colors, Modifier.fillMaxSize(), artworkUrls = artworkUrls) },
         onOpen = onOpen,
     )
 }

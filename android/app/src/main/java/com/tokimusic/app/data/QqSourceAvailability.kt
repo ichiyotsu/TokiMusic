@@ -1,8 +1,8 @@
 package com.tokimusic.app.data
 
-/** Test.33 maintenance switch: all app entry points share one effective source state. */
+/** Shared source gate. Test reopens opt-in QQ access; the stored preference defaults to off. */
 internal object QqSourceAvailability {
-    const val underMaintenance = true
+    const val underMaintenance = false
 
     fun effectiveEnabled(requested: Boolean): Boolean = requested && !underMaintenance
 }
