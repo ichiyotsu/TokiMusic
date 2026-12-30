@@ -1,0 +1,86 @@
+name: Native renderer fixture retry
+on:
+  push:
+    branches: [work/music-native-fixture-retry2]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tokimusic-debug
+          path: apk
+          run-id: '52712545444'
+          github-token: ${{ github.token }}
+      - name: Start isolated synthetic-only AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/codesign-avd-home"
+          mkdir -p evidence "$ANDROID_AVD_HOME"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager --install 'emulator' 'system-images;android-36;google_apis;x86_64'
+          echo no | avdmanager create avd --force -n codesign-renderer --package 'system-images;android-36;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee evidence/avds.txt
+          grep -Fx codesign-renderer evidence/avds.txt
+          avd="$ANDROID_AVD_HOME/codesign-renderer.avd"
+          test -f "$avd/config.ini"
+          sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.ramSize)=/d' "$avd/config.ini"
+          printf '\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=3072\n' >> "$avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd codesign-renderer -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -partition-size 3072 -no-metrics > evidence/emulator.log 2>&1 &
+          timeout 180s adb wait-for-device
+          for i in $(seq 1 100); do
+            if [[ "$(timeout 10s adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            if [[ "$i" == 100 ]]; then exit 1; fi
+            sleep 3
+          done
+          adb root
+          timeout 45s adb wait-for-device
+          test "$(adb shell id -u | tr -d '\r')" = 0
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          for cmd in iptables ip6tables; do
+            adb shell "$cmd -I OUTPUT 1 ! -o lo -j REJECT"
+            adb shell "$cmd -C OUTPUT ! -o lo -j REJECT"
+          done
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put system screen_off_timeout 600000
+      - name: Render and validate exact shared sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum apk/app-debug.apk | tee evidence/apk.sha256
+          adb install apk/app-debug.apk
+          pkg=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging apk/app-debug.apk | awk -F "\x27" '/^package:/ {print $2}')
+          test -n "$pkg"
+          adb shell am start -W -n "$pkg/com.tokimusic.app.ui.theme.CodesignRendererFixtureActivity" --ei preset 50
+          sleep 8
+          adb exec-out screencap -p > evidence/fixture-50.png
+          python3 -c 'import PIL' || python3 -m pip install Pillow
+          python3 .github/scripts/verify-codesign-renderer-fixture.py evidence/fixture-50.png | tee evidence/pixels.txt
+      - name: Finish
+        if: always()
+        run: adb logcat -d -t 250 > evidence/logcat.txt || true; adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codesign-native-renderer-fixture-retry
+          path: evidence
+          if-no-files-found: warn
