@@ -11,9 +11,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import com.tokimusic.app.ui.theme.tokiChromeRim
-import com.tokimusic.app.data.chromeMaskCoverage
-import com.tokimusic.app.ui.theme.TokiGlassFade
-import com.tokimusic.app.ui.theme.tokiGlassFade
+import com.tokimusic.app.ui.theme.ProvideCodesignBackdrop
+import com.tokimusic.app.ui.theme.recordCodesignPage
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -169,6 +170,7 @@ fun DetailScaffold(
     val floatingDensity = LocalDensity.current
     var floatingHeaderHeight by remember { mutableStateOf(0.dp) }
     val floatingChromeHaze = rememberHazeState()
+    val floatingBackdrop = rememberCodesignBackdrop()
     val visibleFloatingHeaderHeight = if (floatingHeaderHeight > 0.dp) floatingHeaderHeight else 48.dp
     // The full-width pinned category participates in the root mask only when visible.
     // A Pad-local panel is not fullscreen top chrome and retains its existing local treatment.
@@ -375,12 +377,15 @@ fun DetailScaffold(
                 }
             }
         } else {
+            ProvideCodesignBackdrop(floatingChromeHaze, floatingBackdrop) {
             Box(Modifier.fillMaxSize()) {
                 // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().then(
-                        if (floatingHeader != null && showFloatingHeader) Modifier.hazeSource(floatingChromeHaze) else Modifier
+                        if (floatingHeader != null && showFloatingHeader)
+                            Modifier.hazeSource(floatingChromeHaze).recordCodesignPage(floatingBackdrop).background(pageBackground)
+                        else Modifier
                     ),
                     contentPadding = PaddingValues(bottom = bottomPadding),
                 ) {
@@ -409,15 +414,17 @@ fun DetailScaffold(
                 if (showFloatingHeader && floatingHeader != null) {
                     val occupied = floatingHeaderTopPadding + visibleFloatingHeaderHeight
                     // Sibling of the scrolling source and below the actual category row.
-                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .height(occupied + TokiGlassFade.topFadeExtra)
-                        .tokiGlassFade(floatingChromeHaze, fadeFromTop = true, detailChrome = true,
-                            occupiedFraction = chromeMaskCoverage(occupied.value, TokiGlassFade.topFadeExtra.value)))
+                    TokiChromeProgressiveBar(
+                        state = floatingChromeHaze, occupiedHeight = occupied, fadeFromTop = true,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        veil = palette.controls.container,
+                    )
                     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = floatingHeaderTopPadding)
                         .onSizeChanged { floatingHeaderHeight = with(floatingDensity) { it.height.toDp() } }) {
                         floatingHeader()
                     }
                 }
+            }
             }
         }
         }

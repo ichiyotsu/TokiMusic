@@ -45,7 +45,9 @@ val syncTokiUiResources = tasks.register("syncTokiUiResources") {
 
 android {
     namespace = "com.tokimusic.app"
-    compileSdk = 37 // Compose 1.12 / core-ktx 1.19 dependencies require compiling against API 37+
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
         applicationId = "com.tokimusic.test.next"
         // TokiUI Android target is Android 16+ (minSdk 36), same as TokiStudio.
@@ -97,6 +99,9 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.material.color.utilities)
     implementation(libs.haze); implementation(libs.haze.blur)
+    // Exact Canvas renderer composite from Codesign; pinned native Nexio top bar.
+    implementation("com.github.HaoZai000.NexioUI:nexioui:0.2.2")
+    implementation("com.github.HaoZai000.SoftGlass:softglass:0.1.12")
     implementation(libs.coil.compose); implementation(libs.okhttp); implementation(libs.zxing.core)
     // 0.1.20 第 7 项：SAF 目录遍历（DocumentFile）——显式声明，不靠传递依赖。
     implementation(libs.androidx.documentfile)

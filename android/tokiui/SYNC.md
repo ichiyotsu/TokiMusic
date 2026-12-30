@@ -30,3 +30,8 @@ Codesign [2026-12-30.3](https://github.com/ichiyotsu/Codesign/blob/8146bea248e82
 ## Canvas Test.11 · contextual detail and scroll motion candidate
 
 依据 [Codesign 2026-12-30.7](https://github.com/ichiyotsu/Codesign/blob/894d989c13f0e8b58c57636d369363816505e699/tokens/codesign.gaussian-dock.tokens.json)（原样快照）与 TokiCanvas Test.11 概念（作者组合组、真实溢出方向渐隐和区段标题自动切换）作音乐场景原生适配：歌手简介与已取得专辑预览组合，深一层专辑容器与全部入口复用现有专辑页流程，不新增数据请求；专辑段进入悬浮列表时副标题切换，反向滚动恢复歌手名，180/120ms 淡入淡出，减弱动效时关闭动画。作品型横滑列表共享 16dp、最多22%宽度的双向渐隐，仅在有真实隐藏内容时启用，RTL镜像；不改拖拽排序和播放功能。探索筛选仅实际纵向位移期间淡出，160ms后恢复，减少动效时常驻。已有72/56/8dp导航、底部随键盘搜索、四档高斯保留。不发版。
+
+
+## Canvas Test.11 · shared recorded-native Gaussian renderer
+
+Source: [Codesign shared runtime](https://github.com/ichiyotsu/Codesign/tree/0c56896edb5f2ba19916813e377e4d5a85834a01/android/compose-gaussian); byte-identical adapter plus Apache-2.0 renderer subtree originally recorded from Canvas Test.11 tag 2d4694c3c14af9abd57c4458e30f54ac847e4c93 (renderer tree a31a096679eb41cf4b990f09839ec650ec6d0854). License and README preserved in renderer. Native top uses NexioUI 0.2.2; direct SoftGlass 0.1.12 module substituted by exact source composite. Main body, local Explore, Search, phone artist section use real recorded layers; root dock, mini-player, title capsules and bottom progressive use shared single Gaussian plus one veil; top uses native COUI progressive, not full-strength plateau/24dp Haze alpha-mask approximation. Legacy modal/artwork Haze stays isolated. Four visualization presets preserved (100 no backdrop recording). Debug-only synthetic stripes activity validates actual renderer; not included in signed release.

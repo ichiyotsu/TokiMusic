@@ -85,9 +85,10 @@ import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.TokiFloatingFilterChip
-import com.tokimusic.app.data.chromeMaskCoverage
-import com.tokimusic.app.ui.theme.TokiGlassFade
-import com.tokimusic.app.ui.theme.tokiGlassFade
+import com.tokimusic.app.ui.theme.ProvideCodesignBackdrop
+import com.tokimusic.app.ui.theme.recordCodesignPage
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import com.tokimusic.app.ui.theme.tokiPageBackground
 import com.tokimusic.app.ui.theme.tokiChromeGlass
 import com.tokimusic.app.ui.theme.tokiSolidChromeShadow
@@ -134,6 +135,7 @@ internal fun SearchPage(
     LaunchedEffect(topPadding, filterHeight) { onFloatingChromeBottom(topPadding + 8.dp + filterHeight) }
     var editorHeight by remember { mutableStateOf(56.dp) }
     val searchHaze = rememberHazeState()
+    val searchBackdrop = rememberCodesignBackdrop()
     BackHandler(enabled = imeVisible) { keyboard?.hide(); focusManager.clearFocus() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -176,13 +178,14 @@ internal fun SearchPage(
     // The scrolling body fills the page. Start/end content padding gives
     // the controls space without clipping the scroll viewport: results can
     // pass behind the real glass title, scope chips, input and MiniPlayer.
+    ProvideCodesignBackdrop(searchHaze, searchBackdrop) {
     Box(Modifier.fillMaxSize().background(tokiPageBackground()), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             val topContentInset = topPadding + 8.dp + filterHeight
             val bottomContentInset = bottomAnchor + 8.dp + editorHeight
             // An independent source samples the body only. Do not sample the
             // ancestor Haze source containing the controls themselves.
-            Box(Modifier.fillMaxSize().hazeSource(searchHaze).background(tokiPageBackground())) {
+            Box(Modifier.fillMaxSize().hazeSource(searchHaze).recordCodesignPage(searchBackdrop).background(tokiPageBackground())) {
                 if (editingQuery != null) {
                     val visible = suggestionState.takeIf { state ->
                         state.key?.let { it.query == editingQuery && it.filter == filter && it.source == searchSource } == true
@@ -238,10 +241,10 @@ internal fun SearchPage(
                 }
             }
             // The body is the one source; scope labels stay above the full-strength mask.
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .height(topContentInset + TokiGlassFade.topFadeExtra)
-                .tokiGlassFade(searchHaze, fadeFromTop = true,
-                    occupiedFraction = chromeMaskCoverage(topContentInset.value, TokiGlassFade.topFadeExtra.value)))
+            TokiChromeProgressiveBar(
+                state = searchHaze, occupiedHeight = topContentInset, fadeFromTop = true,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
             Row(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp)
                     .padding(horizontal = 16.dp).horizontalScroll(rememberScrollState())
@@ -318,6 +321,7 @@ internal fun SearchPage(
                 )
             }
         }
+    }
     }
 }
 

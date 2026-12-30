@@ -61,9 +61,10 @@ import com.tokimusic.app.ui.components.DiscoverySectionHeader
 import com.tokimusic.app.ui.components.DiscoveryTrackRow
 import com.tokimusic.app.ui.components.DiscoveryTrackTwoRows
 import com.tokimusic.app.ui.components.TokiFloatingFilterChip
-import com.tokimusic.app.data.chromeMaskCoverage
-import com.tokimusic.app.ui.theme.TokiGlassFade
-import com.tokimusic.app.ui.theme.tokiGlassFade
+import com.tokimusic.app.ui.theme.ProvideCodesignBackdrop
+import com.tokimusic.app.ui.theme.recordCodesignPage
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.home.MemoryFeatureCard
 import com.tokimusic.app.ui.home.monthCoverTitle
@@ -204,6 +205,8 @@ fun ExploreScreen(
             // Sample only the sibling scrolling list: the root's hazeSource also
             // contains this filter row and therefore cannot frost its own descendants.
             val filterHaze = rememberHazeState()
+            val filterBackdrop = rememberCodesignBackdrop()
+            ProvideCodesignBackdrop(filterHaze, filterBackdrop) {
             val listState = rememberLazyListState()
             val reduceMotion = LocalReduceMotion.current
             var filterVisible by remember { mutableStateOf(true) }
@@ -219,7 +222,7 @@ fun ExploreScreen(
                 }
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize().hazeSource(filterHaze).background(tokiPageColor()),
+                modifier = Modifier.fillMaxSize().hazeSource(filterHaze).recordCodesignPage(filterBackdrop).background(tokiPageColor()),
                 state = listState,
                 contentPadding = PaddingValues(top = topPadding + 8.dp + filterHeight + 26.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
@@ -364,10 +367,10 @@ fun ExploreScreen(
             }
             // Frost only the scrolling body, below the readable floating filter controls.
             val occupied = topPadding + 8.dp + filterHeight
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .height(occupied + TokiGlassFade.topFadeExtra)
-                .tokiGlassFade(filterHaze, fadeFromTop = true,
-                    occupiedFraction = chromeMaskCoverage(occupied.value, TokiGlassFade.topFadeExtra.value)))
+            TokiChromeProgressiveBar(
+                state = filterHaze, occupiedHeight = occupied, fadeFromTop = true,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
             Box(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp),
             ) {
@@ -393,6 +396,7 @@ fun ExploreScreen(
                     }
                 }
                 }
+            }
             }
         }
     }

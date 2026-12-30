@@ -122,7 +122,6 @@ import com.tokimusic.app.ui.components.rememberPredictiveBackState
 import com.tokimusic.app.ui.components.FloatingNavBar
 import com.tokimusic.app.ui.components.DockGeometry
 import com.tokimusic.app.ui.components.FloatingHeaderGeometry
-import com.tokimusic.app.data.chromeMaskCoverage
 import com.tokimusic.app.ui.components.HeroMotion
 import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.SongActionsSheet
@@ -148,7 +147,10 @@ import androidx.compose.ui.text.font.FontWeight
 import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.theme.ThemePreferences
 import com.tokimusic.app.ui.theme.rememberSystemReduceMotion
-import com.tokimusic.app.ui.theme.TokiGlassFade
+import com.tokimusic.app.ui.theme.LocalCodesignBackdrops
+import com.tokimusic.app.ui.theme.recordCodesignPage
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import com.tokimusic.app.ui.theme.TokiMusicTheme
 import com.tokimusic.app.ui.theme.TokiBlurCapability
 import com.tokimusic.app.ui.theme.TokiMotion
@@ -159,7 +161,6 @@ import com.tokimusic.app.ui.theme.tokiContentChromeStrong
 import com.tokimusic.app.ui.theme.tokiContentGlassMiniPlayer
 import com.tokimusic.app.ui.theme.detailCoverTheme
 import com.tokimusic.app.ui.theme.miniPlayerGlassVeil
-import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.AdaptiveStatusBarIcons
 import com.tokimusic.app.ui.theme.tokiPageBackground
@@ -451,6 +452,7 @@ fun TokiMusicApp(
             }
         }
         val hazeState = rememberHazeState()
+        val canvasBackdrop = rememberCodesignBackdrop()
         val nativeWordLyricKeys by vm.nativeWordLyricKeys.collectAsState()
         val verifiedDownloadKeys by vm.verifiedDownloadBadgeKeys.collectAsState(initial = emptySet())
         val openSongAlbum: (Song) -> Unit = remember(vm) {
@@ -471,6 +473,7 @@ fun TokiMusicApp(
         CompositionLocalProvider(
             LocalOpenSongAlbum provides openSongAlbum,
             LocalPopupBackdrop provides hazeState,
+            LocalCodesignBackdrops provides mapOf(hazeState to canvasBackdrop),
             com.tokimusic.app.ui.components.LocalNativeWordLyricKeys provides nativeWordLyricKeys,
             com.tokimusic.app.ui.components.LocalVerifiedDownloadKeys provides verifiedDownloadKeys,
         ) {
@@ -1042,6 +1045,7 @@ fun TokiMusicApp(
                                         scaleY = (1f - 0.08f * sheetP) * predScale
                                     }
                                     .hazeSource(hazeState)
+                                    .recordCodesignPage(canvasBackdrop)
                                     .background(tokiPageBackground()),
                             ) {
                                 AnimatedContent(
@@ -1439,48 +1443,28 @@ fun TokiMusicApp(
                                     },
                                 )
                             }
-                            if (headerVisible && !localCategoryMaskActive && currentDetailKey != null && currentDetailKey != MIX_PLAYLIST_ROUTE) {
-                                val veil = detailTheme?.container ?: MaterialTheme.colorScheme.surface
-                                Box(
-                                    Modifier.align(Alignment.TopCenter)
-                                        .fillMaxWidth()
-                                        .height(occupiedTopChrome + TokiGlassFade.topFadeExtra)
-                                        .graphicsLayer {
-                                            alpha = detailShadowAlpha * (if (pad) 1f else 1f - playerSheetProgress.value)
-                                        }
-                                        .background(
-                                            Brush.verticalGradient(
-                                                0f to veil.copy(alpha = 0.72f),
-                                                0.54f to veil.copy(alpha = 0.42f),
-                                                1f to veil.copy(alpha = 0f),
-                                            ),
-                                        ),
-                                )
-                            }
                             if (headerVisible && !localCategoryMaskActive) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopCenter)
-                                        .fillMaxWidth()
-                                        .height(occupiedTopChrome + TokiGlassFade.topFadeExtra)
-                                        .graphicsLayer {
-                                            alpha = if (pad) 1f else 1f - playerSheetProgress.value
-                                        }
-                                        .tokiGlassFade(hazeState, fadeFromTop = true, detailChrome = currentDetailKey != null,
-                                            occupiedFraction = chromeMaskCoverage(occupiedTopChrome.value, TokiGlassFade.topFadeExtra.value)),
+                                TokiChromeProgressiveBar(
+                                    state = hazeState,
+                                    occupiedHeight = occupiedTopChrome,
+                                    fadeFromTop = true,
+                                    modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
+                                        alpha = if (pad) 1f else 1f - playerSheetProgress.value
+                                    },
+                                    veil = detailTheme?.container ?: MaterialTheme.colorScheme.surfaceContainer,
                                 )
                             }
-                            // A bounded, mirrored Gaussian mask behind visible bottom chrome.
-                            // Both masks sample the existing content source, not each other's controls.
+                            // A genuine recorded page sample beneath the floating bottom controls.
                             if (chromeVisible && !showSettings && !searchTyping && measuredChrome > 0.dp &&
                                 (bottomNavVisible || playerState.current != null)) {
-                                Box(
-                                    Modifier.align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .height(measuredChrome + TokiGlassFade.topFadeExtra)
-                                        .graphicsLayer { alpha = if (pad) 1f else 1f - playerSheetProgress.value }
-                                        .tokiGlassFade(hazeState, fadeFromTop = false, detailChrome = currentDetailKey != null,
-                                            occupiedFraction = chromeMaskCoverage(measuredChrome.value, TokiGlassFade.topFadeExtra.value)),
+                                TokiChromeProgressiveBar(
+                                    state = hazeState,
+                                    occupiedHeight = measuredChrome,
+                                    fadeFromTop = false,
+                                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
+                                        alpha = if (pad) 1f else 1f - playerSheetProgress.value
+                                    },
+                                    veil = detailTheme?.container ?: MaterialTheme.colorScheme.surfaceContainer,
                                 )
                             }
                             BottomChrome(

@@ -1,6 +1,8 @@
 package com.tokimusic.app.ui.theme
 
 import android.os.Build
+import io.github.ichiyotsu.codesign.blur.CodesignGaussianPreset
+import io.github.ichiyotsu.codesign.blur.codesignGlassSurface
 import com.tokimusic.app.data.GlassVisualization
 import com.tokimusic.app.data.chromeVeilAlpha
 import com.tokimusic.app.data.chromeBlurPreset
@@ -219,6 +221,11 @@ fun Modifier.tokiContentGlassMiniPlayer(
     val dark = LocalDarkTheme.current
     val tint = if (detailChrome) lerp(veil, Color.Black, if (dark) 0.15f else 0.07f) else veil
     val visualization = LocalGlassVisualization.current
+    val backdrop = LocalCodesignBackdrops.current[state]
+    if (backdrop != null) {
+        val alpha = miniPlayerChromeVeilAlpha(visualization, detailChrome, themed = true)
+        return codesignGlassSurface(backdrop, CodesignGaussianPreset(visualization.blurRadiusDp, alpha), tint)
+    }
     return tokiContentGlassStrong(state, detailChrome = detailChrome, fallbackVeil = tint)
         .background(tint.copy(alpha = if (TokiBlurCapability.canSampleInWindow) miniPlayerChromeVeilAlpha(visualization, detailChrome, themed = true) else 1f))
 
@@ -239,7 +246,12 @@ fun Modifier.tokiChromeGlass(
     detailChrome: Boolean = false,
 ): Modifier {
     val veil = veilColor ?: MaterialTheme.colorScheme.surfaceContainer
-    val resolvedAlpha = chromeVeilAlpha(LocalGlassVisualization.current, detailChrome, veilAlpha)
+    val visualization = LocalGlassVisualization.current
+    val resolvedAlpha = chromeVeilAlpha(visualization, detailChrome, veilAlpha)
+    val backdrop = LocalCodesignBackdrops.current[state]
+    if (backdrop != null) {
+        return codesignGlassSurface(backdrop, CodesignGaussianPreset(visualization.blurRadiusDp, resolvedAlpha), veil)
+    }
     return tokiContentGlassStrong(state, detailChrome, fallbackVeil = veil)
         .background(veil.copy(alpha = if (TokiBlurCapability.canSampleInWindow) resolvedAlpha else 1f))
 }

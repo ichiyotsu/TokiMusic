@@ -43,11 +43,11 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "25"
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-37.0 build-tools;37.0.0"
+          packages: "platforms;android-37.2 build-tools;37.0.0"
 
       - name: Regression test the Android signer report parser
         run: bash .github/scripts/test-android-signer-report.sh
@@ -149,11 +149,11 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "25"
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-37.0 build-tools;37.0.0"
+          packages: "platforms;android-37.2 build-tools;37.0.0"
 
       - uses: actions/download-artifact@v4
         with:
