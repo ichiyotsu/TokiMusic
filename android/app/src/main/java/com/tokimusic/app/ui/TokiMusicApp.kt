@@ -149,7 +149,7 @@ import com.tokimusic.app.ui.theme.ThemePreferences
 import com.tokimusic.app.ui.theme.rememberSystemReduceMotion
 import com.tokimusic.app.ui.theme.LocalCodesignBackdrops
 import com.tokimusic.app.ui.theme.recordCodesignPage
-import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveTopBar
 import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import com.tokimusic.app.ui.theme.TokiMusicTheme
 import com.tokimusic.app.ui.theme.TokiBlurCapability
@@ -157,7 +157,7 @@ import com.tokimusic.app.ui.theme.TokiMotion
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import com.tokimusic.app.ui.theme.swipeBackShouldPop
 import com.tokimusic.app.ui.theme.rememberCoverColors
-import com.tokimusic.app.ui.theme.tokiContentChromeStrong
+import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.tokiContentGlassMiniPlayer
 import com.tokimusic.app.ui.theme.detailCoverTheme
 import com.tokimusic.app.ui.theme.miniPlayerGlassVeil
@@ -481,8 +481,11 @@ fun TokiMusicApp(
         val phonePlayerModalHaze = rememberHazeState()
         val capturePhonePlayer = !pad && showPlayer && playerShowMore
         val playerModalHaze = if (capturePhonePlayer) phonePlayerModalHaze else hazeState
-        // 加强档磨砂（第二轮第 1 项）：导航胶囊 + 悬浮标题共用。
-        val barGlass = tokiContentChromeStrong(hazeState)
+        // Match Canvas dock's neutral veil; keep the title/player/detail palettes independent.
+        val dockDark = LocalDarkTheme.current
+        val barGlass = Modifier.tokiChromeGlass(hazeState,
+            veilColor = if (dockDark) Color(0xFF19191D) else Color(0xFFF7F7F8),
+            shape = RoundedCornerShape(50))
 
         val playerState by vm.player.state.collectAsState()
         // 第三轮第 21 项：播放器封面取色提升到这里——外层满屏 Box 用它画
@@ -1444,29 +1447,17 @@ fun TokiMusicApp(
                                 )
                             }
                             if (headerVisible && !localCategoryMaskActive) {
-                                TokiChromeProgressiveBar(
+                                TokiChromeProgressiveTopBar(
                                     state = hazeState,
                                     occupiedHeight = occupiedTopChrome,
-                                    fadeFromTop = true,
                                     modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
                                         alpha = if (pad) 1f else 1f - playerSheetProgress.value
                                     },
                                     veil = detailTheme?.container ?: MaterialTheme.colorScheme.surfaceContainer,
                                 )
                             }
-                            // A genuine recorded page sample beneath the floating bottom controls.
-                            if (chromeVisible && !showSettings && !searchTyping && measuredChrome > 0.dp &&
-                                (bottomNavVisible || playerState.current != null)) {
-                                TokiChromeProgressiveBar(
-                                    state = hazeState,
-                                    occupiedHeight = measuredChrome,
-                                    fadeFromTop = false,
-                                    modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
-                                        alpha = if (pad) 1f else 1f - playerSheetProgress.value
-                                    },
-                                    veil = detailTheme?.container ?: MaterialTheme.colorScheme.surfaceContainer,
-                                )
-                            }
+                            // Only the floating capsules sample the body. The surrounding bottom
+                            // region is deliberately clear; bottomPadding still reserves touch/IME space.
                             BottomChrome(
                                 modifier = Modifier.align(Alignment.BottomCenter),
                                 visible = chromeVisible && !showSettings && !searchTyping,

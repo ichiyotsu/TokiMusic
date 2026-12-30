@@ -13,7 +13,7 @@ import androidx.compose.foundation.border
 import com.tokimusic.app.ui.theme.tokiChromeRim
 import com.tokimusic.app.ui.theme.ProvideCodesignBackdrop
 import com.tokimusic.app.ui.theme.recordCodesignPage
-import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveTopBar
 import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.clickable
@@ -414,8 +414,8 @@ fun DetailScaffold(
                 if (showFloatingHeader && floatingHeader != null) {
                     val occupied = floatingHeaderTopPadding + visibleFloatingHeaderHeight
                     // Sibling of the scrolling source and below the actual category row.
-                    TokiChromeProgressiveBar(
-                        state = floatingChromeHaze, occupiedHeight = occupied, fadeFromTop = true,
+                    TokiChromeProgressiveTopBar(
+                        state = floatingChromeHaze, occupiedHeight = occupied,
                         modifier = Modifier.align(Alignment.TopCenter),
                         veil = palette.controls.container,
                     )

@@ -63,7 +63,7 @@ import com.tokimusic.app.ui.components.DiscoveryTrackTwoRows
 import com.tokimusic.app.ui.components.TokiFloatingFilterChip
 import com.tokimusic.app.ui.theme.ProvideCodesignBackdrop
 import com.tokimusic.app.ui.theme.recordCodesignPage
-import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveTopBar
 import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.home.MemoryFeatureCard
@@ -367,8 +367,8 @@ fun ExploreScreen(
             }
             // Frost only the scrolling body, below the readable floating filter controls.
             val occupied = topPadding + 8.dp + filterHeight
-            TokiChromeProgressiveBar(
-                state = filterHaze, occupiedHeight = occupied, fadeFromTop = true,
+            TokiChromeProgressiveTopBar(
+                state = filterHaze, occupiedHeight = occupied,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             Box(

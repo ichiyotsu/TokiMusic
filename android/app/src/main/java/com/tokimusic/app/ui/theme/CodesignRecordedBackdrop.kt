@@ -35,12 +35,12 @@ internal fun Modifier.recordCodesignPage(backdrop: LayerBackdrop): Modifier =
 
 /** Use the shared native progressive bar, not the old Haze mask's full-strength color plateau.
  * The measured extent includes real status/small-title space. A 12dp edge matches Canvas.
+ * This is deliberately top-only. Bottom floating controls sample within each capsule; surrounding body stays clear.
  */
 @Composable
-internal fun TokiChromeProgressiveBar(
+internal fun TokiChromeProgressiveTopBar(
     state: HazeState,
     occupiedHeight: Dp,
-    fadeFromTop: Boolean,
     modifier: Modifier = Modifier,
     veil: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
@@ -50,7 +50,7 @@ internal fun TokiChromeProgressiveBar(
     if (backdrop == null) {
         // Only legacy unbound sheet surfaces retain a Haze fallback.
         // No opaque layer is piled on top of a successfully recorded backdrop.
-        Box(modifier.fillMaxWidth().height(height).tokiGlassFade(state, fadeFromTop))
+        Box(modifier.fillMaxWidth().height(height).tokiGlassFade(state, fadeFromTop = true))
         return
     }
     CodesignProgressiveBar(
@@ -58,7 +58,7 @@ internal fun TokiChromeProgressiveBar(
         height = height,
         tint = veil,
         modifier = modifier.fillMaxWidth(),
-        edge = if (fadeFromTop) CodesignChromeEdge.Top else CodesignChromeEdge.Bottom,
+        edge = CodesignChromeEdge.Top,
         preset = CodesignGaussianPreset(setting.blurRadiusDp, setting.veilAlpha),
         canSample = TokiBlurCapability.canSampleInWindow,
         detail = false,

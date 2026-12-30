@@ -6,6 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +30,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.ichiyotsu.codesign.blur.CodesignChromeEdge
+import io.github.ichiyotsu.codesign.blur.CodesignDockItem
+import io.github.ichiyotsu.codesign.blur.CodesignIconDock
 import io.github.ichiyotsu.codesign.blur.CodesignGaussianPreset
 import io.github.ichiyotsu.codesign.blur.CodesignProgressiveBar
 import io.github.ichiyotsu.codesign.blur.codesignBackdropSource
@@ -57,11 +68,31 @@ private fun CodesignRendererFixture(percent: Int) {
         CodesignProgressiveBar(source, 160.dp, veil,
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
             edge = CodesignChromeEdge.Top, preset = preset)
-        CodesignProgressiveBar(source, 120.dp, veil,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            edge = CodesignChromeEdge.Bottom, preset = preset)
+        // Bottom region intentionally remains clear outside the clipped dock.
         val shape = RoundedCornerShape(50)
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp)
-            .size(264.dp, 72.dp).clip(shape).codesignGlassSurface(source, preset, veil, shape))
+        val dockGlass = Modifier.clip(shape).codesignGlassSurface(source, preset, veil, shape)
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            CodesignIconDock(
+                items = listOf(
+                    CodesignDockItem(Icons.Rounded.Home, "Home"),
+                    CodesignDockItem(Icons.Rounded.Explore, "Explore"),
+                    CodesignDockItem(Icons.Rounded.LibraryMusic, "Library"),
+                ),
+                selectedIndex = 1,
+                onSelect = {},
+                glass = dockGlass,
+                ink = Color.Black,
+                dark = false,
+                reduceMotion = true,
+                modifier = Modifier.width(208.dp),
+                itemWidth = 64.dp,
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(56.dp).then(dockGlass), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color.Black,
+                    modifier = Modifier.size(24.dp))
+            }
+        }
     }
 }

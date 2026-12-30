@@ -87,7 +87,7 @@ import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.TokiFloatingFilterChip
 import com.tokimusic.app.ui.theme.ProvideCodesignBackdrop
 import com.tokimusic.app.ui.theme.recordCodesignPage
-import com.tokimusic.app.ui.theme.TokiChromeProgressiveBar
+import com.tokimusic.app.ui.theme.TokiChromeProgressiveTopBar
 import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import com.tokimusic.app.ui.theme.tokiPageBackground
 import com.tokimusic.app.ui.theme.tokiChromeGlass
@@ -241,8 +241,8 @@ internal fun SearchPage(
                 }
             }
             // The body is the one source; scope labels stay above the full-strength mask.
-            TokiChromeProgressiveBar(
-                state = searchHaze, occupiedHeight = topContentInset, fadeFromTop = true,
+            TokiChromeProgressiveTopBar(
+                state = searchHaze, occupiedHeight = topContentInset,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             Row(

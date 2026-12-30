@@ -244,13 +244,14 @@ fun Modifier.tokiChromeGlass(
     // Detail and special explicit surfaces preserve their established recipe.
     veilAlpha: Float? = null,
     detailChrome: Boolean = false,
+    shape: Shape = androidx.compose.ui.graphics.RectangleShape,
 ): Modifier {
     val veil = veilColor ?: MaterialTheme.colorScheme.surfaceContainer
     val visualization = LocalGlassVisualization.current
     val resolvedAlpha = chromeVeilAlpha(visualization, detailChrome, veilAlpha)
     val backdrop = LocalCodesignBackdrops.current[state]
     if (backdrop != null) {
-        return codesignGlassSurface(backdrop, CodesignGaussianPreset(visualization.blurRadiusDp, resolvedAlpha), veil)
+        return codesignGlassSurface(backdrop, CodesignGaussianPreset(visualization.blurRadiusDp, resolvedAlpha), veil, shape = shape)
     }
     return tokiContentGlassStrong(state, detailChrome, fallbackVeil = veil)
         .background(veil.copy(alpha = if (TokiBlurCapability.canSampleInWindow) resolvedAlpha else 1f))
