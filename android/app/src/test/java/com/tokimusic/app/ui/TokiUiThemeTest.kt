@@ -72,16 +72,30 @@ class TokiUiThemeTest {
         // 分流——原 assertTrue(solidStroke) 随之反转。
         assertFalse(nav.contains("solidStroke"))
         assertFalse(nav.contains("solidFill"))
-        // Codesign 2026-12-30.1 replaces visual dock labels/tooltips with the
-        // localized accessibility node; icon geometry and selected role remain.
+        // The Music adapter now delegates to the exact Codesign/Canvas
+        // icon-only dock. Assert its actual shared implementation, not the
+        // retired Music-local layout. A transient held label is intentional.
         assertFalse(nav.contains("PlainTooltip"))
         assertFalse(nav.contains("TokiLongPressLabel"))
         assertFalse(nav.contains("horizontalLabels"))
         assertFalse(nav.contains("renderLabel"))
-        assertTrue(nav.contains("contentDescription = label"))
-        assertTrue(nav.contains("entryLabel(entry)"))
-        assertTrue(nav.contains("DockGeometry.iconSize.dp"))
-        assertTrue(nav.contains("role = Role.Tab"))
+        assertTrue(nav.contains("CodesignIconDock("))
+        assertTrue(nav.contains("CodesignDockItem(entry.icon, stringResource(entry.label))"))
+        val dock = File("../tokiui/src/main/kotlin/io/github/ichiyotsu/codesign/blur/CodesignIconDock.kt").readText()
+        assertTrue(dock.contains("contentDescription = item.label"))
+        assertTrue(dock.contains("this.selected = selected"))
+        assertTrue(dock.contains("Modifier.size(24.dp)"))
+        assertTrue(dock.contains("role = Role.Tab"))
+        assertTrue(dock.contains("indication = null"))
+        assertTrue(dock.contains("if (labelVisible && held && !dragging)"))
+        assertTrue(dock.contains("Box(Modifier.matchParentSize().then(glass))"))
+        assertTrue(dock.contains("translationX = (slot - .5f)"))
+        val app = File("src/main/java/com/tokimusic/app/ui/TokiMusicApp.kt").readText()
+        val recorded = File("src/main/java/com/tokimusic/app/ui/theme/CodesignRecordedBackdrop.kt").readText()
+        assertTrue(app.contains("TokiChromeProgressiveTopBar("))
+        assertFalse(app.contains("fadeFromTop = false"))
+        assertTrue(recorded.contains("edge = CodesignChromeEdge.Top"))
+        assertFalse(recorded.contains("CodesignChromeEdge.Bottom"))
         assertFalse(File("src/main/java/com/tokimusic/app/ui/theme/AppTypeface.kt").readText().contains("Font(R.font")) // 第 7 项系统字体
         assertFalse(File("src/main/java/com/tokimusic/app/ui/theme/Shape.kt").exists())
         // TokiStudio 0.1.10 alignment: always-on header frost, emphasized
@@ -97,7 +111,7 @@ class TokiUiThemeTest {
         assertFalse(header.contains("overlapped"))
         assertFalse(header.contains("headerScrollOffset"))
         assertTrue(nav.contains("TokiSideActionButton"))
-        assertTrue(nav.contains("clipRect"))
+        assertTrue(nav.contains(".clip(shape).then(glass).tokiChromeRim(shape)"))
         assertFalse(File("src/main/java/com/tokimusic/app/ui/HeaderScroll.kt").readText().contains("headerScrollOffset"))
     }
 
