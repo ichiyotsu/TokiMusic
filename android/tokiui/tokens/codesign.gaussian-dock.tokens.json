@@ -1,9 +1,9 @@
 {
   "name": "Codesign Gaussian Dock",
-  "specRevision": "2026-12-30.3",
+  "specRevision": "2026-12-30.7",
   "schemaVersion": 1,
   "baseTokens": "codesign.beta.022.tokens.json",
-  "status": "standard; global icon-only bottom docks and subdued neutral rim; existing releases unchanged until updated",
+  "status": "standard; icon-only resting docks, contextual hold labels and subdued neutral rim; existing releases unchanged until updated",
   "scope": [
     "android-phone",
     "android-tablet"
@@ -22,7 +22,7 @@
         "systemAdditionDp": 2,
         "minimumDp": 22
       },
-      "widthPolicy": "intrinsic centered dock based on nominal 64dp per item, actual available width and independent side controls; preserve >=48dp touch width; use adaptive padding or rail in narrow/large windows",
+      "widthPolicy": "center measured dock plus independent trailing action as one group; nominal 64dp per item; preserve >=48dp touch width; adapt margin or rail for narrow/large windows",
       "contentPadding": "measured occupied height + safe bottom inset + content gap; 120dp upstream reference only",
       "semantics": "single selected destination; clear a11y role; click commits once, drag preview commits only on release, cancelled drag restores previous selection, external navigation syncs visual without re-emitting",
       "visual": "single continuous capsule, moving inset selected pill, centered 24dp icons only; no printed dock labels; action docks have no selected pill",
@@ -39,11 +39,14 @@
         "reduceMotion": "instant correct state; no transient blur or scale"
       },
       "meltBetweenIndependentControls": false,
-      "labelVisibility": "none; localized labels in accessibility semantics only",
+      "labelVisibility": "none at rest; transient contextual hold label from localized accessibility name; see holdLabel",
       "nominalItemWidth": 64,
       "sideAction": {
         "height": 56,
-        "gap": 8
+        "gap": 8,
+        "placement": "immediately trailing the primary dock (right in LTR, mirrored in RTL), vertical center aligned",
+        "groupAlignment": "center the measured main dock + 8dp gap + independent action together in available safe width",
+        "layout": "not a destination; does not participate in the selected slider; never separately pin to screen edge"
       },
       "pressStretch": {
         "horizontalMax": 1.1,
@@ -51,6 +54,23 @@
         "restingLayoutUnaffected": true,
         "settleDamping": 0.98,
         "reducedMotion": "no decorative stretch or bounce"
+      },
+      "routeVisibility": {
+        "primaryDock": "visible only on routes explicitly classified as main navigation",
+        "topLevelNonDock": "dedicated full-page settings/profile/personal or analogous route may be top-level but outside dock destinations; hide entire primary dock and independent action",
+        "detail": "full-page settings/details/other overlays hide main dock when their route contract requires; their own chrome is independent",
+        "preserve": "return restores prior selected destination, state and scroll; do not manufacture a dock selection for an independent route",
+        "scope": "route intent, not page name; existing real tab destinations may retain dock if product explicitly defines them there; wide-window rail follows same route policy"
+      },
+      "selectionContinuity": {
+        "stateOwner": "one authoritative visual selection animation driven by measured item bounds and authoritative route/preview state",
+        "visualLayerCount": 1,
+        "perItemSelectionBackground": false,
+        "staleAnimation": "cancel or supersede obsolete animations/settle and ripple before retargeting from current rendered offset and size; old callbacks cannot override newer route/gesture",
+        "pressFeedback": "clear old transient indication on target change, cancel or route replacement; do not accumulate ghost highlight, use independent transient press feedback only",
+        "externalNavigation": "sync to current selected route without reemitting click/drag or jumping to stale target",
+        "cancel": "cancel preview -> continue from current rendered position to authoritative selected route once",
+        "accessibility": "retain role, selected state, focus, localized content description and >=48dp hit targets; reduced motion direct current destination visual"
       }
     },
     "material": {
@@ -141,14 +161,195 @@
         "collisionPolicy": "coordinate other visible category filters; measure occupied height once; no duplicate system inset; underlying content scrolls behind",
         "semantics": "full actual name in content and a11y; one visual line ellipsis",
         "overflow": "fade at clipped edge, slow horizontal marquee only on overflow; delay and pause between iterations; static truncate/fade under reduce motion; keep full text for accessibility"
+      },
+      "browsingFilterFade": {
+        "exitMs": 120,
+        "revealDelayMs": 160,
+        "enterMs": 220,
+        "trigger": "actual vertical content movement only; excludes pinned detail subtitle and horizontal scrolling",
+        "layout": "keep reserved chrome extent; avoid invisible input interception. Pull-to-refresh offset derived from actual chrome.",
+        "reducedMotion": "direct visibility"
       }
+    },
+    "holdLabel": {
+      "scope": [
+        "iconOnlyNavigation",
+        "iconOnlyHeaderActions",
+        "iconOnlyActionDock",
+        "iconOnlyToolbar"
+      ],
+      "trigger": "system long-press timeout (ViewConfiguration); pointer remains within touch slop; no fixed app-specific timer",
+      "restingVisibility": "none; one transient label at a time",
+      "geometry": {
+        "heightMin": 36,
+        "horizontalPadding": 12,
+        "verticalPadding": 8,
+        "anchorGap": 8,
+        "safeEdge": 16,
+        "corner": "fully-rounded capsule"
+      },
+      "type": {
+        "fontSp": 14,
+        "lineHeightSp": 18,
+        "weight": "medium"
+      },
+      "surface": {
+        "role": "surface/onSurface",
+        "opacity": 1,
+        "contrastMin": 4.5,
+        "rim": "shared neutral rim",
+        "backgroundCapture": false
+      },
+      "placement": "above bottom actions; below top actions; choose safe alternate side or clamp horizontally; mirror RTL; never cover system or IME insets",
+      "text": "localized action/destination name identical to accessibility name; allow wrapping for long translations/large fonts; no technical symbol-only text",
+      "interaction": {
+        "shortPress": "original click commits exactly once",
+        "longPress": "label appears only while held; recognized hold consumes release; no click",
+        "dismiss": [
+          "release",
+          "cancel",
+          "leave touch slop",
+          "begin drag",
+          "navigation",
+          "anchor removed",
+          "focus/lifecycle loss"
+        ],
+        "existingLongPress": "existing semantic/functional long action takes precedence; never replace or intercept it",
+        "dockDrag": "integrate into existing drag recognizer; drag suppresses label and keeps original release semantics",
+        "popup": "non-focusable, no pointer interception or layout displacement"
+      },
+      "accessibility": {
+        "preserveContentDescription": true,
+        "keyboardFocus": "focus/hover tooltip when appropriate; Enter/Space keeps original action; Escape/blur hide",
+        "screenReader": "keep semantic label and existing actions, avoid duplicate spoken tooltip and never require hold"
+      },
+      "reduceMotion": "immediate show/hide; no decoration or bounce",
+      "performance": "compose only visible label; no periodic work or new backdrop capture"
+    },
+    "predictiveBack": {
+      "scope": "Android secondary/tertiary screens, detail morph, transient surfaces; preserve actual native back navigation",
+      "reference": {
+        "app": "TokiCanvas preview-Test.8",
+        "commit": "14081dedd4014aeac7546d22edf2674c3bc899b7",
+        "library": "NexioUI 0.2.2",
+        "appAdapter": "NexioNavStack with stable routeKey, Push/Pop direction, lastPopped, mainTransition/pageTransition, NavTransitionConfig.Default",
+        "androidHandler": "AndroidX navigationevent-compose NavigationBackHandler; same remembered state",
+        "sourceProgress": "horizontal travel / current window width (edge-aware), clamp 0..1; null outside gesture",
+        "visualLowPassAlpha": 0.24,
+        "enterMs": 600,
+        "exitMs": 320,
+        "underlayerParallax": 0.24,
+        "scrimPeakAlpha": 0.42,
+        "minGestureSettleMs": 100,
+        "minGestureRestoreMs": 200,
+        "enterEasing": "OobeQuartOutSoftStartEasing",
+        "exitEasing": "SecondaryPageExitEasing",
+        "physicalCornerFallbackDp": 20,
+        "cornerNote": "Canvas uses actual WindowMetrics rounded corners when available on API31+; 20dp fallback for its own morph/nav host"
+      },
+      "platform": {
+        "backInvocationApi": 33,
+        "customProgressApiMin": 34,
+        "systemOptIn": "enableOnBackInvokedCallback=true with AndroidX-compatible dispatch; no legacy key interception",
+        "noProgress": "regular back once via the same dispatch; never fake a progress stream",
+        "root": "delegate to system"
+      },
+      "gesture": {
+        "ownership": "one active back owner (top overlay/morph or top route); no duplicate interceptors",
+        "commit": "system completion pops exactly once, keeps outgoing layer until settle",
+        "cancel": "no pop; restore current route and main transition from current progress; if already committed outgoing layer was interrupted, finish its exit without popping again",
+        "reversal": "resume from captured current progress, not from a preset endpoint; RTL and both edges follow native semantics"
+      },
+      "performance": "keep stable route and saveable state; freeze/draw-skip hidden layers; only reveal direct lower layer; no underlying clicks during preview; preserve content and scroll position",
+      "reduceMotion": "Codesign extension: disable follow-preview and nonessential motion, retain single back action/system policy; app must map OS/user preference; not an assertion NexioUI does this automatically",
+      "sources": {
+        "canvas": "https://github.com/ichiyotsu/TokiCanvas/blob/preview-Test.8/app/src/main/java/com/nexio/pixiv/ui/NexioPixivApp.kt",
+        "manifest": "https://github.com/ichiyotsu/TokiCanvas/blob/preview-Test.8/app/src/main/AndroidManifest.xml",
+        "dependency": "https://github.com/ichiyotsu/TokiCanvas/blob/preview-Test.8/gradle/libs.versions.toml",
+        "stack": "https://github.com/HaoZai000/NexioUI/blob/0.2.2/nexioui/src/commonMain/kotlin/com/haooz/nexioui/navstack/NexioNavStack.kt",
+        "config": "https://github.com/HaoZai000/NexioUI/blob/0.2.2/nexioui/src/commonMain/kotlin/com/haooz/nexioui/navstack/NavTransitionConfig.kt",
+        "state": "https://github.com/HaoZai000/NexioUI/blob/0.2.2/nexioui/src/commonMain/kotlin/com/haooz/nexioui/navstack/NavTransitionState.kt",
+        "back": "https://github.com/HaoZai000/NexioUI/blob/0.2.2/nexioui/src/commonMain/kotlin/com/haooz/nexioui/navigationback/NavigationBack.kt",
+        "android": "https://github.com/HaoZai000/NexioUI/blob/0.2.2/nexioui/src/androidMain/kotlin/com/haooz/nexioui/navigationback/NavigationBack.android.kt",
+        "platform": "https://developer.android.com/about/versions/14/features/predictive-back"
+      }
+    },
+    "modal": {
+      "layering": {
+        "owner": "single root modal host or equivalent platform modal window",
+        "order": "system UI/IME as applicable > active modal > page chrome including primary dock, rail, independent action, local top bars and morph > content",
+        "scrim": "full modal window viewport including underlying chrome",
+        "input": "active modal owns hit testing/focus/back and accessibility; underlying chrome is not interactive/focusable; no touch through, no duplicate back",
+        "nested": "topmost modal only; dismiss topmost once; next modal or route restored with preserved state",
+        "anchor": "anchor bounds can locate contextual content; modal rendering must escape local dock/morph clipping and z-order"
+      },
+      "text": {
+        "alignment": "Start (left LTR, right RTL); title, description/summary and body including paragraphs and lists",
+        "buttonAlignment": "existing group/style rules; text Start does not alter action placement or destructive emphasis",
+        "allowCenteredExceptions": false
+      },
+      "reducedMotion": "preserve layer precedence and modal focus without decorative transition",
+      "dockTransition": {
+        "scope": "root modal open/close only; keep ordinary route dock motion and player transitions unchanged",
+        "hideGeometryMs": 560,
+        "showGeometryMs": 260,
+        "hideBlurMs": 240,
+        "showBlurMs": 260,
+        "exitScale": 0.72,
+        "interaction": "top modal owns input immediately; hide primary dock and trailing independent action; restore after last modal closes",
+        "reducedMotion": "instant correct modal/dock state"
+      }
+    },
+    "detailContent": {
+      "group": {
+        "outerInsetDp": 8,
+        "outerGapDp": 10,
+        "nestedInsetDp": 8,
+        "nestedGapDp": 8,
+        "nestedRadiusReductionDp": 8,
+        "nestedRadiusMinDp": 12,
+        "inlineActionMinWidthDp": 260,
+        "inlineFontScalePolicy": "multiply by max(1,fontScale); otherwise new row",
+        "allVisualHeightMinDp": 32,
+        "actionTouchTargetMinDp": 48,
+        "structure": "identity + optional independent inline intro/primary action; optional nested previews + all; optional existing comments/full-width footer; actual data only"
+      },
+      "overflow": {
+        "edgeWidthDp": 16,
+        "maxEdgeViewportFraction": 0.22,
+        "leading": "canScrollBackward",
+        "trailing": "canScrollForward",
+        "rtlMirror": true,
+        "mask": "local alpha mask only when overflow; retain hit testing, semantics and image transition"
+      },
+      "sectionSubtitle": {
+        "boundary": "measured lower edge of independent floating subtitle; stable section heading key and recycled header fallback from visible section keys",
+        "requiresSection": true,
+        "restore": "restore entity title scrolling back; no section means no change",
+        "enterMs": 180,
+        "exitMs": 120,
+        "reducedMotion": "instant only replace subtitle text",
+        "headerVisibility": "pinned; never apply browsing filter hide"
+      }
+    },
+    "search": {
+      "field": "floating bottom capsule; navigationBars union ime safe inset once",
+      "suggestions": "above field, preserve search results and query/scope",
+      "dropdown": "anchored shared Gaussian; prefer below then above when room constrained; clip/scroll within safe viewport; checked selection, no permanent row fill/caret",
+      "accessibility": "keep labels and independent keyboard focus; RTL, large font and Pad adaptation"
     }
   },
   "sources": {
     "navigation": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/PexiovBottomBar.kt",
     "selection": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/PexiovLiquidBottomBar.kt",
     "motion": "https://github.com/Rinrroy/Pexiov/blob/v1.7.0.1/app/src/main/java/com/nexio/pixiv/ui/components/DockMotion.kt",
-    "geometry": "https://github.com/ichiyotsu/TokiMusic/blob/0.2.2/android/app/src/main/java/com/tokimusic/app/ui/components/FloatingNavBar.kt"
+    "geometry": "https://github.com/ichiyotsu/TokiMusic/blob/0.2.2/android/app/src/main/java/com/tokimusic/app/ui/components/FloatingNavBar.kt",
+    "canvasDetail": "https://github.com/ichiyotsu/TokiCanvas/blob/2d4694c3c14af9abd57c4458e30f54ac847e4c93/app/src/main/java/com/nexio/pixiv/ui/screens/DetailScreen.kt",
+    "canvasDetailPresentation": "https://github.com/ichiyotsu/TokiCanvas/blob/2d4694c3c14af9abd57c4458e30f54ac847e4c93/app/src/main/java/com/nexio/pixiv/ui/screens/DetailAuthorPresentation.kt",
+    "canvasHeader": "https://github.com/ichiyotsu/TokiCanvas/blob/2d4694c3c14af9abd57c4458e30f54ac847e4c93/app/src/main/java/com/nexio/pixiv/ui/components/CodesignChrome.kt",
+    "canvasFilterFade": "https://github.com/ichiyotsu/TokiCanvas/blob/2d4694c3c14af9abd57c4458e30f54ac847e4c93/app/src/main/java/com/nexio/pixiv/ui/components/CodesignFilterScrollFade.kt",
+    "canvasModalDock": "https://github.com/ichiyotsu/TokiCanvas/blob/2d4694c3c14af9abd57c4458e30f54ac847e4c93/app/src/main/java/com/nexio/pixiv/ui/components/DockMotion.kt",
+    "canvasSearch": "https://github.com/ichiyotsu/TokiCanvas/blob/2d4694c3c14af9abd57c4458e30f54ac847e4c93/app/src/main/java/com/nexio/pixiv/ui/screens/SearchScreen.kt"
   },
   "releasePolicy": "unchanged; Test only latest release, no Test announcement, stable announcements retained"
 }

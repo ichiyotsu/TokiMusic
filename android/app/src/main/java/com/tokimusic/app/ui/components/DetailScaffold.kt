@@ -132,6 +132,7 @@ fun DetailScaffold(
     floatingHeader: (@Composable () -> Unit)? = null,
     floatingHeaderTopPadding: Dp = 0.dp,
     onFloatingChromeBottom: (Dp) -> Unit = {},
+    onPinnedSectionVisible: (Boolean) -> Unit = {},
     // 2026-12-11 第 2 项：列表开始滚动时回调（行内展开的长按操作区
     // 随滚动收起）；调用方传收起动作，空实现 = 不收。
     onListScrolling: () -> Unit = {},
@@ -176,6 +177,7 @@ fun DetailScaffold(
             floatingHeaderTopPadding + visibleFloatingHeaderHeight else 0.dp)
     }
     LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
+    LaunchedEffect(showFloatingHeader) { onPinnedSectionVisible(showFloatingHeader) }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (scrolling) onListScrolling()

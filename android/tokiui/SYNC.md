@@ -25,3 +25,8 @@ Codesign 2026-12-30.2（token blob 6521741ef883f90a29b6ab6e1a7269ba60ed5739）�
 
 
 Codesign [2026-12-30.3](https://github.com/ichiyotsu/Codesign/blob/8146bea248e820422dfa5eed8b66a783c3a7b0bd/tokens/codesign.gaussian-dock.tokens.json)：恢复正式版实际导航几何，72dp 外壳、56dp 选中块、8dp 四边内距、64dp 名义项宽，独立搜索56dp/8dp；按压拉伸不改变量测和触控区域（X≤1.10/Y≤1.08，减少动效无装饰动画）。主/副标题、探索/搜索实际分类及显示中的歌手悬浮分类报告实测最末边，顶部/底部 Gaussian mask 满强度至该边，再24dp平滑渐隐；艺术封面独立处理。详情副标题仅真实溢出才缓慢 marquee，显示区域淡边和减少动效静态，完整文本不变。候选 CI，仅构建验证，不发布。
+
+
+## Canvas Test.11 · contextual detail and scroll motion candidate
+
+依据 [Codesign 2026-12-30.7](https://github.com/ichiyotsu/Codesign/blob/894d989c13f0e8b58c57636d369363816505e699/tokens/codesign.gaussian-dock.tokens.json)（原样快照）与 TokiCanvas Test.11 概念（作者组合组、真实溢出方向渐隐和区段标题自动切换）作音乐场景原生适配：歌手简介与已取得专辑预览组合，深一层专辑容器与全部入口复用现有专辑页流程，不新增数据请求；专辑段进入悬浮列表时副标题切换，反向滚动恢复歌手名，180/120ms 淡入淡出，减弱动效时关闭动画。作品型横滑列表共享 16dp、最多22%宽度的双向渐隐，仅在有真实隐藏内容时启用，RTL镜像；不改拖拽排序和播放功能。探索筛选仅实际纵向位移期间淡出，160ms后恢复，减少动效时常驻。已有72/56/8dp导航、底部随键盘搜索、四档高斯保留。不发版。

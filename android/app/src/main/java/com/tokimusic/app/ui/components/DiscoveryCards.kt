@@ -3,7 +3,6 @@ package com.tokimusic.app.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +64,7 @@ internal fun DiscoveryArtwork(url: String, modifier: Modifier = Modifier, tint: 
 /** Wide horizontally scrolling real-track cards with a separate round play action. */
 @Composable
 internal fun DiscoveryTrackRow(songs: List<Song>, pad: Boolean, showSourceBadge: Boolean = false, onPlay: (Int) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(songs) { index, song ->
             DiscoveryTrackCard(song, if (pad) 190.dp else 160.dp, showSourceBadge, onPlay = { onPlay(index) })
         }
@@ -75,7 +74,7 @@ internal fun DiscoveryTrackRow(songs: List<Song>, pad: Boolean, showSourceBadge:
 /** Two rows sharing a horizontal scroll; preserve the original playback queue index. */
 @Composable
 internal fun DiscoveryTrackTwoRows(songs: List<Song>, pad: Boolean, showSourceBadge: Boolean = false, onPlay: (Int) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(songs.chunked(2)) { columnIndex, column ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 column.forEachIndexed { offset, song ->
@@ -119,7 +118,7 @@ private fun DiscoveryTrackCard(song: Song, width: Dp, showSourceBadge: Boolean, 
 @Composable
 internal fun DiscoverySpeedDial(songs: List<Song>, pad: Boolean, onPlay: (Int) -> Unit) {
     val groups = songs.chunked(3)
-    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(groups) { groupIndex, group ->
             val cardWidth = if (pad) 190.dp else 158.dp
             val cardHeight = if (pad) 190.dp else 166.dp
@@ -169,7 +168,7 @@ internal fun DiscoverySpeedDial(songs: List<Song>, pad: Boolean, onPlay: (Int) -
 @Composable
 internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, record: Boolean, showSourceBadge: Boolean = false,
     durationProvider: (suspend (Playlist) -> Long?)? = null, onOpen: (Long) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(playlists) { _, playlist ->
             val totalDuration by produceState<Long?>(null, playlist.id, playlist.source, playlist.trackCount) {
                 value = null
@@ -191,7 +190,7 @@ internal fun DiscoveryPlaylistRows(
     playlists: List<Playlist>, pad: Boolean, rows: Int = 2, showSourceBadge: Boolean = false,
     durationProvider: (suspend (Playlist) -> Long?)? = null, onOpen: (Long) -> Unit,
 ) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(playlists.chunked(rows)) { _, column ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 column.forEach { playlist ->
@@ -218,7 +217,7 @@ internal fun DiscoveryRelaxMixRow(
     playlists: List<Playlist>, details: Map<Long, List<Song>>, pad: Boolean,
     showSourceBadge: Boolean, onOpen: (Long) -> Unit,
 ) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(playlists) { _, playlist ->
             val tracks = details[playlist.id].orEmpty()
             val duration = tracks.takeIf { it.isNotEmpty() && it.size == playlist.trackCount && it.all { song -> song.durationMs > 0 } }

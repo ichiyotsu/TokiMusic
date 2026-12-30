@@ -328,12 +328,21 @@ fun OverlayTitleHeader(
                       overrideColor = chipContainerColor,
                       detailEdgeColor = detailEdgeColor,
                   )
-                  FloatingSubtitleMarquee(
-                      displayName,
-                      compactScale = compactScale,
-                      color = if (chipContentColor == null) MaterialTheme.colorScheme.onSurfaceVariant else content,
-                      reduceMotion = reduceMotion,
-                  )
+                  AnimatedContent(
+                      targetState = displayName,
+                      transitionSpec = {
+                          if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                          else fadeIn(androidx.compose.animation.core.tween(180)) togetherWith
+                              fadeOut(androidx.compose.animation.core.tween(120))
+                      },
+                      label = "detail-section-subtitle",
+                  ) { name ->
+                      FloatingSubtitleMarquee(
+                          name, compactScale = compactScale,
+                          color = if (chipContentColor == null) MaterialTheme.colorScheme.onSurfaceVariant else content,
+                          reduceMotion = reduceMotion,
+                      )
+                  }
               }
           }
       }

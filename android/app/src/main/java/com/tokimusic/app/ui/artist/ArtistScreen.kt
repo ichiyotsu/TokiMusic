@@ -1,10 +1,14 @@
 package com.tokimusic.app.ui.artist
 
+import com.tokimusic.app.ui.components.OverflowFadeRow
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import coil.compose.AsyncImage
 import com.tokimusic.app.data.model.Album
 import androidx.compose.ui.res.stringResource
@@ -194,7 +198,7 @@ fun ArtistScreen(
     val artistFallbackTitle = stringResource(R.string.artist_title)
     val artistDisplayName = a?.name?.takeIf { it.isNotBlank() } ?: artistFallbackTitle
     LaunchedEffect(a?.name, artistDisplayName) {
-        onTitle(artistDisplayName)
+        // The dedicated section-title effect below owns floating title updates.
         // 本轮（0124）第 13 项：歌手页浏览记入口味训练信号。
         a?.name?.takeIf { it.isNotBlank() }?.let { vm.recordArtistView(it) }
     }
@@ -250,7 +254,18 @@ fun ArtistScreen(
     val listenedCount = allSongs.count { it.id in listenedIds }
     val totalCount = if ((a?.musicSize ?: 0) > 0) a!!.musicSize else allSongs.size
     val totalMs = remember(allSongs) { allSongs.sumOf { it.durationMs.coerceAtLeast(0L) } }
-    var section by remember { mutableStateOf(ArtistSection.Songs) }
+    var section by remember(artistId, qqMid) { mutableStateOf(ArtistSection.Songs) }
+    var sectionPinned by remember(artistId, qqMid) { mutableStateOf(false) }
+    val albumSectionLabel = stringResource(R.string.artist_albums_tab)
+    LaunchedEffect(artistDisplayName, sectionPinned, section, albums.isNotEmpty()) {
+        onTitle(artistSectionSubtitle(artistDisplayName, albumSectionLabel, sectionPinned,
+            section == ArtistSection.Albums && albums.isNotEmpty()))
+    }
+    val openArtistAlbum: (Album) -> Unit = { album ->
+        if (isQq) {
+            if (album.mid.isNotBlank()) onOpenQqAlbum(album.mid)
+        } else onOpenAlbum(album.id)
+    }
     // 本轮（0136）第 7 条：「歌曲 x/x · 专辑」pill 行一份两用——
     // 流内是列表第一项，滚过它之后同一份内容作悬浮替身钉在顶栏
     // 下方（DetailScaffold 的 floatingHeader 机制，Pad/手机同）。
@@ -287,6 +302,7 @@ fun ArtistScreen(
         floatingHeader = artistPillRow,
         floatingHeaderTopPadding = topPadding,
         onFloatingChromeBottom = onFloatingChromeBottom,
+        onPinnedSectionVisible = { sectionPinned = it },
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
@@ -356,31 +372,16 @@ fun ArtistScreen(
                             }
                         }
                     }
-                    a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
-                        Spacer(Modifier.height(8.dp))
-                        var expanded by remember { mutableStateOf(false) }
-                        var overflow by remember { mutableStateOf(false) }
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .let { if (overflow) it.clickable { expanded = !expanded } else it },
-                        ) {
-                            TokiText(
-                                desc,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = detailTheme.titleDim,
-                                maxLines = if (expanded) Int.MAX_VALUE else 3,
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { if (it.hasVisualOverflow) overflow = true },
-                            )
-                            if (overflow) {
-                                Spacer(Modifier.height(4.dp))
-                                TokiText(
-                                    if (expanded) stringResource(R.string.artist_collapse) else stringResource(R.string.artist_expand),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = detailTheme.titleDim,
-                                )
-                            }
-                        }
+                    val description = a?.briefDesc?.takeIf { it.isNotBlank() }
+                    if (description != null || albums.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        ArtistContextGroup(
+                            description = description,
+                            albums = albums,
+                            theme = detailTheme,
+                            showAlbums = { section = ArtistSection.Albums },
+                            onOpenAlbum = openArtistAlbum,
+                        )
                     }
                 },
                 controls = if (allSongs.isNotEmpty()) {
@@ -460,14 +461,10 @@ fun ArtistScreen(
                 }
             } else if (albums.isNotEmpty()) {
                 // QQ's album IDs and NetEase's are separate namespaces.
-                val openAlbum: (Album) -> Unit = { album ->
-                    if (isQq) {
-                        if (album.mid.isNotBlank()) onOpenQqAlbum(album.mid)
-                    } else onOpenAlbum(album.id)
-                }
+                val openAlbum = openArtistAlbum
                 if (pad) {
                     item {
-                        LazyRow(
+                        OverflowFadeRow(
                             Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -513,6 +510,82 @@ fun ArtistScreen(
         },
     )
 }
+internal fun artistSectionSubtitle(name: String, albumsLabel: String, pinned: Boolean, hasActiveAlbums: Boolean): String =
+    if (pinned && hasActiveAlbums) albumsLabel else name
+
+/** Related album preview uses the already loaded artist albums (no extra requests). */
+@Composable
+private fun ArtistContextGroup(
+    description: String?,
+    albums: List<Album>,
+    theme: com.tokimusic.app.ui.theme.DetailCoverTheme,
+    showAlbums: () -> Unit,
+    onOpenAlbum: (Album) -> Unit,
+) {
+    var expanded by remember(description) { mutableStateOf(false) }
+    var overflow by remember(description) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(theme.container).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (description != null) {
+            val label = stringResource(if (expanded) R.string.artist_collapse else R.string.artist_expand)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val inline = maxWidth.value >= 260f * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val textContent: @Composable (Modifier) -> Unit = { modifier ->
+                    TokiText(
+                        description, modifier,
+                        style = MaterialTheme.typography.bodyMedium, color = theme.titleDim,
+                        maxLines = if (expanded) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
+                    )
+                }
+                val action: @Composable () -> Unit = {
+                    if (overflow || expanded) ContextPill(label, theme) { expanded = !expanded }
+                }
+                if (inline) Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top) {
+                    textContent(Modifier.weight(1f)); action()
+                } else Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    textContent(Modifier.fillMaxWidth()); action()
+                }
+            }
+        }
+        if (albums.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(theme.containerStrong).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TokiText(stringResource(R.string.artist_albums_tab), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall, color = theme.onContainer)
+                    ContextPill(stringResource(R.string.artist_view_all_albums), theme, showAlbums)
+                }
+                OverflowFadeRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(albums.take(8)) { album ->
+                        AlbumCard(album, theme.onContainer, theme.onContainer, Modifier.width(112.dp)) { onOpenAlbum(album) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextPill(label: String, theme: com.tokimusic.app.ui.theme.DetailCoverTheme, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(50)).background(theme.container).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center) {
+            TokiText(label, style = MaterialTheme.typography.labelMedium, color = theme.onContainer)
+        }
+    }
+}
+
 @Composable
 private fun SectionPill(text: String, selected: Boolean, coverColors: com.tokimusic.app.ui.theme.CoverColors, theme: com.tokimusic.app.ui.theme.DetailCoverTheme? = null, onClick: () -> Unit) {
     Box(

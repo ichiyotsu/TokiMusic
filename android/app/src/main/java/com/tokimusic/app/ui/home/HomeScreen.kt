@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import com.tokimusic.app.ui.components.OverflowFadeRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
@@ -594,7 +595,7 @@ private fun LazyListScope.musicMemoryItems(
                 Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.titleLarge,
             )
-            LazyRow(
+            OverflowFadeRow(
                 contentPadding = PaddingValues(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {

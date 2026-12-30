@@ -1,13 +1,26 @@
 package com.tokimusic.app.ui.explore
 
+import com.tokimusic.app.ui.components.OverflowFadeRow
+
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import com.tokimusic.app.ui.theme.LocalReduceMotion
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.delay
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
@@ -191,8 +204,23 @@ fun ExploreScreen(
             // Sample only the sibling scrolling list: the root's hazeSource also
             // contains this filter row and therefore cannot frost its own descendants.
             val filterHaze = rememberHazeState()
+            val listState = rememberLazyListState()
+            val reduceMotion = LocalReduceMotion.current
+            var filterVisible by remember { mutableStateOf(true) }
+            LaunchedEffect(listState, reduceMotion) {
+                filterVisible = true
+                if (!reduceMotion) snapshotFlow {
+                    listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                }.drop(1).collectLatest {
+                    // Actual vertical displacement only; pointer down or horizontal rows do not hide it.
+                    filterVisible = false
+                    delay(160L)
+                    filterVisible = true
+                }
+            }
             LazyColumn(
-                Modifier.fillMaxSize().hazeSource(filterHaze).background(tokiPageColor()),
+                modifier = Modifier.fillMaxSize().hazeSource(filterHaze).background(tokiPageColor()),
+                state = listState,
                 contentPadding = PaddingValues(top = topPadding + 8.dp + filterHeight + 26.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
             ) {
@@ -305,7 +333,7 @@ fun ExploreScreen(
                         item(key = "explore-rewind") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 DiscoverySectionHeader(stringResource(R.string.home_music_memory))
-                                LazyRow(contentPadding = PaddingValues(horizontal = 24.dp),
+                                OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     items(rewind, key = { it.first }) { (month, tracks) ->
                                         MemoryFeatureCard(
@@ -343,6 +371,11 @@ fun ExploreScreen(
             Box(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp),
             ) {
+                AnimatedVisibility(
+                    visible = filterVisible,
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(220)),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
+                ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp)
                         .horizontalScroll(rememberScrollState())
@@ -358,6 +391,7 @@ fun ExploreScreen(
                             onClick = { selection = key },
                         )
                     }
+                }
                 }
             }
         }

@@ -632,4 +632,5 @@
     <string name="detail_metadata_songs">曲 %1$d</string>
     <string name="detail_metadata_albums">アルバム %1$d</string>
     <string name="detail_metadata_duration">時間 %1$s</string>
+    <string name="artist_view_all_albums">すべて</string>
 </resources>
