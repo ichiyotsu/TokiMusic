@@ -17,6 +17,7 @@ on:
       - work/search-float-20261225
       - work/search-artist-radar-20261225
       - work/codesign-muted-icon-dock-20261230
+      - work/music-codesign-renderer-check
   workflow_dispatch:
     inputs:
       release_test:
@@ -36,7 +37,7 @@ jobs:
   build:
     name: Unit tests + debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -102,12 +103,12 @@ jobs:
           if-no-files-found: error
 
       - name: Assemble unsigned Test APK for offline signing
-        if: github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
+        if: (github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || github.ref == 'refs/heads/work/music-codesign-renderer-check') || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
         working-directory: android
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Verify unsigned Test APK declares media audio permission
-        if: github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
+        if: (github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || github.ref == 'refs/heads/work/music-codesign-renderer-check') || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
         shell: bash
         run: |
           set -euo pipefail
@@ -115,7 +116,7 @@ jobs:
           grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" unsigned-permissions.txt
 
       - name: Upload unsigned Test APK
-        if: github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
+        if: (github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || github.ref == 'refs/heads/work/music-codesign-renderer-check') || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
         uses: actions/upload-artifact@v4
         with:
           name: tokimusic-test-unsigned
@@ -272,3 +273,78 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --slurp | jq -e --arg tag "$TAG" '[.[][] | select(.prerelease and (.tag_name|startswith("preview-Test."))) | .tag_name] == [$tag]'
           echo 'Previous Test prerelease removed; source tag and stable release preserved.'
+
+  renderer_fixture:
+    name: Synthetic native Gaussian pixel fixture API36
+    if: github.ref == 'refs/heads/work/music-codesign-renderer-check'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tokimusic-debug
+          path: apk
+      - name: Boot disposable offline AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test -c /dev/kvm || { echo "KVM unavailable"; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          sdkmanager --install 'emulator' 'system-images;android-36;google_apis;x86_64'
+          avd="$RUNNER_TEMP/codesign-renderer.avd"
+          echo no | avdmanager create avd --force -n codesign-renderer --path "$avd" --package 'system-images;android-36;google_apis;x86_64'
+          sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.ramSize)=/d' "$avd/config.ini"
+          printf '\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=3072\n' >> "$avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd codesign-renderer -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -partition-size 3072 -no-metrics > evidence/emulator.log 2>&1 &
+          timeout 180s adb wait-for-device
+          for i in $(seq 1 100); do
+            if [[ "$(timeout 10s adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            if [[ "$i" == 100 ]]; then exit 1; fi
+            sleep 3
+          done
+          adb root
+          timeout 45s adb wait-for-device
+          test "$(adb shell id -u | tr -d '\r')" = 0
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          for cmd in iptables ip6tables; do
+            adb shell "$cmd -I OUTPUT 1 ! -o lo -j REJECT"
+            adb shell "$cmd -C OUTPUT ! -o lo -j REJECT"
+          done
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put system screen_off_timeout 600000
+      - name: Render exact native-adapter synthetic source
+        shell: bash
+        run: |
+          set -euo pipefail
+          adb install apk/app-debug.apk
+          pkg=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging apk/app-debug.apk | awk -F "\x27" '/^package:/ {print $2}')
+          test -n "$pkg"
+          adb shell am start -W -n "$pkg/com.tokimusic.app.ui.theme.CodesignRendererFixtureActivity" --ei preset 50
+          sleep 5
+          adb exec-out screencap -p > evidence/fixture-50.png
+          python3 -c 'import PIL' || python3 -m pip install Pillow
+          python3 .github/scripts/verify-codesign-renderer-fixture.py evidence/fixture-50.png | tee evidence/pixels.txt
+      - name: Stop disposable guest
+        if: always()
+        run: adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codesign-native-renderer-fixture
+          path: evidence
+          if-no-files-found: warn
