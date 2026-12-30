@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Explore
@@ -44,7 +46,22 @@ class CodesignRendererFixtureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val percentage = intent.getIntExtra("preset", 50)
-        setContent { CodesignRendererFixture(percentage) }
+        if (intent.getBooleanExtra("settings", false)) {
+            // Debug-only isolated emulator entry uses the production SettingsPage.
+            val vm = androidx.lifecycle.ViewModelProvider(this)[com.tokimusic.app.ui.AppViewModel::class.java]
+            setContent {
+                var theme by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(ThemePreferences(reduceMotion = true, lightMode = true))
+                }
+                TokiMusicTheme(reduceMotion = theme.reduceMotion, lightMode = theme.lightMode,
+                    glassVisualization = theme.glassVisualization) {
+                    com.tokimusic.app.ui.settings.SettingsPage(
+                        vm = vm, theme = theme, onTheme = { theme = it },
+                        onClose = { finish() }, pad = false, active = true,
+                    )
+                }
+            }
+        } else setContent { CodesignRendererFixture(percentage) }
     }
 }
 

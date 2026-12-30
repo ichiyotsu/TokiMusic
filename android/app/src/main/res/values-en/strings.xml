@@ -634,4 +634,10 @@
     <string name="detail_metadata_albums">Albums %1$d</string>
     <string name="detail_metadata_duration">Duration %1$s</string>
     <string name="artist_view_all_albums">All</string>
+    <string name="settings_group_listening_design">Listening &amp; design</string>
+    <string name="settings_group_management">App management</string>
+    <string name="settings_group_other">Other</string>
+    <string name="settings_group_source_summary">Online sources, sign-in and local playback</string>
+    <string name="settings_group_about_summary">Version, updates and app information</string>
+    <string name="settings_group_test_summary">Visualization and experimental features</string>
 </resources>

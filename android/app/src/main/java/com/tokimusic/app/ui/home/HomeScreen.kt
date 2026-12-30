@@ -552,9 +552,11 @@ private fun HomeLoginCard(onLogin: () -> Unit) {
 @Composable
 private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
     val song = songs.firstOrNull()
+    val artworkUrls = songs.take(3).map { it.picUrl }
+    val coverRadius = mixCoverRadiusDp(artworkUrls)
     val palette = detailCoverThemeFor(rememberCoverColors(song?.id ?: 0L, song?.picUrl.orEmpty()), lightMode = !LocalDarkTheme.current)
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        shape = RoundedCornerShape(percent = 50),
+        shape = coverRadius?.let { RoundedCornerShape(it.dp) } ?: RoundedCornerShape(percent = 50),
         colors = CardDefaults.cardColors(containerColor = palette.containerStrong, contentColor = palette.onContainer)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -571,7 +573,7 @@ private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
                 }
             }
             // Real artwork from this Mix; no placeholder recommendations or synthetic songs.
-            if (songs.isNotEmpty()) {
+            if (coverRadius != null) {
                 Row(Modifier.fillMaxWidth().height(126.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     songs.take(3).forEach { track ->
                         DiscoveryArtwork(track.picUrl, Modifier.weight(1f).fillMaxSize(), palette.onContainer)

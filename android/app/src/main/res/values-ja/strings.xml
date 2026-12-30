@@ -633,4 +633,10 @@
     <string name="detail_metadata_albums">アルバム %1$d</string>
     <string name="detail_metadata_duration">時間 %1$s</string>
     <string name="artist_view_all_albums">すべて</string>
+    <string name="settings_group_listening_design">リスニングとデザイン</string>
+    <string name="settings_group_management">アプリ管理</string>
+    <string name="settings_group_other">その他</string>
+    <string name="settings_group_source_summary">オンライン音源・ログイン・ローカル再生</string>
+    <string name="settings_group_about_summary">バージョン・更新・アプリ情報</string>
+    <string name="settings_group_test_summary">表示効果と実験機能</string>
 </resources>

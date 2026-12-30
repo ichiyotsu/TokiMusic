@@ -582,4 +582,10 @@
     <string name="detail_metadata_albums">專輯 %1$d</string>
     <string name="detail_metadata_duration">時長 %1$s</string>
     <string name="artist_view_all_albums">全部</string>
+    <string name="settings_group_listening_design">聆聽與設計</string>
+    <string name="settings_group_management">應用程式管理</string>
+    <string name="settings_group_other">其他</string>
+    <string name="settings_group_source_summary">管理線上音源、登入與本機播放</string>
+    <string name="settings_group_about_summary">版本、更新與應用程式資訊</string>
+    <string name="settings_group_test_summary">視覺化與實驗功能</string>
 </resources>
