@@ -17,6 +17,7 @@ on:
       - work/search-float-20261225
       - work/search-artist-radar-20261225
       - work/codesign-muted-icon-dock-20261230
+      - work/canvas11-music-sync-check
   workflow_dispatch:
     inputs:
       release_test:
@@ -77,6 +78,13 @@ jobs:
               print(ln)
           PYBENCH
 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: music-test-reports
+          path: android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
@@ -95,12 +103,12 @@ jobs:
           if-no-files-found: error
 
       - name: Assemble unsigned Test APK for offline signing
-        if: github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
+        if: (github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || github.ref == 'refs/heads/work/canvas11-music-sync-check') || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
         working-directory: android
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Verify unsigned Test APK declares media audio permission
-        if: github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
+        if: (github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || github.ref == 'refs/heads/work/canvas11-music-sync-check') || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
         shell: bash
         run: |
           set -euo pipefail
@@ -108,7 +116,7 @@ jobs:
           grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" unsigned-permissions.txt
 
       - name: Upload unsigned Test APK
-        if: github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
+        if: (github.ref == 'refs/heads/work/codesign-muted-icon-dock-20261230' || github.ref == 'refs/heads/work/canvas11-music-sync-check') || (github.ref == 'refs/heads/Test' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_test)))
         uses: actions/upload-artifact@v4
         with:
           name: tokimusic-test-unsigned
