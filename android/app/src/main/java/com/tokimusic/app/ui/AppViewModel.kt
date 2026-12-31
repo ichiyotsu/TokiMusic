@@ -2247,7 +2247,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val generation = ++localScanGeneration
         val songs = withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
-            if (androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.READ_MEDIA_AUDIO) !=
+            if (androidx.core.content.ContextCompat.checkSelfPermission(app, com.tokimusic.app.data.local.localAudioReadPermission()) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 emptyList()
             } else {

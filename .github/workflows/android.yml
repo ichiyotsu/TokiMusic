@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       release_test:
-        description: 'Publish the verified Android Test.44 prerelease (Test branch only)'
+        description: 'Publish the verified Android Test.45 prerelease (Test branch only)'
         required: true
         type: boolean
         default: false
@@ -36,7 +36,7 @@ jobs:
   build:
     name: Unit tests + debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -84,6 +84,10 @@ jobs:
           path: android/app/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
 
+      - name: Audit API compatibility (NewApi and InlinedApi)
+        working-directory: android
+        run: ./gradlew :app:lintDebug -PcompatApiLint=true --no-daemon --stacktrace
+
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
@@ -94,6 +98,8 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions android/app/build/outputs/apk/debug/app-debug.apk | tee debug-permissions.txt
           grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" debug-permissions.txt
+          grep -F "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'" debug-permissions.txt
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep -Fx "sdkVersion:'31'"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -123,21 +129,21 @@ jobs:
           if-no-files-found: error
 
   release_test:
-    name: Verify and publish Android Test.44
-    # Release only on the manual input or the explicit one-time Test.44 publication commit.
-    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && ((github.event_name == 'workflow_dispatch' && inputs.release_test) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish verified Test.44 once'))
-    needs: build
+    name: Verify and publish Android Test.45
+    # Release only on the manual input or the explicit one-time Test.45 publication commit.
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.ref == 'refs/heads/Test' && ((github.event_name == 'workflow_dispatch' && inputs.release_test) || (github.event_name == 'push' && github.event.head_commit.message == 'Publish verified Test.45 once'))
+    needs: [build, compatibility]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     env:
-      TAG: preview-Test.44
-      ASSET: TokiMusicTest.44.apk
+      TAG: preview-Test.45
+      ASSET: TokiMusicTest.45.apk
       PACKAGE_ID: com.tokimusic.test.next
       EXPECTED_CERT_SHA256: 35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d
-      EXPECTED_VERSION_NAME: Test.44
-      EXPECTED_VERSION_CODE: "261247"
+      EXPECTED_VERSION_NAME: Test.45
+      EXPECTED_VERSION_CODE: "261248"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -160,25 +166,25 @@ jobs:
           name: tokimusic-test-unsigned
           path: incoming
 
-      - name: Check prior Test.43 identity and published artifact
+      - name: Check prior Test.44 identity and published artifact
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release download preview-Test.43 --pattern TokiMusicTest.43.apk --dir prior
-          printf '%s\n' 'c10eb45f6aba7b33c87f6fe058a96043ba4c985247b1faec37f1aa4ee8993558  prior/TokiMusicTest.43.apk' | sha256sum -c -
+          gh release download preview-Test.44 --pattern TokiMusicTest.44.apk --dir prior
+          printf '%s\n' '0e492e7f9780c9f7224d31e6b589b3c578f4e4a6d940e40d75d7b43e737af6cc  prior/TokiMusicTest.44.apk' | sha256sum -c -
           tools_dir="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.43.apk | tee prior/cert.txt
+          "$tools_dir/apksigner" verify --verbose --print-certs prior/TokiMusicTest.44.apk | tee prior/cert.txt
           awk -v expected="$EXPECTED_CERT_SHA256" -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
-          "$tools_dir/aapt" dump badging prior/TokiMusicTest.43.apk > prior/badging.txt
+          "$tools_dir/aapt" dump badging prior/TokiMusicTest.44.apk > prior/badging.txt
           package_line="$(grep '^package:' prior/badging.txt)"
           printf '%s\n' "$package_line"
           test "$(grep -c '^package:' prior/badging.txt)" = "1"
           grep -F "package: name='$PACKAGE_ID'" <<< "$package_line"
-          grep -F " versionCode='261246'" <<< "$package_line"
-          grep -F " versionName='Test.43'" <<< "$package_line"
+          grep -F " versionCode='261247'" <<< "$package_line"
+          grep -F " versionName='Test.44'" <<< "$package_line"
           gh release view 0.2.2 --json tagName,isPrerelease --jq 'select(.tagName=="0.2.2" and (.isPrerelease|not)).tagName' | grep -Fx 0.2.2
 
       - name: Sign and verify the Android APK with the existing Test-next key
@@ -217,15 +223,17 @@ jobs:
           grep -F " versionCode='$EXPECTED_VERSION_CODE'" <<< "$package_line"
           grep -F " versionName='$EXPECTED_VERSION_NAME'" <<< "$package_line"
           grep -Fx "application-label:'TokiMusicTest'" release/badging.txt
+          grep -Fx "sdkVersion:'31'" release/badging.txt
           "$tools_dir/aapt" dump permissions "release/$ASSET" | tee release/permissions.txt
           grep -Fx "uses-permission: name='android.permission.READ_MEDIA_AUDIO'" release/permissions.txt
+          grep -F "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'" release/permissions.txt
           sha256sum "release/$ASSET"
 
-      - name: Upload signed Test.44 APK (verified artifact)
+      - name: Upload signed Test.45 APK (verified artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: tokimusic-Test.44-signed
-          path: release/TokiMusicTest.44.apk
+          name: tokimusic-Test.45-signed
+          path: release/TokiMusicTest.45.apk
           if-no-files-found: error
 
       - name: Create draft release and verify downloaded bytes before publishing
@@ -245,7 +253,7 @@ jobs:
           gh release create "$TAG" "release/$ASSET" \
             --target "$GITHUB_SHA" --title "$EXPECTED_VERSION_NAME" \
             --draft --prerelease --latest=false \
-            --notes $'TokiMusic-VersionCode: 261247\n\n测试版安装包，可能包含恶性Bug。请谨慎下载体验，还是建议安装常规更新版本哦。\n\n设置页直接复用 Canvas 同源 Codesign 共享布局，统一分组、图标、紧凑行间距和二级页面布局，保留 Music 各项设置及功能。Mix 有实际封面时为 20dp 圆角，无封面时保持最大圆角。\n候选 JVM 回归、Debug/Release 构建通过，API36 模拟器实际打开设置页、设计页并核验控件；真机完整页面仍需体验。\n\n沿用 Test.43 签名与包名，正式版不变；新版资产复验后仅保留本测试线最新 Release。'
+            --notes $'TokiMusic-VersionCode: 261248\n\n测试版安装包，可能包含恶性Bug。请谨慎下载体验，还是建议安装常规更新版本哦。\n\n设置及二级页面恢复 Music 原有分段卡片与歌单详情统一设计，保留 Codesign 模糊、顶底栏、搜索与 Mix 封面优化。Test 最低版本扩展到 Android 12（API 31），修复 12/12L 本地音频权限和应用语言，低版本使用渐进 RenderEffect 与兼容返回手势。\nJVM 回归、Debug/Release 构建及兼容性模拟器检查作为发布门槛；Android 17 仍取决于系统镜像可用性，欢迎真机体验。\n\n沿用 Test.44 签名与包名，正式版不变；新版资产复验后仅保留本测试线最新 Release。'
           gh release view "$TAG" --json isDraft,isPrerelease,name,tagName,assets \
             | jq -e --arg name "$EXPECTED_VERSION_NAME" --arg tag "$TAG" --arg asset "$ASSET" --argjson size "$size" \
             '.isDraft and .isPrerelease and .name == $name and .tagName == $tag and (.assets | length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'
@@ -260,15 +268,56 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
           printf '%s  %s\n' "$digest" public.apk | sha256sum -c -
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
-          gh release view preview-Test.43 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.43" and .isPrerelease).tagName' | grep -Fx preview-Test.43
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" | python3 .github/scripts/preflight-test-next-release.py 44 "$EXPECTED_VERSION_CODE"
+          gh release view preview-Test.44 --json tagName,isPrerelease --jq 'select(.tagName=="preview-Test.44" and .isPrerelease).tagName' | grep -Fx preview-Test.44
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" | python3 .github/scripts/preflight-test-next-release.py 45 "$EXPECTED_VERSION_CODE"
           echo "Published and re-downloaded: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
-          prior_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.43" --jq 'select(.prerelease and (.draft|not) and .tag_name=="preview-Test.43").id')"
+          prior_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.44" --jq 'select(.prerelease and (.draft|not) and .tag_name=="preview-Test.44").id')"
           [[ "$prior_id" =~ ^[0-9]+$ ]]
-          prior_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.43" --jq .object.sha)"
-          test "$prior_tag_sha" = "a4bd2282cce519fbe46d25f5d3952e1937aa5af0"
+          prior_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.44" --jq .object.sha)"
+          test "$prior_tag_sha" = "306a303960c2a96b5d303828262b689a09f4d416"
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$prior_id"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.43" --jq .object.sha)" = "$prior_tag_sha"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/preview-Test.44" --jq .object.sha)" = "$prior_tag_sha"
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$stable_before"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --slurp | jq -e --arg tag "$TAG" '[.[][] | select(.prerelease and (.tag_name|startswith("preview-Test."))) | .tag_name] == [$tag]'
           echo 'Previous Test prerelease removed; source tag and stable release preserved.'
+
+  compatibility:
+    name: Offline Android API ${{ matrix.api }} compatibility
+    if: github.ref == 'refs/heads/Test'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 33, 36, 37]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tokimusic-debug
+          path: apk
+      - name: Check Android image availability and run isolated smoke
+        shell: bash
+        env:
+          API: ${{ matrix.api }}
+        run: bash .github/scripts/test-android-compatibility.sh
+      - name: Stop offline emulator
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p evidence
+          timeout 8s adb devices -l > evidence/adb-devices.txt || true
+          timeout 8s adb logcat -d -t 300 > evidence/logcat.txt || true
+          timeout 8s adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: music-compatibility-api-${{ matrix.api }}
+          path: evidence
+          if-no-files-found: warn

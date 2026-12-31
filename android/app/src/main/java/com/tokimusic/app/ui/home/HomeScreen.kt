@@ -238,8 +238,7 @@ fun HomeScreen(
         mutableStateOf(context.packageName == "com.tokimusic.android" &&
             oldApp != null && !vm.store.legacyMigrationNoticeDismissed)
     }
-    val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
-        else Manifest.permission.READ_EXTERNAL_STORAGE
+    val audioPermission = com.tokimusic.app.data.local.localAudioReadPermission()
     var hasLocalPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED,

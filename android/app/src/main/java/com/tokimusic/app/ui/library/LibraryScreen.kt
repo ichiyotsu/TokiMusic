@@ -761,11 +761,7 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
     }
     val report by vm.localImportReport.collectAsState()
     val importing by vm.localImporting.collectAsState()
-    val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) {
-        android.Manifest.permission.READ_MEDIA_AUDIO
-    } else {
-        android.Manifest.permission.READ_EXTERNAL_STORAGE
-    }
+    val audioPermission = com.tokimusic.app.data.local.localAudioReadPermission()
     var hasAudioPermission by remember {
         mutableStateOf(
             androidx.core.content.ContextCompat.checkSelfPermission(context, audioPermission) ==

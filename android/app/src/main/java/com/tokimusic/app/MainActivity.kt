@@ -11,6 +11,10 @@ import com.tokimusic.app.ui.TokiMusicApp
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.tokimusic.app.data.AppLocale.localizedContext(newBase))
+    }
+
     companion object {
         /** 第六轮第 29 项：通知栏媒体卡片点进时直达播放器页。 */
         const val EXTRA_OPEN_PLAYER = "open_player"

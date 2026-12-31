@@ -19,11 +19,11 @@ The snapshot is from TokiUI `v0.1.4` (`0edda3289be65e0ddd531515352d309a72f5089e`
 
 ## Requirements
 
-- Android 16 or newer (`minSdk` 36, `targetSdk` 36, `compileSdk` 37)
-- JDK 17
-- Android SDK platform `android-37.0` and build-tools `37.0.0`
+- Android 12 or newer (`minSdk` 31, `targetSdk` 36, `compileSdk` 37.2); the Test line supports Android 12–17, while platform-only features are gated.
+- JDK 25 (CI; Java/Kotlin bytecode target 17)
+- Android SDK platform `android-37.2` and build-tools `37.0.0`
 
-`applicationId` is `com.tokimusic.app`. `versionName` is `0.1.4`, `versionCode` is `5`.
+Test package: `com.tokimusic.test.next`. The stable package and release are unchanged.
 
 ## Build
 

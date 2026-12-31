@@ -2,6 +2,7 @@ package com.tokimusic.app.ui.components
 
 import android.os.Build
 import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,9 +25,8 @@ import kotlinx.coroutines.launch
  * 预测性返回（2026-12-13 第 13 项）：Android 14+（API 34）系统
  * 边缘手势的进度驱动预览——手势进行中页面/面板随进度缩放、位移、
  * 圆角渐入，取消回弹、确认执行返回。manifest 已开
- * enableOnBackInvokedCallback；minSdk 36 恒可用，[predictiveBackAvailable]
- * 仍做版本判定，低版本（或三键导航按键返回）时 PredictiveBackHandler
- * 退化为普通返回回调（无进度事件、直接确认），行为与旧 BackHandler 一致。
+ * enableOnBackInvokedCallback；[predictiveBackAvailable] 做版本判定，
+ * 低版本使用普通 BackHandler，三键导航按键返回无进度事件、直接确认，行为与旧 BackHandler 一致。
  *
  * 手势分工：系统手势区（左右边缘）归系统预测返回；应用内左边缘
  * swipe-back 只在无系统边缘手势时启用（TokiMusicApp 按
@@ -98,6 +98,10 @@ fun PredictiveBackPreview(
     onCancel: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
+    if (!predictiveBackAvailable()) {
+        BackHandler(enabled = enabled, onBack = onBack)
+        return
+    }
     val scope = rememberCoroutineScope()
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnCancel by rememberUpdatedState(onCancel)

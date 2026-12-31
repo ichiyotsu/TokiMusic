@@ -29,6 +29,7 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.softglass.platform.isRuntimeShaderSupported
 
 /**
  * Codesign-owned adapter; renderer from the separately Apache-2.0 licensed
@@ -160,7 +161,9 @@ fun CodesignProgressiveBar(
     val sampled = backdrop != null && preset.samplesBlur && canSample && isRenderEffectSupported()
     val boundedHeight = height.coerceAtLeast(1.dp)
     Box(modifier = modifier) {
-        if (sampled && backdrop != null && edge == CodesignChromeEdge.Top && nativeTop) {
+        // Nexio COUI uses RuntimeShader and would otherwise draw no top effect on Android 12/12L.
+        // The same recorded Gaussian + progressive mask is available through RenderEffect on API 31–32.
+        if (sampled && backdrop != null && edge == CodesignChromeEdge.Top && nativeTop && isRuntimeShaderSupported()) {
             ProgressiveBlurTopBar(
                 backdrop = backdrop,
                 height = boundedHeight,

@@ -1,6 +1,6 @@
 package com.tokimusic.app.ui
 
-import android.Manifest
+import com.tokimusic.app.data.local.localAudioReadPermission
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -143,7 +143,7 @@ fun OnboardingOverlay(
     val neAuth by vm.authState.collectAsState()
     val qqAuth by vm.qqAuthState.collectAsState()
     val qqAccepted by vm.qqLoginAccepted.collectAsState()
-    val audioPermission = Manifest.permission.READ_MEDIA_AUDIO
+    val audioPermission = localAudioReadPermission()
     var audioGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED)
     }

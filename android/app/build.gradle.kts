@@ -50,12 +50,12 @@ android {
     }
     defaultConfig {
         applicationId = "com.tokimusic.test.next"
-        // TokiUI Android target is Android 16+ (minSdk 36), same as TokiStudio.
-        minSdk = 36
+        // Android 12–17 Test line; API-specific features have explicit fallbacks.
+        minSdk = 31
         targetSdk = 36
         // Independent Android identity for the new Test signing lineage.
-        versionCode = 261247
-        versionName = "Test.44"
+        versionCode = 261248
+        versionName = "Test.45"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
@@ -78,6 +78,13 @@ android {
     buildTypes { release { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); signingConfig = signingConfigs.findByName("release") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
+    // Compatibility audit runs explicitly in CI without changing the ordinary lint configuration.
+    if (providers.gradleProperty("compatApiLint").orNull == "true") {
+        lint {
+            checkOnly += setOf("NewApi", "InlinedApi")
+            abortOnError = true
+        }
+    }
     sourceSets.named("main") {
         // Official TokiUI parser + token JSON, snapshotted under android/tokiui
         // because this public repo cannot see the private TokiUI checkout in CI.

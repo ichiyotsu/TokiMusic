@@ -45,10 +45,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,12 +69,6 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
@@ -196,15 +186,6 @@ import com.tokimusic.app.ui.theme.tokiSheetButtonGlass
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import com.tokimusic.app.ui.theme.tokiPageColor
-import com.tokimusic.app.ui.theme.ProvideCodesignBackdrop
-import com.tokimusic.app.ui.theme.recordCodesignPage
-import com.tokimusic.app.ui.theme.TokiChromeProgressiveTopBar
-import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
-import io.github.ichiyotsu.codesign.blur.CodesignSettingsGroup
-import io.github.ichiyotsu.codesign.blur.CodesignPreferenceRow
-import io.github.ichiyotsu.codesign.blur.CodesignRowPosition
-import io.github.ichiyotsu.codesign.blur.codesignPreferenceClip
-import io.github.ichiyotsu.codesign.blur.CodesignSettingsLeadingIcon
 import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.components.detailListRowShape
 import com.tokimusic.app.ui.components.BetaBadge
@@ -249,34 +230,36 @@ private enum class SettingsSub(@StringRes val titleRes: Int) { General(R.string.
 private fun SettingsSubCard(
     position: SegmentPosition = SegmentPosition.Single,
     onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     radioSelected: Boolean? = null,
     locked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shape = detailListRowShape(position)
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
     val scheme = MaterialTheme.colorScheme
-    val shell = Modifier.fillMaxWidth().heightIn(min = 56.dp).codesignPreferenceClip(position.codesignPosition())
-        .background(if (locked) scheme.surfaceContainerLow else scheme.surfaceContainerHighest.copy(alpha = .8f))
-        .then(when {
-            radioSelected != null && onClick != null -> Modifier.selectable(
-                selected = radioSelected, role = Role.RadioButton, onClick = onClick,
-            )
-            onClick != null -> Modifier.clickable(onClick = onClick)
-            else -> Modifier
-        })
-        .padding(contentPadding)
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.material3.LocalContentColor provides if (locked) scheme.onSurfaceVariant else scheme.onSurface,
-    ) {
-        Column(shell, content = content)
+    val colors = CardDefaults.cardColors(
+        containerColor = if (locked) scheme.surfaceContainerLow else scheme.surfaceContainer,
+        contentColor = if (locked) scheme.onSurfaceVariant else scheme.onSurface,
+    )
+    val rowContent: @Composable ColumnScope.() -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
     }
-}
-
-private fun SegmentPosition.codesignPosition(): CodesignRowPosition = when (this) {
-    SegmentPosition.Single -> CodesignRowPosition.Single
-    SegmentPosition.First -> CodesignRowPosition.First
-    SegmentPosition.Middle -> CodesignRowPosition.Middle
-    SegmentPosition.Last -> CodesignRowPosition.Last
+    if (radioSelected != null && onClick != null) {
+        // The whole rounded card, not the visual radio circle, is one radio target.
+        Card(
+            modifier = modifier.clip(shape).selectable(
+                selected = radioSelected, role = Role.RadioButton, onClick = onClick,
+            ),
+            shape = shape,
+            colors = colors,
+            content = rowContent,
+        )
+    } else if (onClick != null) {
+        Card(onClick = onClick, modifier = modifier, shape = shape, colors = colors, content = rowContent)
+    } else {
+        Card(modifier = modifier, shape = shape, colors = colors, content = rowContent)
+    }
 }
 
 /**
@@ -396,11 +379,6 @@ private fun SettingsPageContent(
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
     val pageColor = tokiPageColor()
     val hazeState = remember { HazeState() }
-    val settingsBackdrop = rememberCodesignBackdrop()
-    val density = LocalDensity.current
-    val initialHeader = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
-    var measuredHeader by remember { mutableStateOf(0.dp) }
-    val headerHeight = if (measuredHeader > 0.dp) measuredHeader else initialHeader
     var dropdownRegion by remember { mutableStateOf<IntRect?>(null) }
     val activeSub = sub
     val navigateBack = if (activeSub != null) backToParent else onClose
@@ -411,19 +389,26 @@ private fun SettingsPageContent(
         color = pageColor,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
-        ProvideCodesignBackdrop(hazeState, settingsBackdrop) {
-        Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-            // Content scrolls behind the pinned shared title, like Canvas's independent subpage.
-            Box(Modifier.fillMaxSize().hazeSource(hazeState).recordCodesignPage(settingsBackdrop).background(pageColor)) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            OverlayTitleHeader(
+                title = stringResource(activeSub?.titleRes ?: R.string.settings_my),
+                onBack = navigateBack,
+                onHeightMeasured = {},
+                hazeState = hazeState,
+                strong = true,
+                titleFontFamily = if (activeSub == null) FredokaFamily else null,
+                titleFontWeight = if (activeSub == null) FontWeight.SemiBold else null,
+                titleBadge = if (activeSub == SettingsSub.Account) "beta" else null,
+                shadowAlpha = 0.8f,
+            )
             Box(
-                Modifier.align(Alignment.TopCenter)
+                Modifier.weight(1f)
+                    .align(Alignment.CenterHorizontally)
                     .then(if (pad) Modifier.widthIn(max = 720.dp) else Modifier)
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp)
-                    .onGloballyPositioned {
-                        val region = it.dropdownRegionInWindow()
-                        dropdownRegion = region?.let { r -> r.copy(top = (r.top + with(density) { headerHeight.roundToPx() }).coerceAtMost(r.bottom)) }
-                    },
+                    .fillMaxWidth()
+                    .padding(horizontal = if (pad) 24.dp else 16.dp)
+                    .onGloballyPositioned { dropdownRegion = it.dropdownRegionInWindow() }
+                    .hazeSource(hazeState),
             ) {
                 Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
@@ -459,12 +444,12 @@ private fun SettingsPageContent(
                     // 64dp 栏内居中的约 4dp 视觉间隙）；底 padding
                     // 24dp 是滚到底时末组离屏底的呼吸位（在列表内，
                     // 不是旧实现那种列表外的空带）。
-                    contentPadding = PaddingValues(top = headerHeight + 8.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                     // 0.1.16 第 2 条：组间统一 12dp——每组是一个 item，
                     // 间距全由这里的 spacedBy(12.dp) 给；组内分段圆角的
                     // SegmentedRowSpacing（8dp） 细缝在组内 Column 里给（见 mainSections 与各
                     // 二级页 section）。标题/说明文字不再自带上下边距。
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (targetSub) {
                         null -> mainSections(
@@ -500,6 +485,36 @@ private fun SettingsPageContent(
                         SettingsSub.Account -> accountSection(vm)
                     }
                 }
+                // 本轮：顶部 24dp 淡出按滚动状态恢复——0.1.21 为修「第一个
+                // 栏自带渐变」把整层删掉后，滚动态下内容顶边是硬切、顶栏
+                // 边缘没有任何模糊/淡出。现在只在列表已离开顶部（能往回
+                // 滚）时画顶部淡出，停在顶部时不画（0.1.21 的修复不回退）；
+                // 一级页与各二级页都适用。
+                val showTopFade by remember { androidx.compose.runtime.derivedStateOf { listState.canScrollBackward } }
+                if (showTopFade) {
+                    Box(
+                        Modifier.fillMaxWidth().height(24.dp).align(Alignment.TopCenter).background(
+                            Brush.verticalGradient(listOf(pageColor, Color.Transparent)),
+                        ),
+                    )
+                }
+                // 本轮（0124）第 3 项：底部淡出带原先无条件绘制——主页面
+                // 内容不满一屏（不用滚）时，列表底也压着一条 24dp 的
+                // Transparent→sheetBg 渐变带，玻璃模式下 sheetBg 是半透明
+                //  veil 色、带下又透出 85dp 玻璃模糊，视觉上就是页底一条
+                // 「莫名的条」。与顶带同口径：仅当列表还能向下滚
+                // （canScrollForward）时才画，内容到底/不满屏不画。
+                // 本轮（0128）第 1 条 b：淡出改为一级页与全部二级页都画
+                // （0124 第 3 项当时只给一级页）——内容 Box 的 bottom
+                // padding 已去掉，淡出锚点就是屏幕真底边。
+                val showBottomFade by remember { derivedStateOf { listState.canScrollForward } }
+                if (showBottomFade) {
+                    Box(
+                        Modifier.fillMaxWidth().height(24.dp).align(Alignment.BottomCenter).background(
+                            Brush.verticalGradient(listOf(Color.Transparent, pageColor)),
+                        ),
+                    )
+                }
                 }
                 }
                 }
@@ -530,27 +545,10 @@ private fun SettingsPageContent(
                     )
                 }
             }
-            }
-            TokiChromeProgressiveTopBar(
-                state = hazeState, occupiedHeight = headerHeight,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-            OverlayTitleHeader(
-                title = stringResource(activeSub?.titleRes ?: R.string.settings_my),
-                onBack = navigateBack,
-                onHeightMeasured = { measuredHeader = it },
-                hazeState = hazeState,
-                strong = true,
-                titleFontFamily = if (activeSub == null) FredokaFamily else null,
-                titleFontWeight = if (activeSub == null) FontWeight.SemiBold else null,
-                titleBadge = if (activeSub == SettingsSub.Account) "beta" else null,
-                shadowAlpha = 1f,
-            )
-        }
         }
     }
-}
 
+}
 
 /** 第六轮第 19 项：源开关 / 退出登录的二次确认（弹窗，Q12-2）。 */
 private sealed interface SourceConfirm {
@@ -892,7 +890,7 @@ private fun LazyListScope.sourceSections(
         val official by vm.officialQqRecommendations.state.collectAsState()
         var show by remember { mutableStateOf(false) }
         SettingsSubCard(onClick = { show = true }) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     TokiText(stringResource(R.string.qq_official_title), style = MaterialTheme.typography.bodyLarge)
                     TokiText(qqOfficialStatusText(official), style = MaterialTheme.typography.bodySmall,
@@ -915,65 +913,102 @@ private fun LazyListScope.mainEntrySections(
     testUnlocked: Boolean,
     onOpenSub: (SettingsSub) -> Unit,
 ) {
-    item(key = "settings-listen-design") {
-        CodesignSettingsGroup(
-            title = stringResource(R.string.settings_group_listening_design),
-            modifier = settingsGroupEnterModifier("main-listen", 3, shownGroups),
+    // Codesign: browsing/listening settings first, then app management.
+    item(key = "settings-main-entries") {
+        Column(
+            Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-entries", 3, shownGroups)),
+            verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing),
         ) {
-            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) },
-                position = SegmentPosition.First, icon = Icons.Rounded.PlayCircleOutline, summary = stringResource(R.string.settings_audio_desc))
-            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) },
-                position = SegmentPosition.Middle, icon = Icons.Rounded.Palette, summary = stringResource(R.string.settings_design_desc))
-            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) },
-                position = SegmentPosition.Last, icon = Icons.Rounded.GraphicEq, summary = stringResource(R.string.settings_group_source_summary))
-        }
-    }
-    item(key = "settings-app-management") {
-        CodesignSettingsGroup(
-            title = stringResource(R.string.settings_group_management),
-            modifier = settingsGroupEnterModifier("main-manage", 4, shownGroups),
-        ) {
-            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) },
-                position = SegmentPosition.First, icon = Icons.Rounded.Settings, summary = stringResource(R.string.settings_general_desc))
-            SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) },
-                position = SegmentPosition.Middle, icon = Icons.Rounded.Storage, summary = stringResource(R.string.settings_storage_desc))
-            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) },
-                position = SegmentPosition.Last, badge = "beta", icon = Icons.Rounded.PersonOutline, summary = stringResource(R.string.settings_account_desc))
-        }
-    }
-    item(key = "settings-other") {
-        CodesignSettingsGroup(
-            title = stringResource(R.string.settings_group_other),
-            modifier = settingsGroupEnterModifier("main-other", 5, shownGroups),
-        ) {
+            SubRow(stringResource(R.string.settings_playback_page), onClick = { onOpenSub(SettingsSub.Playback) }, position = SegmentPosition.First, icon = Icons.Rounded.PlayCircleOutline)
+            SubRow(stringResource(R.string.settings_design), onClick = { onOpenSub(SettingsSub.Personalize) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Palette)
+            SubRow(stringResource(R.string.settings_sources), onClick = { onOpenSub(SettingsSub.Sources) }, position = SegmentPosition.Middle, icon = Icons.Rounded.GraphicEq)
+            SubRow(stringResource(R.string.settings_general), onClick = { onOpenSub(SettingsSub.General) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Settings)
+            SubRow(stringResource(R.string.settings_storage), onClick = { onOpenSub(SettingsSub.Storage) }, position = SegmentPosition.Middle, icon = Icons.Rounded.Storage)
+            SubRow(stringResource(R.string.settings_account), onClick = { onOpenSub(SettingsSub.Account) }, position = SegmentPosition.Middle, badge = "beta", icon = Icons.Rounded.PersonOutline)
             SubRow(stringResource(R.string.settings_about_page), onClick = { onOpenSub(SettingsSub.About) },
-                position = if (testUnlocked) SegmentPosition.First else SegmentPosition.Single,
-                icon = Icons.Rounded.Info, summary = stringResource(R.string.settings_group_about_summary))
+                position = if (testUnlocked) SegmentPosition.Middle else SegmentPosition.Last, icon = Icons.Rounded.Info)
             if (testUnlocked) {
                 SubRow(stringResource(R.string.settings_test_page), onClick = { onOpenSub(SettingsSub.Testing) },
-                    position = SegmentPosition.Last, icon = Icons.Rounded.Science,
-                    summary = stringResource(R.string.settings_group_test_summary))
+                    position = SegmentPosition.Last, icon = Icons.Rounded.Science)
             }
         }
     }
 }
 
+/**
+ * 设置入口行（第 8 项，TokiNote 我的页 function card 做法）：28dp 圆角
+ * surface 容器底卡，标题 + 右侧 chevron，64dp 高。
+ * 0.1.15 第 21 项：五入口行同组分段圆角（通用首项、成就末项，中间 4dp）。
+ */
 @Composable
 private fun SubRow(
     title: String,
     onClick: () -> Unit,
     position: SegmentPosition = SegmentPosition.Single,
+    // 本轮（0127）第 6 条：标题后的小徽章（如「账号」的 "beta"），
+    // 非空时在标题正后方渲染；样式与音乐等级徽章同款（见 BetaBadge）。
     badge: String? = null,
+    // 本轮（0136）第 10 条：选中态——Pad 主从布局下入口列落位成
+    // 主栏后，当前打开的二级页入口要可辨：卡底换 primaryContainer、
+    // 标题与 chevron 换 onPrimaryContainer（M3 选中卡口径，与
+    // 歌手页 SectionPill 选中 = 主色系的既有做法同族）。手机不传。
     selected: Boolean = false,
     showChevron: Boolean = true,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    summary: String? = null,
 ) {
-    CodesignPreferenceRow(
-        title = title, summary = summary, position = position.codesignPosition(),
-        leadingIcon = icon, onClick = onClick, showArrow = showChevron,
-        trailing = { if (badge != null) BetaBadge(Modifier.padding(start = 8.dp)) },
-    )
+    // 批次 B 第 8 项：入口卡底走面板主题玻璃（模糊 + 封面主题
+    // 色）；选中态（Pad 主从）改 accent 填充 + 成对字色。
+    val sheetGlass = LocalTokiSheetGlass.current
+    val cardShape = detailListRowShape(position)
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            .then(
+                if (sheetGlass != null && !selected) {
+                    Modifier.tokiSheetButtonGlass(sheetGlass.hazeState, sheetGlass.veilColor, cardShape)
+                } else {
+                    Modifier
+                },
+            ),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = when {
+                selected -> sheetGlass?.accentColor ?: MaterialTheme.colorScheme.primaryContainer
+                sheetGlass != null -> Color.Transparent
+                else -> MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = when {
+                selected -> sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer
+                sheetGlass != null -> sheetGlass.contentColor
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+        ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (icon != null) MineRowIconInset else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(MineRowIconInset))
+            }
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                TokiText(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selected) sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer else Color.Unspecified,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (badge != null) BetaBadge(Modifier.padding(start = 8.dp))
+            }
+            if (showChevron) Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = if (selected) sheetGlass?.accentOnColor ?: MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
@@ -982,63 +1017,102 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(
     hazeState: HazeState,
 ) {
     languageSettingsItem(dropdownRegion, hazeState)
-    item(key = "general-controls") {
+    // 0.1.17 第 7 项：通用页备注文本全部移到栏外（音频页范式：卡片外
+    // 单独 item 的 bodySmall 说明行）；每行开关一张 Single 卡 + 一条
+    // 栏外备注，不再把说明塞进卡片里。
+    // 本轮（0127）第 8 条：「直连 NeteaseMusic」整行删除——它是从
+    // 自建服务时代留下的连通性自测（测试连接按钮 + apiHealth 探针 +
+    // 已连通/连不上状态行）；Android 自原生直连后没有服务端可选，
+    // 探针与 VM 的 testConnection / health 流、NeteaseApi.apiHealth
+    // 与 ApiHealth 类型一并删除（见 NOTES 第 8 条）。
+    // 本轮（0128）第 19 条：原「实时通知」开关整行删除——媒体通知
+    // 恒开（PlayerController 的 onUpdateNotification 门控已拆），
+    // 通用页此处不补任何行。
+    // 本轮（0127）第 7 条：实时歌词开关已移到设置 > 歌词（见
+    // lyricsSection），通用页不再有这一行；偏好 key 不变。
+    // Test build: locked settings show their explanation when the card is tapped.
+    item {
         val scrobble by vm.scrobbleEnabled.collectAsState()
-        val status by vm.scrobbleStatus.collectAsState()
-        val algorithm by vm.algorithmRecommendEnabled.collectAsState()
-        var checkOnLaunch by remember { mutableStateOf(vm.store.checkUpdateOnLaunch) }
         val context = LocalContext.current
         val previewMessage = stringResource(R.string.settings_feature_testing)
-        CodesignSettingsGroup {
-            SettingsSimpleSwitchRow(
-                label = stringResource(R.string.settings_scrobble),
-                icon = Icons.Rounded.History,
-                checked = scrobble,
-                position = SegmentPosition.First,
-                summary = previewMessage + " · " + stringResource(R.string.settings_scrobble_desc) + "\n" + stringResource(when (status) {
-                    com.tokimusic.app.ui.ScrobbleStatus.Disabled -> R.string.scrobble_disabled
-                    com.tokimusic.app.ui.ScrobbleStatus.Unavailable -> R.string.scrobble_unavailable
-                    com.tokimusic.app.ui.ScrobbleStatus.Waiting -> R.string.scrobble_waiting
-                    com.tokimusic.app.ui.ScrobbleStatus.Sending -> R.string.scrobble_sending
-                    com.tokimusic.app.ui.ScrobbleStatus.Accepted -> R.string.scrobble_accepted
-                    com.tokimusic.app.ui.ScrobbleStatus.Unconfirmed -> R.string.scrobble_unconfirmed
-                }),
-                enabled = !PreviewFeatureLocks.scrobbleLocked,
-                locked = PreviewFeatureLocks.scrobbleLocked,
-                onCardClick = if (PreviewFeatureLocks.scrobbleLocked) null else ({
-                    Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
-                }),
-                onChange = {
-                    vm.setScrobbleEnabled(it)
-                    Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
-                },
-            )
-            SettingsSimpleSwitchRow(
-                label = stringResource(R.string.settings_algo),
-                icon = Icons.Rounded.AutoAwesome,
-                checked = algorithm,
-                position = SegmentPosition.Middle,
-                summary = previewMessage + " · " + stringResource(R.string.settings_algo_desc),
-                enabled = !PreviewFeatureLocks.algorithmLocked,
-                locked = PreviewFeatureLocks.algorithmLocked,
-                onCardClick = if (PreviewFeatureLocks.algorithmLocked) null else ({
-                    Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
-                }),
-                onChange = {
-                    vm.setAlgorithmRecommendEnabled(it)
-                    Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
-                },
-            )
-            SettingsSimpleSwitchRow(
-                label = stringResource(R.string.settings_check_update_on_start),
-                icon = Icons.Rounded.SystemUpdate,
-                checked = checkOnLaunch,
-                position = SegmentPosition.Last,
-                summary = stringResource(R.string.settings_check_update_on_start_desc),
-                onCardClick = { val nv = !checkOnLaunch; checkOnLaunch = nv; vm.store.checkUpdateOnLaunch = nv },
-                onChange = { checkOnLaunch = it; vm.store.checkUpdateOnLaunch = it },
-            )
-        }
+        SettingsSimpleSwitchRow(
+            label = stringResource(R.string.settings_scrobble),
+            checked = scrobble,
+            enabled = !PreviewFeatureLocks.scrobbleLocked,
+            locked = PreviewFeatureLocks.scrobbleLocked,
+            onCardClick = if (PreviewFeatureLocks.scrobbleLocked) null else ({
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            }),
+            onChange = {
+                vm.setScrobbleEnabled(it)
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    item {
+        val status by vm.scrobbleStatus.collectAsState()
+        TokiText(
+            stringResource(R.string.settings_feature_testing) + " · " +
+                stringResource(R.string.settings_scrobble_desc) + "\n" + stringResource(when (status) {
+                com.tokimusic.app.ui.ScrobbleStatus.Disabled -> R.string.scrobble_disabled
+                com.tokimusic.app.ui.ScrobbleStatus.Unavailable -> R.string.scrobble_unavailable
+                com.tokimusic.app.ui.ScrobbleStatus.Waiting -> R.string.scrobble_waiting
+                com.tokimusic.app.ui.ScrobbleStatus.Sending -> R.string.scrobble_sending
+                com.tokimusic.app.ui.ScrobbleStatus.Accepted -> R.string.scrobble_accepted
+                com.tokimusic.app.ui.ScrobbleStatus.Unconfirmed -> R.string.scrobble_unconfirmed
+            }),
+            Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // Algorithmic reranking is temporarily locked OFF; the existing Mix remains independent.
+    item {
+        val context = LocalContext.current
+        val algorithm by vm.algorithmRecommendEnabled.collectAsState()
+        val previewMessage = stringResource(R.string.settings_feature_testing)
+        SettingsSimpleSwitchRow(
+            label = stringResource(R.string.settings_algo),
+            checked = algorithm,
+            enabled = !PreviewFeatureLocks.algorithmLocked,
+            locked = PreviewFeatureLocks.algorithmLocked,
+            onCardClick = if (PreviewFeatureLocks.algorithmLocked) null else ({
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            }),
+            onChange = {
+                vm.setAlgorithmRecommendEnabled(it)
+                Toast.makeText(context, previewMessage, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    item {
+        TokiText(
+            stringResource(R.string.settings_feature_testing) + " · " + stringResource(R.string.settings_algo_desc),
+            Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // 本轮（0127）第 8 条：原健康状态行（已连通/连不上）随直连自测
+    // 一并删除，health 流已不存在。
+    // The launch preference stays in General; manual actions live under About.
+    item {
+        // 第五轮第 15 项：启动时检查更新（默认开）；关掉后只在设置里手动检查。
+        var checkOnLaunch by remember { mutableStateOf(vm.store.checkUpdateOnLaunch) }
+        SettingsSimpleSwitchRow(
+            label = stringResource(R.string.settings_check_update_on_start),
+            checked = checkOnLaunch,
+            onCardClick = { val nv = !checkOnLaunch; checkOnLaunch = nv; vm.store.checkUpdateOnLaunch = nv },
+            onChange = { checkOnLaunch = it; vm.store.checkUpdateOnLaunch = it },
+        )
+    }
+    item {
+        TokiText(
+            stringResource(R.string.settings_check_update_on_start_desc),
+            Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -1154,7 +1228,7 @@ private fun SettingsRadioRow(
     SettingsSubCard(
         position = position,
         onClick = onSelect,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(16.dp),
         radioSelected = selected,
     ) {
         Row(
@@ -1183,7 +1257,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
 ) {
     item { DesignHeading(stringResource(R.string.design_theme_group)) }
     item {
-        CodesignSettingsGroup(modifier = Modifier.selectableGroup()) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             PlayerTheme.entries.forEachIndexed { index, option ->
                 SettingsRadioRow(
                     label = option.label,
@@ -1198,13 +1272,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     item { DesignHeading(stringResource(R.string.design_appearance_group)) }
     item {
         var picker by remember { mutableStateOf(false) }
-        CodesignSettingsGroup {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             AppearanceModeRow(theme.appearanceMode, dropdownRegion, hazeState) {
                 onTheme(theme.copy(appearanceMode = it))
             }
             val openPicker: (() -> Unit)? = if (theme.dynamicColor) null else ({ picker = true })
             SettingsSubCard(SegmentPosition.Last, onClick = openPicker) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(
                         stringResource(R.string.design_accent),
                         Modifier.weight(1f),
@@ -1225,11 +1299,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
     }
     item { DesignHeading(stringResource(R.string.design_effects_group)) }
     item {
-        CodesignSettingsGroup {
-            DesignSwitchRow(stringResource(R.string.design_shared_transition), theme.sharedPageMotion, SegmentPosition.First, icon = Icons.Rounded.Animation) {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
+            DesignSwitchRow(stringResource(R.string.design_shared_transition), theme.sharedPageMotion, SegmentPosition.First) {
                 onTheme(theme.copy(sharedPageMotion = it))
             }
-            DesignSwitchRow(stringResource(R.string.settings_reduce_motion), theme.reduceMotion, SegmentPosition.Last, icon = Icons.Rounded.Animation) {
+            DesignSwitchRow(stringResource(R.string.settings_reduce_motion), theme.reduceMotion, SegmentPosition.Last) {
                 onTheme(theme.copy(reduceMotion = it))
             }
         }
@@ -1272,21 +1346,21 @@ private fun <T> SettingsDropdownRow(
     hazeState: HazeState,
     position: SegmentPosition = SegmentPosition.Single,
     showSelectedArrow: Boolean = true,
-    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Palette,
     onSelect: (T) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val valueColor = MaterialTheme.colorScheme.onSurfaceVariant
-    CodesignPreferenceRow(
-        title = title,
-        summary = optionLabel(selected),
-        position = position.codesignPosition(),
-        leadingIcon = leadingIcon,
-        onClick = { menuOpen = true },
-        showArrow = false,
-        trailing = {
+    SettingsSubCard(position) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).clickable { menuOpen = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TokiText(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Box {
-                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = valueColor)
+                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TokiText(optionLabel(selected), style = MaterialTheme.typography.bodyLarge, color = valueColor)
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = valueColor)
+                }
                 TokiGlassDropdown(
                     expanded = menuOpen,
                     onDismiss = { menuOpen = false },
@@ -1300,8 +1374,8 @@ private fun <T> SettingsDropdownRow(
                     onSelect = onSelect,
                 )
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -1313,7 +1387,6 @@ private fun VisualizationRow(
 ) {
     SettingsDropdownRow(
         title = stringResource(R.string.settings_glass_visualization),
-        leadingIcon = Icons.Rounded.AutoAwesome,
         selected = selected,
         options = GlassVisualization.entries,
         optionLabel = { stringResource(R.string.settings_glass_visualization_percent, it.percent) },
@@ -1354,10 +1427,8 @@ private fun LazyListScope.languageSettingsItem(dropdownRegion: () -> IntRect?, h
     item {
         val context = LocalContext.current
         var language by remember { mutableStateOf(AppLocale.currentTag(context)) }
-        CodesignSettingsGroup {
         SettingsDropdownRow(
             title = stringResource(R.string.settings_language),
-            leadingIcon = Icons.Rounded.Translate,
             selected = AppLocale.OPTIONS.firstOrNull { it.first == language } ?: AppLocale.OPTIONS.first(),
             options = AppLocale.OPTIONS,
             optionLabel = { it.second },
@@ -1368,13 +1439,12 @@ private fun LazyListScope.languageSettingsItem(dropdownRegion: () -> IntRect?, h
                 AppLocale.set(context, tag)
             },
         )
-        }
     }
 }
 
 @Composable
 private fun DesignHeading(label: String) {
-    TokiText(label, Modifier.padding(horizontal = 4.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+    TokiText(label, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
@@ -1398,21 +1468,14 @@ private fun SettingsSimpleSwitchRow(
     enabled: Boolean = true,
     locked: Boolean = false,
     onCardClick: (() -> Unit)? = { onChange(!checked) },
-    summary: String? = null,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
-    CodesignPreferenceRow(
-        title = label,
-        summary = summary,
-        position = position.codesignPosition(),
-        leadingIcon = icon ?: Icons.Rounded.Settings,
-        enabled = enabled && !locked,
-        onClick = onCardClick,
-        showArrow = false,
-        trailing = {
-            TokiSwitch(checked = checked, enabled = enabled && !locked, onCheckedChange = onChange)
-        },
-    )
+    SettingsSubCard(position, locked = locked, onClick = onCardClick) {
+        val height = if (fixedHeight) Modifier.height(64.dp) else Modifier.heightIn(min = 64.dp)
+        Row(Modifier.fillMaxWidth().then(height), verticalAlignment = Alignment.CenterVertically) {
+            TokiText(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            TokiSwitch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+        }
+    }
 }
 
 @Composable
@@ -1420,10 +1483,9 @@ private fun DesignSwitchRow(
     label: String,
     checked: Boolean,
     position: SegmentPosition = SegmentPosition.Single,
-    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Palette,
     onChange: (Boolean) -> Unit,
 ) {
-    SettingsSimpleSwitchRow(label, checked, onChange, position, fixedHeight = false, icon = icon)
+    SettingsSimpleSwitchRow(label, checked, onChange, position, fixedHeight = false)
 }
 
 @Composable
@@ -1511,7 +1573,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
     // 0.1.15 第 21 项：音质四选项同组分段圆角（按下标算位置）。
     // 0.1.16 第 2 条：四选项是一组，组内 4dp 细缝。
     item {
-        CodesignSettingsGroup(modifier = Modifier.selectableGroup()) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             options.forEachIndexed { index, key ->
                 val label = when (key) {
                     "standard" -> stringResource(R.string.settings_quality_standard)
@@ -1548,7 +1610,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
             vm.store.spatialAudioEnabled = nv
             vm.player.setSpatialAudio(nv)
         }) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_spatial_audio), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TokiSwitch(
                     checked = spatialAudio,
@@ -1582,9 +1644,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
     item {
         LaunchedEffect(Unit) { vm.loadStorageStats() }
         val stats by vm.storageStats.collectAsState()
-        CodesignSettingsGroup {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             SettingsSubCard(SegmentPosition.First) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_storage_total), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     TokiText(
                         stats?.let { formatFileSize(it.totalBytes) } ?: stringResource(R.string.settings_computing),
@@ -1593,7 +1655,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
                 }
             }
             SettingsSubCard(SegmentPosition.Middle) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     TokiText(stringResource(R.string.settings_cache), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     TokiText(
                         stats?.let { formatFileSize(it.cacheBytes) } ?: "—",
@@ -1607,7 +1669,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
                 SettingsSubCard(
                     if (bucket == LocalBucket.DOWNLOAD) SegmentPosition.Last else SegmentPosition.Middle,
                 ) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                         TokiText(bucket.displayName(), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         TokiText(
                             bucketStats?.let { stringResource(R.string.settings_storage_bucket, it.count, formatFileSize(it.bytes)) } ?: stringResource(R.string.settings_computing),
@@ -1622,7 +1684,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
     item {
         SettingsSubCard(onClick = vm::clearCache) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                Modifier.fillMaxWidth().heightIn(min = 64.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -1648,14 +1710,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
     // 音质单选同款问题）。改成本地 state 驱动。
     // 0.1.16 第 2 条：两张卡是一组，组内 4dp 细缝。
     item {
-        CodesignSettingsGroup {
+        Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
             var showTranslation by remember { mutableStateOf(vm.store.showTranslation) }
             // 0.1.13 第 20 项：二级页每行都有底色（SettingsSubCard）。
             // 0.1.15 第 21 项：与罗马音显示同组（首项）。
             // 0.1.17 第 8 项：歌词字体入口已删（歌词默认 Inter），本组只剩两张卡。
             SettingsSimpleSwitchRow(
                 label = stringResource(R.string.settings_lyric_translation),
-            icon = Icons.Rounded.Translate,
                 checked = showTranslation,
                 position = SegmentPosition.First,
                 onCardClick = { val nv = !showTranslation; showTranslation = nv; vm.store.showTranslation = nv },
@@ -1667,7 +1728,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             // 0.1.15 第 21 项：歌词组末项。
             SettingsSimpleSwitchRow(
                 label = stringResource(R.string.settings_lyric_romaji),
-            icon = Icons.Rounded.Subtitles,
                 checked = showRomaji,
                 position = SegmentPosition.Last,
                 onCardClick = { val nv = !showRomaji; showRomaji = nv; vm.store.showRomaji = nv },
@@ -1703,7 +1763,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         }
         SettingsSimpleSwitchRow(
             label = stringResource(R.string.settings_live_lyrics),
-            icon = Icons.Rounded.Subtitles,
             checked = liveLyrics,
             onCardClick = { setLiveLyrics(!liveLyrics) },
             onChange = setLiveLyrics,
@@ -1725,7 +1784,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         }
         SettingsSubCard(onClick = { setSystemMediaLyrics(!systemMediaLyrics) }) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                Modifier.fillMaxWidth().heightIn(min = 64.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -1815,13 +1874,13 @@ private fun StatusBarLyricsEntry(vm: AppViewModel, onOpenSettings: () -> Unit) {
         }
     }
 
-    CodesignSettingsGroup {
+    Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {
         // 开启时与下面的控制卡连成一个分组板块（First + Last）。
         SettingsSubCard(
             if (enabled) SegmentPosition.First else SegmentPosition.Single,
             onClick = { onToggleFloating(!enabled) },
         ) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 TokiText(stringResource(R.string.settings_floating_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 TokiSwitch(
                     checked = enabled,

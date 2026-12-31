@@ -9,7 +9,7 @@ import androidx.annotation.StringRes
  * 不走这里。
  *
  * 原理：保存 Application Context，getString 时由系统按 App 当前语言
- * （见 [AppLocale]，走 LocaleManager 的 per-app locales）解析
+ * （见 [AppLocale]，API 33+ 使用系统 LocaleManager；31–32 使用应用资源上下文）解析
  * 各语言目录下的 strings.xml。语言切换由系统重建 Activity，之后所有
  * getString 自然返回新语言；已拼进状态流的旧文案在下一次状态
  * 刷新时更新（与既有错误文案的生命周期一致）。
@@ -28,7 +28,7 @@ object AppStrings {
     }
 
     fun get(@StringRes id: Int, vararg args: Any): String {
-        val ctx = appContext ?: return ""
+        val ctx = appContext?.let(AppLocale::localizedContext) ?: return ""
         return if (args.isEmpty()) ctx.getString(id) else ctx.getString(id, *args)
     }
 
@@ -40,7 +40,7 @@ object AppStrings {
      * 本轮改造前逐字一致，单测不受影响。
      */
     fun getOrFallback(@StringRes id: Int, fallbackTemplate: String, vararg args: Any): String {
-        val ctx = appContext ?: return String.format(java.util.Locale.US, fallbackTemplate, *args)
+        val ctx = appContext?.let(AppLocale::localizedContext) ?: return String.format(java.util.Locale.US, fallbackTemplate, *args)
         val template = ctx.getString(id)
         return if (args.isEmpty()) template else String.format(currentLocale(ctx), template, *args)
     }

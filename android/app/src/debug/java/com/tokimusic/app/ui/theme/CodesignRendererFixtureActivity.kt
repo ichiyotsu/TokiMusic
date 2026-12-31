@@ -42,6 +42,10 @@ import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 
 /** Only present in debug APK; controlled pixels with no media/cloud/account content. */
 class CodesignRendererFixtureActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.tokimusic.app.data.AppLocale.localizedContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
