@@ -134,12 +134,50 @@ dump renderer
 # Synthetic red/blue stripes give a real pixel check that the top RenderEffect
 # fallback and newer native shader both blur; outside the bottom capsules remains sharp.
 python3 - <<'PY'
-from PIL import Image
+from pathlib import Path
 from statistics import pstdev
-im=Image.open('evidence/renderer.png').convert('RGB')
-w,h=im.size
+from struct import unpack
+import zlib
+# adb screencap emits a non-interlaced, 8-bit RGB/RGBA PNG. Decode only
+# the three needed rows, using the standard library instead of assuming Pillow.
+png=Path('evidence/renderer.png').read_bytes()
+assert png[:8]==b'\x89PNG\r\n\x1a\n'
+i=8; chunks=[]
+while i+12<=len(png):
+    n,kind=unpack('>I4s',png[i:i+8]); data=png[i+8:i+8+n]; i+=n+12
+    if kind==b'IHDR':
+        w,h,bits,color,compression,filtering,interlace=unpack('>IIBBBBB',data)
+        assert bits==8 and color in (2,6) and interlace==0 and compression==filtering==0
+    elif kind==b'IDAT':
+        chunks.append(data)
+    elif kind==b'IEND':
+        break
+channels=3 if color==2 else 4
+stride=w*channels
+raw=zlib.decompress(b''.join(chunks))
+assert len(raw)==h*(stride+1)
+targets={int(h*.40),int(h*.06),int(h*.93)}
+rows={}; prev=bytearray(stride)
+def paeth(a,b,c):
+    p=a+b-c
+    pa,pb,pc=abs(p-a),abs(p-b),abs(p-c)
+    return a if pa<=pb and pa<=pc else b if pb<=pc else c
+for y in range(max(targets)+1):
+    start=y*(stride+1); f=raw[start]; row=bytearray(raw[start+1:start+1+stride])
+    assert f in (0,1,2,3,4)
+    if f:
+        for x in range(stride):
+            a=row[x-channels] if x>=channels else 0
+            b=prev[x]
+            c=prev[x-channels] if x>=channels else 0
+            r=a if f==1 else b if f==2 else (a+b)//2 if f==3 else paeth(a,b,c)
+            row[x]=(row[x]+r)&255
+    if y in targets:
+        rows[y]=row
+    prev=row
 def contrast(y,x0,x1):
-    return pstdev(im.getpixel((x,y))[0]-im.getpixel((x,y))[2] for x in range(x0,x1))
+    row=rows[y]
+    return pstdev(row[x*channels]-row[x*channels+2] for x in range(x0,x1))
 base=contrast(int(h*.40),int(w*.15),int(w*.85))
 top=contrast(int(h*.06),int(w*.15),int(w*.85))
 outside=(contrast(int(h*.93),8,int(w*.08))+contrast(int(h*.93),int(w*.92),w-8))/2
