@@ -1654,9 +1654,14 @@ fun TokiMusicApp(
         // decision stable while current launch/version preferences change.
         val initialOnboardingKind = remember {
             val installInfo = runCatching {
-                context.packageManager.getPackageInfo(
-                    context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0L),
-                )
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    context.packageManager.getPackageInfo(
+                        context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0L),
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
             }.getOrNull()
             onboardingKind(
                 hasExistingData = vm.store.firstLoginMs > 0L ||

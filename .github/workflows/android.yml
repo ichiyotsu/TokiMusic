@@ -86,7 +86,11 @@ jobs:
 
       - name: Audit API compatibility (NewApi and InlinedApi)
         working-directory: android
-        run: ./gradlew :app:lintDebug -PcompatApiLint=true --no-daemon --stacktrace
+        run: |
+          if ! ./gradlew :app:lintDebug -PcompatApiLint=true --no-daemon --stacktrace; then
+            cat app/build/reports/lint-results-debug.txt || true
+            exit 1
+          fi
 
       - name: Assemble debug APK
         working-directory: android
