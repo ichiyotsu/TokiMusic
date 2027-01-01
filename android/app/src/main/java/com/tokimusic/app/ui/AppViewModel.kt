@@ -26,6 +26,7 @@ import com.tokimusic.app.data.playback.uriOrNull
 import com.tokimusic.app.data.api.QqSongUrlResult
 import com.tokimusic.app.data.api.QrCheck
 import com.tokimusic.app.data.api.apiErrorText
+import com.tokimusic.app.data.api.hasNeteaseLoginCredential
 import com.tokimusic.app.data.decodeQueue
 import com.tokimusic.app.data.completePlaylistDurationMs
 import com.tokimusic.app.data.encodeQueue
@@ -1674,8 +1675,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val changes = QueuePersistenceChangeDetector()
             player.state.collect { st ->
                 if (changes.shouldPersist(st.queue, st.index)) {
-                    store.lastQueueJson = encodeQueue(st.queue)
-                    store.lastQueueIndex = st.index.coerceAtLeast(0)
+                    store.persistLastQueue(encodeQueue(st.queue), st.index.coerceIn(0, st.queue.lastIndex))
                 }
             }
         }
@@ -1918,8 +1918,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun validateNeteaseSession(): UserProfile? {
         if (!_neteaseEnabled.value) return null
+        val hadCredential = hasNeteaseLoginCredential(store.cookie)
         try {
-            if (store.cookie.isNotBlank()) api.refreshLogin()
+            if (hadCredential) api.refreshLogin()
             val p = api.loginStatus()
             if (!_neteaseEnabled.value) return null
             if (p == null) {
@@ -1938,13 +1939,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!_neteaseEnabled.value) return null
             when (e.kind) {
                 ApiErrorKind.NotLoggedIn -> {
-                    // Expired only if we actually had a credential; a first-run
-                    // user with no cookie at all is simply logged out.
-                    val hadCookie = store.cookie.isNotBlank()
-                    api.clearSession()
+                    // The anonymous MUSIC_A cookie is not a logged-in account.
+                    // Preserve it, and only discard credentials on a confirmed rejection
+                    // of a session that actually existed before validation.
+                    if (hadCredential) api.clearSession()
                     _profile.value = null; _mine.value = MineUiState(); _myPlaylists.value = emptyList(); playbackFavorites.setAccount(null); _subscribedPlaylistIds.value = emptySet()
-                    _authState.value = if (hadCookie) AuthState.Expired else AuthState.LoggedOut
-                    if (hadCookie) _userMessage.value = AppStrings.getOrFallback(R.string.err_login_expired, "登录已过期，请重新扫码登录")
+                    _authState.value = if (hadCredential) AuthState.Expired else AuthState.LoggedOut
+                    if (hadCredential) _userMessage.value = AppStrings.getOrFallback(R.string.err_login_expired, "登录已过期，请重新扫码登录")
                 }
                 else -> { _authState.value = AuthState.Offline }
             }

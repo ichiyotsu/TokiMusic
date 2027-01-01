@@ -8,6 +8,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tokimusic.app.data.ApiSettings
 import com.tokimusic.app.data.model.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,6 +37,11 @@ data class NeteaseHosts(
     val music: String = "https://music.163.com",
     val api: String = "https://interface.music.163.com",
 )
+
+/** Anonymous device cookies are not user account credentials. */
+internal fun hasNeteaseLoginCredential(cookie: String): Boolean = cookie.split(';').any {
+    it.trim().startsWith("MUSIC_U=") && it.substringAfter('=').isNotBlank()
+}
 
 private data class DirectResponse(val body: JSONObject, val setCookies: List<StoredCookie>)
 private data class StoredCookie(val name: String, val value: String, val expiresAt: Long)
@@ -306,11 +312,6 @@ class NeteaseClient(
             } catch (e: IOException) {
                 throw ApiException(ApiErrorKind.Unreachable, message = e.message)
             }
-            val setCookies = it.headers("Set-Cookie").mapNotNull { parseSetCookie(it) }
-            if (setCookies.isNotEmpty()) {
-                cookies.merge(setCookies)
-                syncPersisted()
-            }
             if (!it.isSuccessful) {
                 if (it.code == 460 || it.code == 503) throw ApiException(ApiErrorKind.RateLimited, httpCode = it.code)
                 // NetEase answers a blocked route with HTTP 400 carrying body
@@ -326,7 +327,20 @@ class NeteaseClient(
             } catch (e: Exception) {
                 throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_netease_unparsable, "网易返回了无法解析的内容"))
             }
-            if (json.optInt("code") == 301) throw ApiException(ApiErrorKind.NotLoggedIn, apiCode = 301)
+            val code = json.optInt("code", -1)
+            if (code == 301) throw ApiException(ApiErrorKind.NotLoggedIn, apiCode = 301)
+            // Error pages, rate limits and malformed responses are not login outcomes.
+            // Their deletion/empty Set-Cookie headers must not destroy a stored session.
+            // Pending QR states may update anonymous metadata, not account credentials.
+            val setCookies = if (code == 200 || code == 803 || code in 800..802) {
+                it.headers("Set-Cookie").mapNotNull { parseSetCookie(it) }.filter {
+                    code == 200 || code == 803 || it.name !in LOGIN_COOKIE_NAMES
+                }
+            } else emptyList()
+            if (setCookies.isNotEmpty()) {
+                cookies.merge(setCookies)
+                syncPersisted()
+            }
             return DirectResponse(json, setCookies)
         }
     }
@@ -421,15 +435,30 @@ class NeteaseClient(
     }
 
     override suspend fun loginStatus(): UserProfile? {
-        // /api/w/nuser/account/get is the authority: code 200 = logged in.
+        // Only the provider's explicit 301 is an expired session. A temporary
+        // non-200 business code or incomplete profile does not revoke a login.
         val status = post("/api/w/nuser/account/get", obj(), Crypto.WEAPI).body
-        if (status.optInt("code") != 200) throw ApiException(ApiErrorKind.NotLoggedIn, apiCode = 301)
-        val profile = post("/api/nuser/account/get", obj(), Crypto.WEAPI).body.optJSONObject("profile") ?: return null
-        return UserProfile(profile.optLong("userId"), profile.optString("nickname"), profile.optString("avatarUrl"))
+        if (status.optInt("code") != 200) throw ApiException(ApiErrorKind.Unknown, apiCode = status.optInt("code"))
+        val detail = post("/api/nuser/account/get", obj(), Crypto.WEAPI).body
+        if (detail.optInt("code") != 200) throw ApiException(ApiErrorKind.Unknown, apiCode = detail.optInt("code"))
+        val profile = detail.optJSONObject("profile")
+        val uid = profile?.optLong("userId") ?: 0L
+        if (profile == null || uid <= 0L) {
+            if (hasNeteaseLoginCredential(store.cookie)) throw ApiException(ApiErrorKind.Unknown)
+            return null
+        }
+        return UserProfile(uid, profile.optString("nickname"), profile.optString("avatarUrl"))
     }
 
     override suspend fun refreshLogin() {
-        runCatching { post("/api/login/token/refresh", obj(), Crypto.EAPI) }
+        try {
+            post("/api/login/token/refresh", obj(), Crypto.EAPI)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Validate against the account endpoint; a refresh failure alone
+            // does not establish that the stored login is expired.
+        }
     }
 
     override suspend fun banners(): List<BannerItem> =

@@ -144,6 +144,58 @@ class NeteaseClientTest {
     }
 
     @Test
+    fun updateRestartRetainsStoredCredentialsOnTransientAccountError() = runBlocking {
+        val saved = "MUSIC_U=synthetic-user; MUSIC_A=synthetic-anon"
+        settings.cookie = saved
+        val restarted = clientWith(settings)
+        server.enqueue(json("""{"code":503}""", "MUSIC_U=; Max-Age=0"))
+        try {
+            restarted.loginStatus()
+            fail("expected unverified session")
+        } catch (e: ApiException) {
+            assertEquals(ApiErrorKind.Unknown, e.kind)
+        }
+        assertEquals(saved, settings.cookie)
+        assertTrue(server.takeRequest().getHeader("Cookie").orEmpty().contains("MUSIC_U=synthetic-user"))
+        server.enqueue(json("""{"code":200}"""))
+        server.enqueue(json("""{"code":200,"profile":{"userId":77,"nickname":"Synthetic"}}"""))
+        assertEquals(77L, restarted.loginStatus()?.uid)
+    }
+
+    @Test
+    fun malformedOrMissingProfileIsUnverifiedNotExpired() = runBlocking {
+        val saved = "MUSIC_U=synthetic-user"
+        settings.cookie = saved
+        val restarted = clientWith(settings)
+        server.enqueue(json("""{"code":200}"""))
+        server.enqueue(json("""{"code":200,"profile":null}"""))
+        try {
+            restarted.loginStatus()
+            fail("expected unverified session")
+        } catch (e: ApiException) {
+            assertEquals(ApiErrorKind.Unknown, e.kind)
+        }
+        assertEquals(saved, settings.cookie)
+        // A server error may include a stale/empty account cookie, but it
+        // cannot erase the previously saved credential.
+        server.enqueue(json("bad response", "MUSIC_U=; Max-Age=0").setResponseCode(503))
+        try {
+            restarted.loginStatus()
+            fail("expected service error")
+        } catch (e: ApiException) {
+            assertEquals(ApiErrorKind.RateLimited, e.kind)
+        }
+        assertEquals(saved, settings.cookie)
+    }
+
+    @Test
+    fun onlyRealUserCookieCountsAsStoredLogin() {
+        assertEquals(false, hasNeteaseLoginCredential("MUSIC_A=anon; NMTID=device"))
+        assertEquals(false, hasNeteaseLoginCredential("MUSIC_U=; MUSIC_A=anon"))
+        assertEquals(true, hasNeteaseLoginCredential("MUSIC_A=anon; MUSIC_U=synthetic"))
+    }
+
+    @Test
     fun loginStatusReturnsProfileWhenLoggedIn() = runBlocking {
         server.enqueue(json("""{"code":200,"account":{"id":7},"profile":{"userId":7}}"""))
         server.enqueue(json("""{"code":200,"profile":{"userId":7,"nickname":"测试","avatarUrl":""}}"""))

@@ -57,6 +57,17 @@ class QueueStoreTest {
     }
 
     @Test
+    fun providerAndSourceIdChangesPersistEvenWhenNumericIdCollides() {
+        val changes = QueuePersistenceChangeDetector()
+        val original = neSong()
+        val qq = original.copy(source = MusicSource.QQ, sourceId = "synthetic-qq-a")
+        assertTrue(changes.shouldPersist(listOf(original), 0))
+        assertTrue(changes.shouldPersist(listOf(qq), 0))
+        assertTrue(changes.shouldPersist(listOf(qq.copy(sourceId = "synthetic-qq-b")), 0))
+        assertFalse(changes.shouldPersist(listOf(qq.copy(sourceId = "synthetic-qq-b", name = "metadata only")), 0))
+    }
+
+    @Test
     fun encodeDecodeRoundTripsAllSources() {
         val songs = listOf(neSong(), qqSong(), localSong())
         val restored = decodeQueue(encodeQueue(songs))

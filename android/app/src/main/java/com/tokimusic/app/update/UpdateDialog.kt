@@ -166,6 +166,7 @@ fun UpdatePrompt(
     // 0127 第 9 条：Toast 文案先在组合作用域解析（回调 lambda 里用）。
     val allowInstallText = stringResource(R.string.update_allow_install)
     val installFailedText = stringResource(R.string.update_install_failed)
+    val installIncompatibleText = stringResource(R.string.update_install_incompatible)
     var downloadedBytes by remember { mutableLongStateOf(0L) }
     var totalBytes by remember { mutableLongStateOf(-1L) }
     UpdateDialog(
@@ -196,13 +197,16 @@ fun UpdatePrompt(
                     downloadedBytes = done
                     totalBytes = total
                 }
-                downloading = false
                 if (apk != null) {
-                    if (UpdateInstaller.installApk(context, apk)) onDismiss()
-                    else Toast.makeText(context, installFailedText, Toast.LENGTH_LONG).show()
+                    when (UpdateInstaller.installApk(context, apk, release.versionCode)) {
+                        UpdateHandoff.Opened -> onDismiss()
+                        UpdateHandoff.Incompatible -> Toast.makeText(context, installIncompatibleText, Toast.LENGTH_LONG).show()
+                        UpdateHandoff.Failed -> Toast.makeText(context, installFailedText, Toast.LENGTH_LONG).show()
+                    }
                 } else {
                     downloadError = true
                 }
+                downloading = false
             }
         },
         hazeState = hazeState,

@@ -120,9 +120,9 @@ internal fun onboardingPages(
     if (kind == OnboardingKind.FirstInstall) {
         add(OnboardingPage.Sources)
         add(OnboardingPage.Appearance)
+        if (needsLogin) add(OnboardingPage.Login)
+        if (needsLibraryPermission) add(OnboardingPage.LocalLibrary)
     }
-    if (needsLogin) add(OnboardingPage.Login)
-    if (needsLibraryPermission) add(OnboardingPage.LocalLibrary)
     add(OnboardingPage.Done)
 }
 
@@ -163,10 +163,10 @@ fun OnboardingOverlay(
     val pages = remember(kind) {
         onboardingPages(
             kind,
-            needsLogin = kind == OnboardingKind.FirstInstall ||
-                (neteaseEnabled && !neConfigured) || (qqEnabled && !qqConfigured),
-            needsLibraryPermission = !audioGranted &&
-                (kind == OnboardingKind.FirstInstall || (!neteaseEnabled && !qqEnabled)),
+            // An update is a tour, not setup. Login and permissions remain
+            // available from settings if the user really needs them.
+            needsLogin = kind == OnboardingKind.FirstInstall,
+            needsLibraryPermission = kind == OnboardingKind.FirstInstall && !audioGranted,
         )
     }
     if (pages.isEmpty()) return

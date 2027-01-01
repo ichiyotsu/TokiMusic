@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_install_incompatible">安裝包與目前版本的套件名稱、簽章或版本不相容。為保留登入與資料，請勿解除安裝目前版本。</string>
+</resources>

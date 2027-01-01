@@ -323,6 +323,13 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         set(v) { prefs.edit().putString("last_queue_json", v).apply() }
     var lastQueueIndex: Int get() = prefs.getInt("last_queue_index", 0)
         set(v) { prefs.edit().putInt("last_queue_index", v).apply() }
+
+    /** Preserve the existing keys so Test updates can read the previous queue.
+     * Android writes both values in the same atomic preferences transaction. */
+    internal fun persistLastQueue(json: String, index: Int) {
+        prefs.edit().putString("last_queue_json", json)
+            .putInt("last_queue_index", index.coerceAtLeast(0)).apply()
+    }
     /** 收藏的歌单（0.1.12 歌单页收藏星星）：本地收藏态，不走服务端；
      * 键是 [playlistFavoriteKey]（"源:id"，网易云与 QQ 的 id 空间不同，
      * 不能只存数字 id）。 */

@@ -47,9 +47,11 @@ class OnboardingKindTest {
         assertFalse(OnboardingPage.Appearance in pages)
         assertFalse(OnboardingPage.Login in pages)
         assertFalse(OnboardingPage.LocalLibrary in pages)
+        // A transient session check / permission state must not send an
+        // existing reader through the first-install steps again.
         val optional = onboardingPages(OnboardingKind.VersionUpdate, true, true)
-        assertTrue(OnboardingPage.Login in optional)
-        assertTrue(OnboardingPage.LocalLibrary in optional)
+        assertEquals(pages, optional)
+        assertEquals(pages, onboardingPages(OnboardingKind.LegacyUpdate, true, true))
         assertEquals(emptyList<OnboardingPage>(), onboardingPages(OnboardingKind.None, true, true))
     }
 }
