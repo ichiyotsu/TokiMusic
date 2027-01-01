@@ -44,4 +44,16 @@ class PlayerThemeTest {
         assertEquals(56f, compact.skipIcon, 0.01f)
     }
 
+    @Test
+    fun insInlineLyricsAreLargerWhileTightLayoutKeepsTheArtistLineHeight() {
+        val normal = insInlineLyricType(constrained = false)
+        val tight = insInlineLyricType(constrained = true)
+        assertEquals(20, normal.fontSizeSp)
+        assertEquals(26, normal.lineHeightSp)
+        assertEquals(18, tight.fontSizeSp)
+        assertEquals(24, tight.lineHeightSp)
+        assertTrue(normal.lineHeightSp > normal.fontSizeSp)
+        assertTrue(tight.lineHeightSp > tight.fontSizeSp)
+        assertEquals(0f, PlayerMetadataRowGap.value, 0.001f)
+    }
 }
