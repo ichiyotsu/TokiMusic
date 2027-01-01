@@ -588,4 +588,8 @@
     <string name="settings_group_source_summary">管理線上音源、登入與本機播放</string>
     <string name="settings_group_about_summary">版本、更新與應用程式資訊</string>
     <string name="settings_group_test_summary">視覺化與實驗功能</string>
+    <string name="explore_music">音樂</string>
+    <string name="explore_rank_top10">聽歌排行 · Top 10</string>
+    <string name="explore_music_empty">暫時沒有可顯示的音樂</string>
+    <string name="explore_recent_saved_playlists">最近收藏歌單</string>
 </resources>

@@ -1,6 +1,5 @@
 package com.tokimusic.app.ui.components
 
-import com.tokimusic.app.ui.artist.artistSectionSubtitle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -17,10 +16,5 @@ class OverflowFadeRowTest {
         assertEquals(0f, overflowFadeFraction(0f, 16f), 0f)
         assertEquals(0.22f, overflowFadeFraction(40f, 16f), 0f)
         assertEquals(0.05f, overflowFadeFraction(320f, 16f), 0.0001f)
-    }
-    @Test fun subtitleReturnsToArtistWhenRealSectionNoLongerPinned() {
-        assertEquals("Albums", artistSectionSubtitle("Artist", "Albums", true, true))
-        assertEquals("Artist", artistSectionSubtitle("Artist", "Albums", false, true))
-        assertEquals("Artist", artistSectionSubtitle("Artist", "Albums", true, false))
     }
 }

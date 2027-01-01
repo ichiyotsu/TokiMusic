@@ -949,6 +949,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Explore ranking uses the same on-device raw + compacted history as
+     * monthly memories. It resolves only existing metadata, never fetches a
+     * provider chart or asks a disabled source to fill in missing tracks. */
+    internal suspend fun cachedLifetimeRanking(limit: Int = 10): List<Pair<Song, com.tokimusic.app.player.Retrospective.PlayCount>> =
+        withContext(Dispatchers.IO) {
+            val (events, aggregates) = player.playEventLog.monthlyMemorySnapshot()
+            val counts = com.tokimusic.app.player.Retrospective.lifetimePlayCounts(events, aggregates)
+            val cachedByKey = songCache.all().associateBy { it.source to it.id }
+            val localById = _localTracks.value.associateBy { com.tokimusic.app.data.model.localSongId(it.uri) }
+            counts.asSequence().mapNotNull { count ->
+                val source = runCatching { MusicSource.valueOf(count.source) }.getOrNull() ?: return@mapNotNull null
+                if (isSourceDisabled(source)) return@mapNotNull null
+                val song = if (source == MusicSource.LOCAL) {
+                    localById[count.songId]?.let { localLibraryStore.toSong(it) }
+                        ?.let { it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) }
+                } else cachedByKey[source to count.songId]
+                song?.takeIf { songBlockedLabel(it) == null }?.let { it to count }
+            }.take(limit.coerceAtLeast(0)).toList()
+        }
+
     /**
      * 本轮（0124）第 22 项：本地最近播放（资料库「歌曲」与主页「最近
      * 播放」共用同一份计算）——PlayEventLog 全源事件按时间倒序、

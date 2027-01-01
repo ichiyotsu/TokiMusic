@@ -123,6 +123,7 @@ import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.DiscoveryArtwork
+import com.tokimusic.app.ui.components.FloatingHeaderGeometry
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import com.tokimusic.app.ui.theme.rememberCoverColors
@@ -153,7 +154,7 @@ fun HomeScreen(
     hazeState: dev.chrisbanes.haze.HazeState,
     onOpenLogin: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
-    onOpenMix: () -> Unit,
+    onOpenRecentPlaylist: (Long) -> Unit = onOpenPlaylist,
     onOpenPlayer: (Rect?) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenExplore: () -> Unit,
@@ -224,9 +225,9 @@ fun HomeScreen(
     val visibleBlocks = HomeBlockOrder.visible(
         blockOrder, dailySongs.isNotEmpty(), showRadar, showQqDaily, showQqRadar,
     )
-    val mixHasSongs = home.favoriteMix.songs.isNotEmpty()
-    val months = remember(home.retrospectives) { home.retrospectives.filter { it.second.isNotEmpty() }.sortedByDescending { it.first } }
-    val hasContent = home.localMode || visibleBlocks.isNotEmpty() || mixHasSongs || months.isNotEmpty()
+    var recentRefresh by remember { mutableStateOf(0) }
+    val recent = rememberHomeRecentSections(vm, recentRefresh)
+    val hasContent = home.localMode || (!neteaseEnabled && !qqEnabled) || visibleBlocks.isNotEmpty()
     val pullState = rememberPullToRefreshState()
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
     // The launcher lives here (not in the section) because the local song
@@ -256,7 +257,7 @@ fun HomeScreen(
     // is the cold-start spinner, home.isPullRefreshing is the pull one).
     PullToRefreshBox(
         isRefreshing = home.isPullRefreshing,
-        onRefresh = { vm.refreshHome() },
+        onRefresh = { recentRefresh++; vm.refreshHome() },
         state = pullState,
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -267,7 +268,7 @@ fun HomeScreen(
     // （主页顶部仍有下拉刷新 PullToRefreshBox，互不影响）。
     LazyColumn(
         Modifier.fillMaxSize().graphicsLayer { alpha = if (reduceMotion) 1f else enterAlpha },
-        contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+        contentPadding = PaddingValues(top = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // 2026-12-11：五页固定悬浮标题——主页标题即顶栏固定 chip
@@ -343,10 +344,8 @@ fun HomeScreen(
                     CircularProgressIndicator()
                 }
             }
-            item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
-            return@LazyColumn
         }
-        if (home.error && !hasContent) {
+        if (!home.loading && home.error && !hasContent) {
             item {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
@@ -363,14 +362,11 @@ fun HomeScreen(
                     FilledTonalButton(onClick = { vm.refreshHome() }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
                 }
             }
-            item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
-            return@LazyColumn
         }
         // Sixth round, batch 2, item 20: both network sources off → only
         // the local player remains (scan + play on-device files).
-        if (home.localMode) {
-            // A local-only Mix uses the same filtered local listening history.
-            item(key = "home-mix-hero") { HomeMixHero(home.favoriteMix.songs, onOpenMix) }
+        if (localHeroMode) {
+            homeRecentItems(recent, vm, pad, bothEnabled, onOpenRecentPlaylist)
             // In local-only mode the feed contains actual local files, not source recommendations.
             items(home.localSongs, key = { "offline:${it.id}" }) { song ->
                 SongRow(song) {
@@ -380,7 +376,7 @@ fun HomeScreen(
             }
             return@LazyColumn
         }
-        if (!home.localMode && visibleBlocks.isNotEmpty()) {
+        if (!localHeroMode && visibleBlocks.isNotEmpty()) {
             item(key = "home-recommendations") {
                 ReorderableRecommendationRow(
                     keys = visibleBlocks,
@@ -455,15 +451,7 @@ fun HomeScreen(
                 }
             }
         }
-        item(key = "home-mix-hero") {
-            HomeMixHero(home.favoriteMix.songs, onOpenMix)
-        }
-        // 本轮（0127）第 17 条：主页「最近播放」区已整段删除（原 0124
-        // 第 22 项的本机 PlayEventLog 横排卡）。资料库「歌曲」页的
-        // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
-        // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
-        // 每个有记录的月份各用一张封面卡，点开进入月度回忆歌单。
-        musicMemoryItems(months, onOpenPlaylist, pad)
+        homeRecentItems(recent, vm, pad, bothEnabled, onOpenRecentPlaylist)
 
     }
         Box(
@@ -543,70 +531,6 @@ private fun HomeLoginCard(onLogin: () -> Unit) {
                 Icons.Rounded.NorthEast, contentDescription = null,
                 modifier = Modifier.align(Alignment.TopEnd).size(28.dp),
             )
-        }
-    }
-}
-
-/** The existing locally generated Mix opens its existing frequent/liked content, not a new fake feed. */
-@Composable
-private fun HomeMixHero(songs: List<Song>, onOpen: () -> Unit) {
-    val song = songs.firstOrNull()
-    val artworkUrls = songs.take(3).map { it.picUrl }
-    val coverRadius = mixCoverRadiusDp(artworkUrls)
-    val palette = detailCoverThemeFor(rememberCoverColors(song?.id ?: 0L, song?.picUrl.orEmpty()), lightMode = !LocalDarkTheme.current)
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        shape = coverRadius?.let { RoundedCornerShape(it.dp) } ?: RoundedCornerShape(percent = 50),
-        colors = CardDefaults.cardColors(containerColor = palette.containerStrong, contentColor = palette.onContainer)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f)) {
-                    TokiText(stringResource(R.string.home_your_mix), style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold, color = palette.onContainer)
-                    TokiText(if (songs.isEmpty()) stringResource(R.string.home_mix_preparing) else stringResource(R.string.common_song_count, songs.size), style = MaterialTheme.typography.bodyMedium,
-                        color = palette.onContainer.copy(alpha = .78f))
-                }
-                Box(Modifier.size(68.dp).clip(RoundedCornerShape(percent = 50)).background(palette.accent),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(32.dp), tint = palette.accentOn)
-                }
-            }
-            // Real artwork from this Mix; no placeholder recommendations or synthetic songs.
-            if (coverRadius != null) {
-                Row(Modifier.fillMaxWidth().height(126.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    songs.take(3).forEach { track ->
-                        DiscoveryArtwork(track.picUrl, Modifier.weight(1f).fillMaxSize(), palette.onContainer)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun LazyListScope.musicMemoryItems(
-    months: List<Pair<Int, List<Song>>>,
-    onOpenPlaylist: (Long) -> Unit,
-    pad: Boolean,
-) {
-    if (months.isEmpty()) return
-    item(key = "music-memory") {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            TokiText(
-                stringResource(R.string.home_music_memory),
-                Modifier.padding(horizontal = 24.dp),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            OverflowFadeRow(
-                contentPadding = PaddingValues(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(months, key = { it.first }) { (monthKey, tracks) ->
-                    RetrospectiveCard(monthKey, tracks, pad, playlistKnownDuration(tracks)) {
-                        onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
-                    }
-                }
-            }
-
         }
     }
 }
@@ -836,16 +760,6 @@ private fun LocalGeneratedCard(title: String, count: Int, modifier: Modifier = M
 }
 
 /** Generated monthly artwork. The date is part of the cover, not a second row title. */
-@Composable
-private fun RetrospectiveCard(monthKey: Int, tracks: List<Song>, pad: Boolean, duration: Long?, onClick: () -> Unit) {
-    val darkTheme = com.tokimusic.app.ui.theme.LocalDarkTheme.current
-    val colors = com.tokimusic.app.player.Retrospective.coverColors(monthKey, darkTheme)
-    val artworkUrls = remember(tracks) { memoryArtworkUrls(tracks) }
-    MemoryFeatureCard(monthCoverTitle(monthKey), colors, tracks.size, onClick,
-        description = stringResource(R.string.msg_retrospective_name, com.tokimusic.app.player.Retrospective.monthOf(monthKey)),
-        cardWidth = if (pad) 200.dp else 174.dp, duration = duration, artworkUrls = artworkUrls)
-}
-
 /**
  * 本轮（0127）第 19 条：推荐歌单的刷新窗口（纯函数，JVM 单测覆盖）。
  * 根因：网易云 personalized 推荐池由服务端按账号周期性生成，同一

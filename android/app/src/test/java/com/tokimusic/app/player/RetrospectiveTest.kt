@@ -233,4 +233,18 @@ class RetrospectiveTest {
         val day = Retrospective.topSongsInRange(events, aggregates, ms(2026, 11, 3) - 12 * 3600_000L, ms(2026, 11, 3) + 12 * 3600_000L)
         assertEquals(listOf(1L), day.map { it.songId })
     }
+    @Test fun lifetimeRankingCombinesCompactedAndRawBySourceAndIgnoresZeroPlays() {
+        val key = Retrospective.monthKey(ms(2026, 10, 1))
+        val a = listOf(
+            MonthlySongAgg(monthKey = key, songId = 7L, source = "LOCAL", plays = 8, seconds = 500),
+            MonthlySongAgg(monthKey = key, songId = 7L, source = "QQ", plays = 2, seconds = 120),
+            MonthlySongAgg(monthKey = key, songId = 9L, source = "LOCAL", plays = 0, seconds = 0),
+        )
+        val events = listOf(event(7L, "LOCAL", ms(2026, 11, 2)),
+            event(7L, "QQ", ms(2026, 11, 3)),
+            event(9L, "LOCAL", ms(2026, 11, 3), 0))
+        val ranking = Retrospective.lifetimePlayCounts(events, a)
+        assertEquals(listOf("LOCAL", "QQ"), ranking.map { it.source })
+        assertEquals(listOf(9, 3), ranking.map { it.plays })
+    }
 }

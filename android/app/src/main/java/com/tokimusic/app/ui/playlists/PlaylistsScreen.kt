@@ -288,12 +288,13 @@ import com.tokimusic.app.ui.home.MonthlyMemoryDetailCover
                 codesignPlaylist = true,
                 info = {
                     DetailTitle(pl.name, detailTheme.title)
-                    if (pl.creatorName.isNotBlank()) {
+                    val creatorName = com.tokimusic.app.ui.components.playlistCreatorDisplayName(pl, com.tokimusic.app.ui.components.LocalPlaylistCreatorContext.current)
+                    if (creatorName != null) {
                         Spacer(Modifier.height(4.dp))
                         TokiText(
-                            pl.creatorName,
+                            creatorName,
                             style = MaterialTheme.typography.titleSmall,
-                            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.creatorName),
+                            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(creatorName),
                             color = detailTheme.titleDim,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

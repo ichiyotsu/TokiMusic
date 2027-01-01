@@ -267,6 +267,7 @@ fun TokiMusicApp(
         glassVisualization = theme.glassVisualization,
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
+        var exploreSelection by rememberSaveable { mutableStateOf("music") }
         var showSearch by rememberSaveable { mutableStateOf(false) }
         val searchPageState = rememberSaveableStateHolder()
         val searchKeyboard = LocalSoftwareKeyboardController.current
@@ -431,6 +432,8 @@ fun TokiMusicApp(
         val headerOffsetY = if (reduceMotion) 0f else
             with(density) { -8.dp.toPx() } * (1f - headerAlpha)
         val profile by vm.profile.collectAsState()
+        val qqCreatorProfile by vm.qqProfile.collectAsState()
+        val openedPlaylistCreators by vm.recentExplorePlaylists.collectAsState()
         // 0.1.13 第 18 项：自定义头像（头像入口也显示自定义头像）。
         val customAvatarPath by vm.customAvatarPath.collectAsState()
         // 第六轮第 1 项：源启用开关（主页左上角下拉入口只在双源都启用时出现）。
@@ -472,6 +475,11 @@ fun TokiMusicApp(
         }
         CompositionLocalProvider(
             LocalOpenSongAlbum provides openSongAlbum,
+            com.tokimusic.app.ui.components.LocalPlaylistCreatorContext provides com.tokimusic.app.ui.components.PlaylistCreatorContext(
+                neteaseId = profile?.uid, neteaseName = profile?.nickname,
+                qqId = qqCreatorProfile?.musicId?.toLongOrNull(), qqName = qqCreatorProfile?.nickname,
+                localName = vm.store.profileDisplayName, recent = openedPlaylistCreators,
+            ),
             LocalPopupBackdrop provides hazeState,
             LocalCodesignBackdrops provides mapOf(hazeState to canvasBackdrop),
             com.tokimusic.app.ui.components.LocalNativeWordLyricKeys provides nativeWordLyricKeys,
@@ -577,7 +585,6 @@ fun TokiMusicApp(
         }
         val shortDetailTitle = when {
             albumId != null || qqAlbumMid != null -> stringResource(R.string.app_album)
-            artistId != null || qqArtistMid != null -> stringResource(R.string.app_artist)
             playlistId != null -> stringResource(R.string.app_playlist)
             else -> null
         }
@@ -1375,10 +1382,7 @@ fun TokiMusicApp(
                                                 dest = Dest.Library
                                                 librarySection = com.tokimusic.app.ui.library.LibrarySection.Local
                                             },
-                                            onOpenMix = {
-                                                mixHeaderVisible = false
-                                                mixesOpen = true
-                                            },
+                                            onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             onOpenArtist = { artistId = it; qqArtistMid = null },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
@@ -1391,7 +1395,9 @@ fun TokiMusicApp(
                                         key == Dest.Explore -> com.tokimusic.app.ui.explore.ExploreScreen(
                                             vm, topPadding, bottomPadding,
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
-                                            onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
+                                            onOpenMix = { mixHeaderVisible = false; mixesOpen = true },
+                                            savedSelection = exploreSelection,
+                                            onSelectFilter = { exploreSelection = it },
                                             heroSharedScope = if (pad || !sharedPageMotion) null else this@SharedTransitionLayout,
                                             heroVisibilityScope = if (pad || !sharedPageMotion) null else pageAnimScope,
                                             onOpenArtist = { artistId = it; qqArtistMid = null },

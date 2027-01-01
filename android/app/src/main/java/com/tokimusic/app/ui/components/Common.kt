@@ -539,8 +539,8 @@ internal fun rememberSongIndexWidth(maxOrdinal: Int): Dp {
     RecordPlaylistCard(
         title = playlist.name,
         trackCount = playlist.trackCount,
-        creator = playlist.creatorId.takeIf { it > 0L }?.toString()
-            ?: stringResource(if (playlist.source == MusicSource.LOCAL) R.string.library_local else R.string.playlist_creator_id_unavailable),
+        creator = playlistCreatorDisplayName(playlist, LocalPlaylistCreatorContext.current)
+            ?: if (playlist.source == MusicSource.LOCAL) stringResource(R.string.library_local) else "—",
         palette = palette,
         modifier = layoutModifier.then(heroModifier),
         sourceBadge = playlist.source.takeIf { showSourceBadge },
