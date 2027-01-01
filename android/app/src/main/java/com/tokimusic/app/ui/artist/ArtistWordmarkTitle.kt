@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -121,19 +122,25 @@ internal fun artistWordmarkScript(name: String): ArtistWordmarkScript {
     }
 }
 
+internal val ArtistDisplayFamily = FontFamily(Font(R.font.artist_fredoka_semibold, weight = FontWeight.SemiBold))
+
 internal fun artistWordmarkTextStyle(base: TextStyle, script: ArtistWordmarkScript): TextStyle =
     base.copy(
-        fontFamily = if (script == ArtistWordmarkScript.Latin) FontFamily.Serif else FontFamily.SansSerif,
-        fontWeight = FontWeight.Black,
-        fontStyle = if (script == ArtistWordmarkScript.Latin) FontStyle.Italic else FontStyle.Normal,
+        fontFamily = when (script) {
+            ArtistWordmarkScript.Latin -> ArtistDisplayFamily
+            ArtistWordmarkScript.EastAsian -> FontFamily.Serif
+            ArtistWordmarkScript.Native -> FontFamily.SansSerif
+        },
+        fontWeight = if (script == ArtistWordmarkScript.Latin) FontWeight.SemiBold else FontWeight.Black,
+        fontStyle = FontStyle.Normal,
         letterSpacing = when (script) {
             ArtistWordmarkScript.Latin -> (-0.028).em
             ArtistWordmarkScript.EastAsian -> (-0.018).em
             ArtistWordmarkScript.Native -> 0.em
         },
         textGeometricTransform = when (script) {
-            ArtistWordmarkScript.Latin -> TextGeometricTransform(scaleX = 0.97f)
-            ArtistWordmarkScript.EastAsian -> TextGeometricTransform(scaleX = 0.94f, skewX = -0.10f)
+            ArtistWordmarkScript.Latin -> TextGeometricTransform()
+            ArtistWordmarkScript.EastAsian -> TextGeometricTransform()
             ArtistWordmarkScript.Native -> TextGeometricTransform()
         },
         lineHeight = 1.18.em,
@@ -209,7 +216,7 @@ internal fun ArtistWordmarkTitle(
                 .copy(color = color)
             val density = LocalDensity.current
             val measurer = rememberTextMeasurer(cacheSize = wordmarkFontSizes.size)
-            // Allow for italic/oblique glyph overhang instead of clipping it.
+            // Preserve a small overhang allowance for the actual display face's glyphs.
             val inset = if (script == ArtistWordmarkScript.Native) 0.dp else 4.dp
             val widthPx = with(density) { (availableWidth - inset * 2).roundToPx() }.coerceAtLeast(1)
             val style = remember(name, base, widthPx, density, measurer) {

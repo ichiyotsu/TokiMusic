@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_install_incompatible">This package cannot update the current app in place. To keep your login and data, do not uninstall the current app.</string>
+</resources>

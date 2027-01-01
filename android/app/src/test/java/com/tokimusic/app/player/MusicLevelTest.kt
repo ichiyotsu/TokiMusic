@@ -1,5 +1,6 @@
 package com.tokimusic.app.player
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,6 +87,36 @@ class MusicLevelTest {
         assertEquals("240", formatPointCount(240))
         assertEquals("37,500", formatPointCount(37_500))
         assertEquals("1,234,567", formatPointCount(1_234_567))
+    }
+
+    @Test
+    fun updateAndCloudReconciliationNeverResetOrDoubleCountXp() {
+        val old = PersistedMusicLevel(1234, 20270102, 40, 34, 3, 100L)
+        val restored = decodeMusicLevel(JSONObject(encodeMusicLevel(old).toString()))!!
+        assertEquals(old, restored)
+        assertEquals(4, MusicLevel.levelForPoints(restored.totalPoints))
+        for (incoming in listOf(JSONObject(), JSONObject().put("total", -1),
+            encodeMusicLevel(old.copy(totalPoints = 1200, todayPoints = 20,
+                todayMinutePoints = 18, todayCompletions = 1, lastGainMs = 200L)))) {
+            val merged = decodeMusicLevel(mergeMusicLevels(encodeMusicLevel(old), incoming)!!)!!
+            assertEquals(1234, merged.totalPoints)
+            assertEquals(40, merged.todayPoints)
+            assertEquals(4, MusicLevel.levelForPoints(merged.totalPoints))
+        }
+        val higher = old.copy(totalPoints = 1240, todayPoints = 46, todayMinutePoints = 40, lastGainMs = 300L)
+        assertEquals(higher, decodeMusicLevel(mergeMusicLevels(encodeMusicLevel(old), encodeMusicLevel(higher))!!))
+        assertEquals(1240, decodeMusicLevel(mergeMusicLevels(encodeMusicLevel(higher), encodeMusicLevel(higher))!!)!!.totalPoints)
+    }
+
+    @Test
+    fun newDayResetsOnlyDailyCountersNotTheCumulativeLevel() {
+        val previous = PersistedMusicLevel(1234, 20270101, 135, 125, 5, 100L)
+        val nextDay = PersistedMusicLevel(1210, 20270102, 2, 2, 0, 200L)
+        val merged = decodeMusicLevel(mergeMusicLevels(encodeMusicLevel(previous), encodeMusicLevel(nextDay))!!)!!
+        assertEquals(1234, merged.totalPoints)
+        assertEquals(20270102, merged.dayKey)
+        assertEquals(2, merged.todayPoints)
+        assertEquals(4, MusicLevel.levelForPoints(merged.totalPoints))
     }
 
     @Test

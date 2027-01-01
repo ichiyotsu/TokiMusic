@@ -253,6 +253,7 @@ internal fun MemoryFeatureCard(
     com.tokimusic.app.ui.components.RecordPlaylistCard(
         title = description,
         trackCount = count,
+        creator = "TokiMusic",
         palette = palette, modifier = Modifier.width(cardWidth),
         artwork = { MemoryFeatureArtwork(title, colors, Modifier.fillMaxSize(), artworkUrls = artworkUrls) },
         onOpen = onOpen,
@@ -260,12 +261,12 @@ internal fun MemoryFeatureCard(
 }
 
 @Composable
-internal fun MixPlaylistCard(count: Int, onOpen: () -> Unit, pad: Boolean = false, duration: Long? = null) {
+internal fun MixPlaylistCard(count: Int, onOpen: () -> Unit, pad: Boolean = false, duration: Long? = null, artworkUrls: List<String> = emptyList()) {
     val palette = rememberMixCoverColors()
     MemoryFeatureCard(
         mixCoverTitle, listOf(palette.top, palette.bottom), count, onOpen,
         description = stringResource(R.string.home_mix_title),
-        cardWidth = if (pad) 200.dp else 174.dp, duration = duration,
+        cardWidth = if (pad) 200.dp else 174.dp, duration = duration, artworkUrls = artworkUrls,
     )
 }
 
@@ -289,13 +290,15 @@ internal fun MixPlaylistScreen(
     val home by vm.home.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val mix = home.favoriteMix
-    val songs = mix.songs
+    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
+    val qqEnabled by vm.qqEnabled.collectAsState()
+    val songs = mix.songs.filter { com.tokimusic.app.ui.explore.recentSourceVisible(it.source, neteaseEnabled, qqEnabled) }
+        .map { if (it.source == com.tokimusic.app.data.model.MusicSource.LOCAL)
+            it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) else it }
     val title = stringResource(R.string.home_mix_title)
     val coverColors = rememberMixCoverColors()
     val palette = detailPagePalette(coverColors, lightMode = !LocalDarkTheme.current)
     val controls = palette.controls
-    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
-    val qqEnabled by vm.qqEnabled.collectAsState()
     val localKeys by vm.localKeys.collectAsState()
     val blocked = remember(songs, neteaseEnabled, qqEnabled, localKeys) { songs.map(vm::songBlockedLabel) }
     val playable = remember(songs, blocked) { songs.filterIndexed { index, _ -> blocked[index] == null } }

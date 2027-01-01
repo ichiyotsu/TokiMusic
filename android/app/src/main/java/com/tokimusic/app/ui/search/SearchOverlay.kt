@@ -132,7 +132,7 @@ internal fun SearchPage(
     val imeVisible = searchImeVisible(imeBottom, WindowInsets.navigationBars.getBottom(density))
     val bottomAnchor = searchBottomAnchor(imeVisible, with(density) { imeBottom.toDp() }, bottomPadding)
     var filterHeight by remember { mutableStateOf(48.dp) }
-    LaunchedEffect(topPadding, filterHeight) { onFloatingChromeBottom(topPadding + 8.dp + filterHeight) }
+    LaunchedEffect(topPadding, filterHeight) { onFloatingChromeBottom(topPadding + com.tokimusic.app.ui.components.FloatingHeaderGeometry.secondaryGapDp.dp + filterHeight) }
     var editorHeight by remember { mutableStateOf(56.dp) }
     val searchHaze = rememberHazeState()
     val searchBackdrop = rememberCodesignBackdrop()
@@ -181,7 +181,7 @@ internal fun SearchPage(
     ProvideCodesignBackdrop(searchHaze, searchBackdrop) {
     Box(Modifier.fillMaxSize().background(tokiPageBackground()), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
-            val topContentInset = topPadding + 8.dp + filterHeight
+            val topContentInset = topPadding + com.tokimusic.app.ui.components.FloatingHeaderGeometry.secondaryGapDp.dp + filterHeight
             val bottomContentInset = bottomAnchor + 8.dp + editorHeight
             // An independent source samples the body only. Do not sample the
             // ancestor Haze source containing the controls themselves.
@@ -246,7 +246,7 @@ internal fun SearchPage(
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             Row(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + 8.dp)
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = topPadding + com.tokimusic.app.ui.components.FloatingHeaderGeometry.secondaryGapDp.dp)
                     .padding(horizontal = 16.dp).horizontalScroll(rememberScrollState())
                     .onSizeChanged { filterHeight = with(density) { it.height.toDp() } },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

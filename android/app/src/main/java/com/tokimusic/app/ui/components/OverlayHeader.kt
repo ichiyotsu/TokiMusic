@@ -313,7 +313,8 @@ fun OverlayTitleHeader(
       ) {
           lastSubtitle?.let { displayName ->
               Box(
-                  Modifier.heightIn(min = FloatingHeaderGeometry.subtitleHeightDp.dp)
+                  Modifier.padding(top = FloatingHeaderGeometry.secondaryGapDp.dp)
+                      .heightIn(min = FloatingHeaderGeometry.subtitleHeightDp.dp)
                       .graphicsLayer { alpha = titleAlpha; translationY = titleOffsetY }
                       .tokiFaintShadow(shadowAlpha, titleShape, detailChrome = true)
                       .tokiSolidChromeShadow(titleShape, alreadyShadowed = shadowAlpha > 0.001f)

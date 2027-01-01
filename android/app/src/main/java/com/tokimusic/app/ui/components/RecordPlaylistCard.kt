@@ -65,8 +65,8 @@ internal fun RecordPlaylistCard(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 val density = LocalDensity.current
                 val bodyStyle = MaterialTheme.typography.bodySmall
-                // Keep the creator ID line even when no real account exists.
-                TokiText(creator.ifBlank { stringResource(R.string.library_local) }, style = bodyStyle,
+                // Display the actual author label, never a numeric account ID.
+                TokiText(creator.trim().takeIf { it.isNotEmpty() && !it.all(Char::isDigit) } ?: "—", style = bodyStyle,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onContainer.copy(alpha = .8f))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {

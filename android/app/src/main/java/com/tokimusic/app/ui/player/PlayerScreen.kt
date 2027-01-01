@@ -986,6 +986,8 @@ fun PlayerScreen(
                 // 跳转、不自动播放（seekTo 在暂停态同样有效）。
                 onSeek = { vm.player.seekTo(it) },
                 footer = footer,
+                // The full-screen Ins footer must not conceal a lyric tap target.
+                reserveFooterSpace = fullScreenLyrics && footer != null,
                 sideActions = sideActions,
                 contentGestureModifier = swipeBack,
             )
@@ -1103,6 +1105,96 @@ fun PlayerScreen(
         }
         runCatching { context.startActivity(Intent.createChooser(intent, null)) }
     }
+    // Ins and Toki retain the same phone footer (share, optional translation/romaji, resume follow).
+    val phoneLyricsFooter: @Composable ((() -> Unit)?) -> Unit = { resumeFollow ->
+        val actionScroll = rememberScrollState()
+        val actionEdges by remember(actionScroll) {
+            derivedStateOf {
+                val measured = actionScroll.maxValue in 1 until Int.MAX_VALUE
+                (measured && actionScroll.canScrollBackward) to
+                    (measured && actionScroll.canScrollForward)
+            }
+        }
+        val (hasBefore, hasAfter) = actionEdges
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        // The mask is on the viewport, not on the long row that moves underneath it.
+        val actionFade = if (hasBefore || hasAfter) {
+            Modifier.fadingEdges(
+                horizontal = true,
+                edge = 16.dp,
+                left = if (rtl) hasAfter else hasBefore,
+                right = if (rtl) hasBefore else hasAfter,
+            )
+        } else Modifier
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.weight(1f)
+                    .clipToBounds()
+                    .then(actionFade)
+                    .horizontalScroll(actionScroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LyricsPill(
+                    icon = Icons.Rounded.Share,
+                    label = stringResource(R.string.lyrics_share),
+                    active = false,
+                    container = playerTheme.containerStrong,
+                    content = playerTheme.onContainer,
+                    activeContainer = playerTheme.accent,
+                    activeContent = playerTheme.accentOn,
+                    iconOnly = resumeFollow != null,
+                ) { shareLyrics() }
+                if (hasTranslation) {
+                    LyricsPill(
+                        icon = Icons.Rounded.Translate,
+                        label = stringResource(
+                            if (vm.store.showTranslation) R.string.lyrics_translated
+                            else R.string.player_lyric_translation,
+                        ),
+                        active = vm.store.showTranslation,
+                        container = playerTheme.containerStrong,
+                        content = playerTheme.onContainer,
+                        activeContainer = playerTheme.accent,
+                        activeContent = playerTheme.accentOn,
+                    ) { vm.store.showTranslation = !vm.store.showTranslation }
+                }
+                if (hasRomaji) {
+                    LyricsPill(
+                        icon = Icons.Rounded.TextFields,
+                        label = stringResource(R.string.player_lyric_romaji),
+                        active = vm.store.showRomaji,
+                        container = playerTheme.containerStrong,
+                        content = playerTheme.onContainer,
+                        activeContainer = playerTheme.accent,
+                        activeContent = playerTheme.accentOn,
+                    ) { vm.store.showRomaji = !vm.store.showRomaji }
+                }
+            }
+            AnimatedVisibility(
+                visible = resumeFollow != null,
+                enter = fadeIn(TokiMotion.fade()) +
+                    expandHorizontally(TokiMotion.standard(), expandFrom = Alignment.End),
+                exit = fadeOut(TokiMotion.fade()) +
+                    shrinkHorizontally(TokiMotion.standard(), shrinkTowards = Alignment.End),
+            ) {
+                val label = stringResource(R.string.lyrics_back_to_current)
+                TokiLongPressLabel(label) {
+                    CircleArtButton(
+                        Icons.Rounded.MyLocation,
+                        tint = playerTheme.onContainer,
+                        bgColor = playerTheme.containerStrong,
+                        label = label,
+                        onClick = { resumeFollow?.invoke() },
+                    )
+                }
+            }
+        }
+    }
     val padLyricsFull = pad && playerView == PlayerView.Lyrics && !queueOpen
     BackHandler(enabled = padLyricsFull) { playerView = PlayerView.Cover }
     val padLyricsPane: @Composable (Boolean) -> Unit = { full ->
@@ -1206,98 +1298,9 @@ fun PlayerScreen(
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        val footer: @Composable ((() -> Unit)?) -> Unit = { resumeFollow ->
-                            val actionScroll = rememberScrollState()
-                            val actionEdges by remember(actionScroll) {
-                                derivedStateOf {
-                                    val measured = actionScroll.maxValue in 1 until Int.MAX_VALUE
-                                    (measured && actionScroll.canScrollBackward) to
-                                        (measured && actionScroll.canScrollForward)
-                                }
-                            }
-                            val (hasBefore, hasAfter) = actionEdges
-                            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                            // The mask is on the viewport, not on the long row that moves underneath it.
-                            val actionFade = if (hasBefore || hasAfter) {
-                                Modifier.fadingEdges(
-                                    horizontal = true,
-                                    edge = 16.dp,
-                                    left = if (rtl) hasAfter else hasBefore,
-                                    right = if (rtl) hasBefore else hasAfter,
-                                )
-                            } else Modifier
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    Modifier.weight(1f)
-                                        .clipToBounds()
-                                        .then(actionFade)
-                                        .horizontalScroll(actionScroll),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    LyricsPill(
-                                        icon = Icons.Rounded.Share,
-                                        label = stringResource(R.string.lyrics_share),
-                                        active = false,
-                                        container = playerTheme.containerStrong,
-                                        content = playerTheme.onContainer,
-                                        activeContainer = playerTheme.accent,
-                                        activeContent = playerTheme.accentOn,
-                                        iconOnly = resumeFollow != null,
-                                    ) { shareLyrics() }
-                                    if (hasTranslation) {
-                                        LyricsPill(
-                                            icon = Icons.Rounded.Translate,
-                                            label = stringResource(
-                                                if (vm.store.showTranslation) R.string.lyrics_translated
-                                                else R.string.player_lyric_translation,
-                                            ),
-                                            active = vm.store.showTranslation,
-                                            container = playerTheme.containerStrong,
-                                            content = playerTheme.onContainer,
-                                            activeContainer = playerTheme.accent,
-                                            activeContent = playerTheme.accentOn,
-                                        ) { vm.store.showTranslation = !vm.store.showTranslation }
-                                    }
-                                    if (hasRomaji) {
-                                        LyricsPill(
-                                            icon = Icons.Rounded.TextFields,
-                                            label = stringResource(R.string.player_lyric_romaji),
-                                            active = vm.store.showRomaji,
-                                            container = playerTheme.containerStrong,
-                                            content = playerTheme.onContainer,
-                                            activeContainer = playerTheme.accent,
-                                            activeContent = playerTheme.accentOn,
-                                        ) { vm.store.showRomaji = !vm.store.showRomaji }
-                                    }
-                                }
-                                AnimatedVisibility(
-                                    visible = resumeFollow != null,
-                                    enter = fadeIn(TokiMotion.fade()) +
-                                        expandHorizontally(TokiMotion.standard(), expandFrom = Alignment.End),
-                                    exit = fadeOut(TokiMotion.fade()) +
-                                        shrinkHorizontally(TokiMotion.standard(), shrinkTowards = Alignment.End),
-                                ) {
-                                    val label = stringResource(R.string.lyrics_back_to_current)
-                                    TokiLongPressLabel(label) {
-                                        CircleArtButton(
-                                            Icons.Rounded.MyLocation,
-                                            tint = playerTheme.onContainer,
-                                            bgColor = playerTheme.containerStrong,
-                                            label = label,
-                                            onClick = { resumeFollow?.invoke() },
-                                        )
-                                    }
-                                }
-                            }
-                        }
                         lyricsPane(
                             { if (!pad) playerView = PlayerView.Cover },
-                            panelText, panelTextDim, panelBg, footer, null,
+                            panelText, panelTextDim, panelBg, phoneLyricsFooter, null,
                         )
                     }
                 }
@@ -1381,7 +1384,7 @@ fun PlayerScreen(
         if (fullScreenLyrics) {
             Box(Modifier.fillMaxSize().padding(top = playerPanelGap).navigationBarsPadding()) {
                 Box(Modifier.fillMaxSize().padding(top = 48.dp)) {
-                    lyricsPane({ playerView = PlayerView.Cover }, null, null, null, null, null)
+                    lyricsPane({ playerView = PlayerView.Cover }, null, null, null, phoneLyricsFooter, null)
                 }
                 val closeLabel = stringResource(R.string.player_back_to_cover)
                 Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) {
@@ -2147,13 +2150,13 @@ private fun PlayerControlCluster(
         val titleFontSizeDp = with(LocalDensity.current) {
             MaterialTheme.typography.headlineSmall.fontSize.toPx().toDp().value
         }
-        val lyricsGap = insLyricsToTitleGapDp(
-            titleFontSizeDp, compactControls || insTightHeight || queueOpen || playerView != PlayerView.Cover,
-        ).dp
+        val constrainedLyrics = compactControls || insTightHeight || queueOpen || playerView != PlayerView.Cover
+        val lyricsGap = insLyricsToTitleGapDp(titleFontSizeDp, constrainedLyrics).dp
         InsPlayerInlineLyrics(
             vm, song, state.isPlaying, titleColor, titleDimColor,
             // Arrangement already contributes clusterGap between the lyric block and title.
             (lyricsGap - clusterGap).coerceAtLeast(0.dp),
+            constrainedLyrics = constrainedLyrics,
         )
     }
     // 0.1.13 第 13 项：标题行（迷你条 / 大标题）用 AnimatedContent
@@ -2568,9 +2571,17 @@ internal fun marqueeWrappedOffset(offsetPx: Float, cyclePx: Float): Float {
 /** Main player metadata is identical in Toki and Ins, independent of current lyrics. */
 internal fun playerTitleMetadata(song: Song): Pair<String, String> = song.name to song.artistText
 
-/** Keep Ins inline lyrics on the exact same typography token as the artist line. */
+/** Shared box-to-box spacing: preserves the existing Toki title/artist layout. */
+internal val PlayerMetadataRowGap = 0.dp
+
 @Composable
 internal fun playerArtistTypography(): TextStyle = MaterialTheme.typography.titleMedium
+
+/** Larger Ins preview text, without increasing compact-mode line height. */
+internal data class InsInlineLyricType(val fontSizeSp: Int, val lineHeightSp: Int)
+
+internal fun insInlineLyricType(constrained: Boolean): InsInlineLyricType =
+    if (constrained) InsInlineLyricType(18, 24) else InsInlineLyricType(20, 26)
 
 /** Total clear space between lyric block and song title, including cluster spacing. */
 internal fun insLyricsToTitleGapDp(titleFontSizeDp: Float, constrained: Boolean): Float =
@@ -2586,6 +2597,7 @@ private fun InsPlayerInlineLyrics(
     textColor: Color,
     dimColor: Color,
     extraMetadataGap: Dp,
+    constrainedLyrics: Boolean,
 ) {
     val lyricDocument by vm.playerTitleLyricDocument.collectAsState()
     val lyrics = lyricDocument.takeIf { it?.first == lyricDocumentKey(song) }?.second.orEmpty()
@@ -2603,6 +2615,7 @@ private fun InsPlayerInlineLyrics(
         distanceBlurEnabled = vm.store.lyricDistanceBlur,
         karaokeHighlight = vm.store.karaokeHighlight,
         metadataGap = extraMetadataGap,
+        inlineType = insInlineLyricType(constrainedLyrics),
     )
 }
 
@@ -2655,7 +2668,7 @@ private fun SongTitleBlock(song: Song, modifier: Modifier = Modifier, textColor:
         animationSpec = TokiMotion.standard(),
         label = "inlineQueueArrow",
     )
-    Column(modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(PlayerMetadataRowGap)) {
         Row(
             Modifier.fillMaxWidth().then(
                 if (onOpenQueue != null) Modifier.clickable(

@@ -2,6 +2,7 @@ package com.tokimusic.app.data.sync
 import com.tokimusic.app.data.AppStrings
 import com.tokimusic.app.R
 
+import android.accounts.Account
 import android.app.Activity
 import android.content.Context
 import android.content.IntentSender
@@ -83,13 +84,21 @@ class GoogleAuthManager(private val appContext: Context) {
     }
 
     /** 请求 drive.appdata 授权；已授权直接回令牌，需要用户确认时回 NeedsResolution。 */
-    suspend fun authorizeDrive(activity: Activity): DriveAuthResult =
+    suspend fun authorizeDrive(activity: Activity, accountEmail: String): DriveAuthResult =
         suspendCancellableCoroutine { cont ->
+            if (accountEmail.isBlank()) {
+                cont.resume(DriveAuthResult.Failed(AppStrings.getOrFallback(R.string.err_google_no_account, "设备上没有可用的 Google 账号")))
+                return@suspendCancellableCoroutine
+            }
             val request = AuthorizationRequest.builder()
+                // Never authorize a different default account than the one bound
+                // to Toki. This is the existing appData permission, not new scope.
+                .setAccount(Account(accountEmail, "com.google"))
                 .setRequestedScopes(listOf(Scope(GoogleConfig.DRIVE_APPDATA_SCOPE)))
                 .build()
             Identity.getAuthorizationClient(activity).authorize(request)
                 .addOnSuccessListener { result ->
+                    if (!cont.isActive) return@addOnSuccessListener
                     when {
                         result.hasResolution() -> {
                             val sender = result.pendingIntent?.intentSender
@@ -105,7 +114,7 @@ class GoogleAuthManager(private val appContext: Context) {
                     }
                 }
                 .addOnFailureListener { e ->
-                    cont.resume(DriveAuthResult.Failed(e.message ?: AppStrings.getOrFallback(R.string.err_drive_auth_failed, "Drive 授权失败")))
+                    if (cont.isActive) cont.resume(DriveAuthResult.Failed(e.message ?: AppStrings.getOrFallback(R.string.err_drive_auth_failed, "Drive 授权失败")))
                 }
         }
 }

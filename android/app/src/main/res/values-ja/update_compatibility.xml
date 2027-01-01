@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_install_incompatible">このパッケージでは現在のアプリを上書き更新できません。ログイン情報やデータを保持するため、現在のアプリをアンインストールしないでください。</string>
+</resources>

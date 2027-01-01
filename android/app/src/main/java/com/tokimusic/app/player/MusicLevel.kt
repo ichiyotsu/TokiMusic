@@ -84,6 +84,60 @@ object MusicLevel {
     val isMaxLevel: Boolean get() = nextLevelFloor == null
 }
 
+/** The exact previously persisted values, independent of Android and the UI.
+ * A missing/invalid total means the input is not an earned-level snapshot. */
+internal data class PersistedMusicLevel(
+    val totalPoints: Int = 0,
+    val dayKey: Int = 0,
+    val todayPoints: Int = 0,
+    val todayMinutePoints: Int = 0,
+    val todayCompletions: Int = 0,
+    val lastGainMs: Long = 0L,
+)
+
+internal fun decodeMusicLevel(json: JSONObject): PersistedMusicLevel? {
+    val total = json.opt("total")?.toString()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+    val today = json.optInt("today", 0).coerceIn(0, minOf(total, MusicLevel.DAILY_CAP))
+    val minutes = json.optInt("todayMinutes", 0).coerceIn(0, today)
+    return PersistedMusicLevel(
+        totalPoints = total,
+        dayKey = json.optInt("day", 0).coerceAtLeast(0),
+        todayPoints = today,
+        todayMinutePoints = minutes,
+        todayCompletions = json.optInt("todayCompletions", 0).coerceIn(0, today - minutes),
+        lastGainMs = json.optLong("lastGainMs", 0L).coerceAtLeast(0L),
+    )
+}
+
+internal fun encodeMusicLevel(state: PersistedMusicLevel): JSONObject = JSONObject()
+    .put("total", state.totalPoints)
+    .put("day", state.dayKey)
+    .put("today", state.todayPoints)
+    .put("todayMinutes", state.todayMinutePoints)
+    .put("todayCompletions", state.todayCompletions)
+    .put("lastGainMs", state.lastGainMs)
+
+/** Two cumulative snapshots can overlap. Never add their totals, and never
+ * let a newer timestamp or an empty backup erase already-earned XP. Daily
+ * counters move to the latest day, retaining the most complete observed
+ * counters for the same day so reconciliation does not reset the daily cap. */
+internal fun mergeMusicLevels(local: JSONObject, remote: JSONObject): JSONObject? {
+    val a = decodeMusicLevel(local)
+    val b = decodeMusicLevel(remote)
+    if (a == null) return b?.let(::encodeMusicLevel)
+    if (b == null) return encodeMusicLevel(a)
+    val daily = when {
+        a.dayKey != b.dayKey -> if (a.dayKey > b.dayKey) a else b
+        a.todayPoints != b.todayPoints -> if (a.todayPoints > b.todayPoints) a else b
+        b.lastGainMs > a.lastGainMs -> b
+        else -> a
+    }
+    return encodeMusicLevel(daily.copy(
+        totalPoints = maxOf(a.totalPoints, b.totalPoints),
+        lastGainMs = maxOf(a.lastGainMs, b.lastGainMs),
+    ))
+}
+
 /**
  * 等级积分持久化（SharedPreferences JSON）：累计积分 + 当日计数
  * （总分 / 分钟分 / 完成首数）。跨天由 [record] 时按本地日期自动清零
@@ -92,47 +146,19 @@ object MusicLevel {
 class MusicLevelStore(context: Context) {
     private val prefs = context.getSharedPreferences("tokimusic_music_level", Context.MODE_PRIVATE)
 
-    private data class State(
-        val totalPoints: Int = 0,
-        val dayKey: Int = 0,
-        val todayPoints: Int = 0,
-        val todayMinutePoints: Int = 0,
-        val todayCompletions: Int = 0,
-        // 条 18 同步：最后一次入账时间，作 level section 的合并戳。
-        val lastGainMs: Long = 0L,
-    )
-
     private fun dayKeyOf(nowMs: Long): Int {
         val cal = Calendar.getInstance()
         cal.timeInMillis = nowMs
         return cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)
     }
 
-    private fun load(): State {
-        val raw = prefs.getString(KEY, "") ?: ""
-        if (raw.isBlank()) return State()
-        return runCatching {
-            val o = JSONObject(raw)
-            State(
-                totalPoints = o.optInt("total", 0),
-                dayKey = o.optInt("day", 0),
-                todayPoints = o.optInt("today", 0),
-                todayMinutePoints = o.optInt("todayMinutes", 0),
-                todayCompletions = o.optInt("todayCompletions", 0),
-                lastGainMs = o.optLong("lastGainMs", 0L),
-            )
-        }.getOrDefault(State())
-    }
+    private fun load(): PersistedMusicLevel =
+        decodeMusicLevel(exportStateJson()) ?: PersistedMusicLevel()
 
-    private fun save(state: State) {
-        val o = JSONObject()
-            .put("total", state.totalPoints)
-            .put("day", state.dayKey)
-            .put("today", state.todayPoints)
-            .put("todayMinutes", state.todayMinutePoints)
-            .put("todayCompletions", state.todayCompletions)
-            .put("lastGainMs", state.lastGainMs)
-        prefs.edit().putString(KEY, o.toString()).apply()
+    private fun save(state: PersistedMusicLevel) {
+        // Playback events already record on Dispatchers.IO. Complete the
+        // preferences write before an app replacement can stop the process.
+        prefs.edit().putString(KEY, encodeMusicLevel(state).toString()).commit()
     }
 
     /**
@@ -158,7 +184,7 @@ class MusicLevelStore(context: Context) {
         if (gained > 0 || state.dayKey == today) {
             save(
                 state.copy(
-                    totalPoints = state.totalPoints + gained,
+                    totalPoints = (state.totalPoints.toLong() + gained).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                     todayPoints = state.todayPoints + gained,
                     todayMinutePoints = state.todayMinutePoints + minuteGain,
                     todayCompletions = state.todayCompletions + if (bonusGain > 0) 1 else 0,
@@ -169,7 +195,7 @@ class MusicLevelStore(context: Context) {
         return gained
     }
 
-    /** 条 18 同步：导出/导入原始状态（与 load/save 同一 JSON 形状）。 */
+    /** 条 18 同步：导出持久状态；导入只能合并真实累计积分，不覆盖已得积分。 */
     @Synchronized
     fun exportStateJson(): JSONObject {
         val raw = prefs.getString(KEY, "") ?: ""
@@ -178,7 +204,12 @@ class MusicLevelStore(context: Context) {
 
     @Synchronized
     fun importStateJson(json: JSONObject) {
-        prefs.edit().putString(KEY, json.toString()).apply()
+        val local = exportStateJson()
+        val merged = mergeMusicLevels(local, json) ?: return
+        // Recheck the latest local value under the same lock as record().
+        // A play finished during cloud sync therefore cannot be overwritten.
+        if (decodeMusicLevel(local) == decodeMusicLevel(merged)) return
+        prefs.edit().putString(KEY, merged.toString()).apply()
     }
 
     fun lastGainMs(): Long = load().lastGainMs

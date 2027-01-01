@@ -3,6 +3,8 @@ package com.tokimusic.app.update
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -27,6 +29,27 @@ import okhttp3.Request
 internal fun completeApkDownload(downloaded: Long, contentLength: Long, expectedSize: Long?): Boolean =
     downloaded > 0 && (contentLength < 0 || downloaded == contentLength) &&
         (expectedSize == null || downloaded == expectedSize)
+
+/** Only an in-place update may be handed to the installer. The current Test
+ * and stable variants deliberately have different identities. Android's
+ * package installer still performs the final signature/integrity checks. */
+internal data class UpdateApkIdentity(
+    val packageName: String,
+    val versionCode: Long,
+    val signerDigests: Set<String>,
+)
+
+internal fun canUpdateInPlace(
+    installed: UpdateApkIdentity?,
+    candidate: UpdateApkIdentity?,
+    expectedVersionCode: Int? = null,
+): Boolean = installed != null && candidate != null &&
+    installed.packageName.isNotBlank() && candidate.packageName == installed.packageName &&
+    installed.signerDigests.isNotEmpty() && candidate.signerDigests == installed.signerDigests &&
+    candidate.versionCode > installed.versionCode &&
+    (expectedVersionCode == null || candidate.versionCode == expectedVersionCode.toLong())
+
+internal enum class UpdateHandoff { Opened, Incompatible, Failed }
 
 object UpdateInstaller {
     private val http = OkHttpClient.Builder()
@@ -106,8 +129,50 @@ object UpdateInstaller {
         }
     }
 
-    /** Open the system installer; keep the dialog if Android refuses the handoff. */
-    fun installApk(context: Context, apk: File): Boolean {
+    private fun identity(info: PackageInfo?): UpdateApkIdentity? {
+        val pkg = info ?: return null
+        val signers = pkg.signingInfo?.apkContentsSigners ?: return null
+        if (signers.isEmpty()) return null
+        val digests = signers.map { signature ->
+            java.security.MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }.toSet()
+        return UpdateApkIdentity(pkg.packageName, pkg.longVersionCode, digests)
+    }
+
+    private fun installedIdentity(context: Context): UpdateApkIdentity? {
+        val pm = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(context.packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        }
+        return identity(info)
+    }
+
+    private fun archiveIdentity(context: Context, apk: File): UpdateApkIdentity? {
+        val pm = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageArchiveInfo(apk.absolutePath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        }
+        return identity(info)
+    }
+
+    /** Reject wrong package/signing lineage or non-newer APKs before requesting
+     * an install; never offer an uninstall/reinstall as an automatic fallback. */
+    internal suspend fun installApk(context: Context, apk: File, expectedVersionCode: Int? = null): UpdateHandoff {
+        val compatible = withContext(Dispatchers.IO) {
+            runCatching {
+                canUpdateInPlace(installedIdentity(context), archiveIdentity(context, apk), expectedVersionCode)
+            }.getOrDefault(false)
+        }
+        if (!compatible) return UpdateHandoff.Incompatible
         return try {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -115,13 +180,13 @@ object UpdateInstaller {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            true
+            UpdateHandoff.Opened
         } catch (_: ActivityNotFoundException) {
-            false
+            UpdateHandoff.Failed
         } catch (_: SecurityException) {
-            false
+            UpdateHandoff.Failed
         } catch (_: IllegalArgumentException) {
-            false
+            UpdateHandoff.Failed
         }
     }
 }

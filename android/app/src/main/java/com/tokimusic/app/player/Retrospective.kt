@@ -190,6 +190,12 @@ object Retrospective {
             .take(limit)
     }
 
+    /** Lifetime ranking uses only positive listening records. Raw and compacted
+     * data are disjoint by PlayEventLog.monthlyMemorySnapshot's contract. */
+    fun lifetimePlayCounts(events: List<PlayEvent>, songAggregates: List<MonthlySongAgg>): List<PlayCount> =
+        topSongsInRange(events.filter { it.playedSeconds > 0 }, songAggregates.filter { it.plays > 0 },
+            Long.MIN_VALUE, Long.MAX_VALUE, Int.MAX_VALUE)
+
     /** monthKey 对应月份第一天的本地零点毫秒（纯函数）。 */
     fun monthStartMs(monthKey: Int): Long {
         val cal = Calendar.getInstance()

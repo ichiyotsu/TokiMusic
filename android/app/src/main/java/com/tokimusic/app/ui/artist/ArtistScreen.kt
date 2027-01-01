@@ -255,20 +255,14 @@ fun ArtistScreen(
     val totalCount = if ((a?.musicSize ?: 0) > 0) a!!.musicSize else allSongs.size
     val totalMs = remember(allSongs) { allSongs.sumOf { it.durationMs.coerceAtLeast(0L) } }
     var section by remember(artistId, qqMid) { mutableStateOf(ArtistSection.Songs) }
-    var sectionPinned by remember(artistId, qqMid) { mutableStateOf(false) }
-    val albumSectionLabel = stringResource(R.string.artist_albums_tab)
-    LaunchedEffect(artistDisplayName, sectionPinned, section, albums.isNotEmpty()) {
-        onTitle(artistSectionSubtitle(artistDisplayName, albumSectionLabel, sectionPinned,
-            section == ArtistSection.Albums && albums.isNotEmpty()))
-    }
+    // The artist keeps a single header title, not a pinned second category capsule.
+    LaunchedEffect(artistDisplayName) { onTitle(artistDisplayName) }
     val openArtistAlbum: (Album) -> Unit = { album ->
         if (isQq) {
             if (album.mid.isNotBlank()) onOpenQqAlbum(album.mid)
         } else onOpenAlbum(album.id)
     }
-    // 本轮（0136）第 7 条：「歌曲 x/x · 专辑」pill 行一份两用——
-    // 流内是列表第一项，滚过它之后同一份内容作悬浮替身钉在顶栏
-    // 下方（DetailScaffold 的 floatingHeader 机制，Pad/手机同）。
+    // Keep Songs/Albums usable inline with no extra floating duplicate.
     val artistPillRow: @Composable () -> Unit = {
         // 第 12 项：歌曲 / 专辑分段切换，默认歌曲。
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -299,10 +293,9 @@ fun ArtistScreen(
         coverUrl = a?.picUrl ?: "",
         coverName = a?.name ?: "",
         palette = pagePalette,
-        floatingHeader = artistPillRow,
-        floatingHeaderTopPadding = topPadding,
+        pad = pad,
+        padListTopPadding = topPadding,
         onFloatingChromeBottom = onFloatingChromeBottom,
-        onPinnedSectionVisible = { sectionPinned = it },
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
         bottomFadeHeight = 32.dp,
         bottomPadding = bottomPadding,
@@ -409,8 +402,7 @@ fun ArtistScreen(
         },
         listContent = {
             item {
-                // 本轮（0136）第 7 条：pill 行内容抽到 artistPillRow
-                // 一份两用（流内第一项 + 悬浮替身），此处只调用。
+                // The category controls are ordinary inline content.
                 artistPillRow()
             }
             if (section == ArtistSection.Songs) {
@@ -510,8 +502,6 @@ fun ArtistScreen(
         },
     )
 }
-internal fun artistSectionSubtitle(name: String, albumsLabel: String, pinned: Boolean, hasActiveAlbums: Boolean): String =
-    if (pinned && hasActiveAlbums) albumsLabel else name
 
 /** Related album preview uses the already loaded artist albums (no extra requests). */
 @Composable

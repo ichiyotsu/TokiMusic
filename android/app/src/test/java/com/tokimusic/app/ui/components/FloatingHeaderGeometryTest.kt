@@ -9,11 +9,12 @@ import org.junit.Test
 class FloatingHeaderGeometryTest {
     @Test fun subtitleIsIndependentAndAddsNoSpaceWhenAbsent() {
         assertEquals(64f, FloatingHeaderGeometry.unmeasuredHeightDp(0f, false), 0f)
-        assertEquals(112f, FloatingHeaderGeometry.unmeasuredHeightDp(0f, true), 0f)
+        assertEquals(120f, FloatingHeaderGeometry.unmeasuredHeightDp(0f, true), 0f)
         assertEquals(88f, FloatingHeaderGeometry.unmeasuredHeightDp(24f, false), 0f)
-        assertEquals(136f, FloatingHeaderGeometry.unmeasuredHeightDp(24f, true), 0f)
+        assertEquals(144f, FloatingHeaderGeometry.unmeasuredHeightDp(24f, true), 0f)
         assertEquals(56f, FloatingHeaderGeometry.primaryControlHeightDp, 0f)
         assertEquals(48f, FloatingHeaderGeometry.subtitleHeightDp, 0f)
+        assertEquals(8f, FloatingHeaderGeometry.secondaryGapDp, 0f)
         assertEquals(24f, FloatingHeaderGeometry.outerMarginDp, 0f)
     }
 

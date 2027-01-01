@@ -161,6 +161,7 @@ import com.tokimusic.app.ui.components.TokiText
     songKey: Any? = null,
     karaokeHighlight: Boolean = true,
     contentGestureModifier: Modifier = Modifier,
+    reserveFooterSpace: Boolean = false,
 ) {
     // 批次 B 第 5 项：歌词文字走封面主题色板 title（带色相浅字），
     // 明度档按应用模式分系，不再按封面亮度二值黑/白。
@@ -220,7 +221,9 @@ import com.tokimusic.app.ui.components.TokiText
     val followIndex = active.coerceAtLeast(0)
     val listState = key(sessionKey) { rememberLazyListState() }
     var viewportH by remember { mutableIntStateOf(0) }
+    var footerHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    val footerInset = if (reserveFooterSpace && footer != null) with(density) { footerHeightPx.toDp() } else 0.dp
     val anchorMinPx = with(density) { 64.dp.toPx() }.toInt()
     val anchorPx = lyricAnchorPx(viewportH, anchorMinPx)
     val fadeEdge = with(density) { lyricFadeEdgePx(viewportH, 36.dp.toPx()).toDp() }
@@ -273,6 +276,7 @@ import com.tokimusic.app.ui.components.TokiText
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize()
+                .then(if (footerInset > 0.dp) Modifier.padding(bottom = footerInset) else Modifier)
                 .then(lyricContentModifier)
                 .then(contentGestureModifier)
                 .nestedScroll(browseScroll)
@@ -340,7 +344,9 @@ import com.tokimusic.app.ui.components.TokiText
         if (sideActions != null) {
             Box(Modifier.align(Alignment.TopEnd)) { sideActions(resumeFollow) }
         } else if (footer != null) {
-            Box(Modifier.align(Alignment.BottomCenter)) { footer(resumeFollow) }
+            Box(Modifier.align(Alignment.BottomCenter).then(
+                if (reserveFooterSpace) Modifier.onSizeChanged { footerHeightPx = it.height } else Modifier,
+            )) { footer(resumeFollow) }
         } else if (resumeFollow != null) {
             val arrowUp by remember(listState, followIndex, anchorPx) {
                 derivedStateOf {
@@ -447,6 +453,7 @@ internal fun InsInlineLyrics(
     distanceBlurEnabled: Boolean,
     karaokeHighlight: Boolean,
     metadataGap: Dp,
+    inlineType: InsInlineLyricType,
 ) {
     val active by remember(lines, position) {
         derivedStateOf { YrcParser.activeLineIndex(lines, position.value) }
@@ -457,7 +464,7 @@ internal fun InsInlineLyrics(
     if (indices.isEmpty()) return
     val reduceMotion = LocalReduceMotion.current
     Column(Modifier.fillMaxWidth().padding(bottom = metadataGap),
-        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        verticalArrangement = Arrangement.spacedBy(PlayerMetadataRowGap)) {
         for (index in indices) key(index, lines[index].startMs) {
             val line = lines[index]
             LyricLineRow(
@@ -467,7 +474,7 @@ internal fun InsInlineLyrics(
                 fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(line.text, InterFamily) ?: InterFamily,
                 reduceMotion = reduceMotion, suppressDistanceBlur = !distanceBlurEnabled,
                 distanceBlurEnabled = distanceBlurEnabled, karaokeHighlight = karaokeHighlight,
-                compactInline = true,
+                inlineType = inlineType,
             )
         }
     }
@@ -497,8 +504,9 @@ private fun LyricLineRow(
     distanceBlurEnabled: Boolean = true,
     karaokeHighlight: Boolean = true,
     onSeek: (Long) -> Unit = {},
-    compactInline: Boolean = false,
+    inlineType: InsInlineLyricType? = null,
 ) {
+    val compactInline = inlineType != null
     val romaji = line.romaji?.takeIf { showRomaji && it.isNotBlank() }
     // Only the original has source-provided per-word timings.
     val timedColor = if (romaji == null) textColor else dimColor
@@ -576,7 +584,9 @@ private fun LyricLineRow(
             Modifier.fillMaxWidth().padding(vertical = if (compactInline) 0.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val primaryStyle = if (compactInline) playerArtistTypography() else MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
+            val primaryStyle = if (inlineType != null) {
+                playerArtistTypography().copy(fontSize = inlineType.fontSizeSp.sp, lineHeight = inlineType.lineHeightSp.sp)
+            } else MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
             val secondaryStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp)
             val measurePrimary: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { result ->
                 textWidthPx = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) }?.toInt() ?: 0
@@ -589,6 +599,7 @@ private fun LyricLineRow(
                 fontFamily = fontFamily,
                 color = if (romaji == null) mainColor else smallColor,
                 maxLines = if (compactInline) 1 else Int.MAX_VALUE,
+                softWrap = !compactInline,
                 overflow = if (compactInline) TextOverflow.Ellipsis else TextOverflow.Clip,
                 modifier = Modifier.fillMaxWidth(),
                 onTextLayout = if (romaji == null && !compactInline) measurePrimary else null,
