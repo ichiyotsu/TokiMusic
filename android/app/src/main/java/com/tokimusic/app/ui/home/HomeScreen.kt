@@ -124,6 +124,8 @@ import com.tokimusic.app.ui.theme.tokiGlassFade
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.DiscoveryArtwork
 import com.tokimusic.app.ui.components.FloatingHeaderGeometry
+import com.tokimusic.app.ui.explore.memoryItems
+import com.tokimusic.app.ui.explore.rememberMemorySections
 import com.tokimusic.app.ui.theme.LocalDarkTheme
 import com.tokimusic.app.ui.theme.detailCoverThemeFor
 import com.tokimusic.app.ui.theme.rememberCoverColors
@@ -155,6 +157,7 @@ fun HomeScreen(
     onOpenLogin: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenRecentPlaylist: (Long) -> Unit = onOpenPlaylist,
+    onOpenMix: () -> Unit,
     onOpenPlayer: (Rect?) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenExplore: () -> Unit,
@@ -227,6 +230,7 @@ fun HomeScreen(
     )
     var recentRefresh by remember { mutableStateOf(0) }
     val recent = rememberHomeRecentSections(vm, recentRefresh)
+    val localMemories = if (!neteaseEnabled && !qqEnabled) rememberMemorySections(vm, true, recentRefresh) else null
     val hasContent = home.localMode || (!neteaseEnabled && !qqEnabled) || visibleBlocks.isNotEmpty()
     val pullState = rememberPullToRefreshState()
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
@@ -309,7 +313,7 @@ fun HomeScreen(
                 in 11..16 -> R.string.home_greeting_afternoon
                 else -> R.string.home_greeting_evening
             })
-            val name = accountProfile?.nickname?.takeIf { !home.localMode && home.loggedIn && authState == AuthState.LoggedIn && it.isNotBlank() }
+            val name = accountProfile?.nickname?.takeIf { neteaseEnabled && !home.localMode && home.loggedIn && authState == AuthState.LoggedIn && it.isNotBlank() }
             TokiText(if (name == null) greet else stringResource(R.string.home_greeting_named, greet, name),
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
@@ -367,6 +371,7 @@ fun HomeScreen(
         // the local player remains (scan + play on-device files).
         if (localHeroMode) {
             homeRecentItems(recent, vm, pad, bothEnabled, onOpenRecentPlaylist)
+            localMemories?.let { memoryItems(it, vm, pad, false, onOpenPlaylist, onOpenMix, onOpenArtist, onOpenQqArtist) }
             // In local-only mode the feed contains actual local files, not source recommendations.
             items(home.localSongs, key = { "offline:${it.id}" }) { song ->
                 SongRow(song) {

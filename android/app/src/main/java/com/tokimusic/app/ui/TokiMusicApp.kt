@@ -1383,6 +1383,7 @@ fun TokiMusicApp(
                                                 librarySection = com.tokimusic.app.ui.library.LibrarySection.Local
                                             },
                                             onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
+                                            onOpenMix = { mixHeaderVisible = false; mixesOpen = true },
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             onOpenArtist = { artistId = it; qqArtistMid = null },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。

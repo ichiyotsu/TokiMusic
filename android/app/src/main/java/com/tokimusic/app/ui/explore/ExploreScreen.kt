@@ -25,6 +25,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -129,12 +130,6 @@ fun ExploreScreen(
     val neteaseTracks = if (neteaseEnabled) home.newSongs else emptyList()
     val qqTracks = if (qqEnabled) home.qqNewSongs else emptyList()
     val quickTracks = (neteaseTracks + qqTracks).distinctBy { it.source to it.id }
-    val rewind = home.retrospectives.map { (month, songs) ->
-        month to songs.filter { recentSourceVisible(it.source, neteaseEnabled, qqEnabled) }
-            .map { if (it.source == MusicSource.LOCAL) it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) else it }
-    }.filter { it.second.isNotEmpty() }.sortedByDescending { it.first }
-    val mixSongs = home.favoriteMix.songs.filter { recentSourceVisible(it.source, neteaseEnabled, qqEnabled) }
-        .map { if (it.source == MusicSource.LOCAL) it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) else it }
     val seasonal = allPlaylists.filter { matchesPlaylistTheme(it, listOf("Christmas", "クリスマス", "圣诞", "聖誕")) }
     val options = buildList<Pair<String, Int>> {
         if (neteaseEnabled || qqEnabled) add("music" to R.string.explore_music)
@@ -168,19 +163,9 @@ fun ExploreScreen(
         }
     }
     val relaxTracks = relaxSeeds.flatMap { relaxDetails[it.id].orEmpty() }.distinctBy { it.source to it.id }.take(20)
-    val historyVersion by vm.player.playEventLog.changeCount.collectAsState()
-    val localTracks by vm.localTracks.collectAsState()
     var rankRefresh by remember { mutableStateOf(0) }
-    val rankedRaw by produceState<List<Pair<Song, Retrospective.PlayCount>>>(emptyList(),
-        historyVersion, localTracks, rankRefresh, selection, neteaseEnabled, qqEnabled) {
-        value = if (selection == "memory") try { vm.cachedLifetimeRanking() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { emptyList() } else emptyList()
-    }
-    val ranked = rankedRaw.filter { (song, _) ->
-        recentSourceVisible(song.source, neteaseEnabled, qqEnabled) && vm.songBlockedLabel(song) == null
-    }
     val memorySelected = selection == "memory"
+    val memories = rememberMemorySections(vm, memorySelected, rankRefresh)
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = !memorySelected && home.isPullRefreshing,
@@ -298,51 +283,8 @@ fun ExploreScreen(
                             }
                         }
                     }
-                    if (memorySelected) {
-                        item(key = "explore-memory") {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DiscoverySectionHeader(stringResource(R.string.home_music_memory))
-                                // Mix and monthly memories share one RecordPlaylistCard geometry.
-                                OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    item(key = "mix") {
-                                        MixPlaylistCard(mixSongs.size, onOpenMix, pad,
-                                            artworkUrls = memoryArtworkUrls(mixSongs))
-                                    }
-                                    items(rewind, key = { it.first }) { (month, tracks) ->
-                                        MemoryFeatureCard(
-                                            monthCoverTitle(month),
-                                            Retrospective.coverColors(month, com.tokimusic.app.ui.theme.LocalDarkTheme.current),
-                                            tracks.size, { onOpenPlaylist(Retrospective.playlistId(month)) },
-                                            description = stringResource(R.string.msg_retrospective_name, Retrospective.monthOf(month)),
-                                            cardWidth = if (pad) 200.dp else 174.dp,
-                                            duration = tracks.takeIf { it.all { song -> song.durationMs > 0 } }?.sumOf { it.durationMs },
-                                            artworkUrls = memoryArtworkUrls(tracks),
-                                        )
-                                    }
-                                }
-                                if (rewind.isEmpty()) TokiText(stringResource(R.string.home_music_memory_empty),
-                                    Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        item(key = "explore-ranked-heading") {
-                            DiscoverySectionHeader(stringResource(R.string.explore_rank_top10))
-                        }
-                        if (ranked.isEmpty()) item(key = "explore-rank-empty") {
-                            RecentEmpty()
-                        } else items(ranked, key = { (song, _) -> "${song.source}:${song.id}" }) { (song, count) ->
-                            val label = stringResource(R.string.explore_rank_top10)
-                            val index = ranked.indexOfFirst { it.first.source == song.source && it.first.id == song.id }
-                            SongRow(song, index = index,
-                                trailingText = stringResource(R.string.stats_play_times, count.plays),
-                                showSourceBadge = bothEnabled,
-                                onOpenArtistAt = { resolveArtistTapAt(song, it, onOpenArtist, onOpenQqArtist) },
-                                onLongPress = { vm.openSongActions(it) }) {
-                                if (index >= 0) vm.play(ranked.map { it.first }, index, label)
-                            }
-                        }
-                    }
+                    if (memorySelected) memoryItems(memories, vm, pad, bothEnabled,
+                        onOpenPlaylist, onOpenMix, onOpenArtist, onOpenQqArtist)
                     if (selection == "music" && !home.loading && !home.error && !hasContent) item {
                         TokiText(stringResource(R.string.explore_music_empty), Modifier.padding(horizontal = 24.dp),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -389,4 +331,94 @@ fun ExploreScreen(
 private fun RecentEmpty() {
     TokiText(stringResource(R.string.explore_recent_empty), Modifier.padding(horizontal = 24.dp),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+internal data class MemorySections(
+    val rewind: List<Pair<Int, List<Song>>>,
+    val mixSongs: List<Song>,
+    val ranked: List<Pair<Song, Retrospective.PlayCount>>,
+)
+
+/** Local-only users retain the same memory and Mix controls without any
+ * network-facing Explore tab or search affordance. */
+@Composable
+internal fun rememberMemorySections(vm: AppViewModel, active: Boolean, rankRefresh: Int): MemorySections {
+    val home by vm.home.collectAsState()
+    val neteaseEnabled by vm.neteaseEnabled.collectAsState()
+    val qqEnabled by vm.qqEnabled.collectAsState()
+    val rewind = home.retrospectives.map { (month, songs) ->
+        month to songs.filter { recentSourceVisible(it.source, neteaseEnabled, qqEnabled) }
+            .map { if (it.source == MusicSource.LOCAL) it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) else it }
+    }.filter { it.second.isNotEmpty() }.sortedByDescending { it.first }
+    val mixSongs = home.favoriteMix.songs.filter { recentSourceVisible(it.source, neteaseEnabled, qqEnabled) }
+        .map { if (it.source == MusicSource.LOCAL) it.copy(picUrl = it.picUrl.takeIf { uri -> com.tokimusic.app.data.local.isLocalMediaUri(uri) }.orEmpty()) else it }
+
+    val historyVersion by vm.player.playEventLog.changeCount.collectAsState()
+    val localTracks by vm.localTracks.collectAsState()
+    val rankedRaw by produceState<List<Pair<Song, Retrospective.PlayCount>>>(emptyList(),
+        historyVersion, localTracks, rankRefresh, active, neteaseEnabled, qqEnabled) {
+        value = if (active) try { vm.cachedLifetimeRanking() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { emptyList() } else emptyList()
+    }
+    val ranked = rankedRaw.filter { (song, _) ->
+        recentSourceVisible(song.source, neteaseEnabled, qqEnabled) && vm.songBlockedLabel(song) == null
+    }
+    return MemorySections(rewind, mixSongs, ranked)
+}
+
+internal fun LazyListScope.memoryItems(
+    memories: MemorySections,
+    vm: AppViewModel,
+    pad: Boolean,
+    bothEnabled: Boolean,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenMix: () -> Unit,
+    onOpenArtist: (Long) -> Unit,
+    onOpenQqArtist: (String) -> Unit,
+) {
+    val (rewind, mixSongs, ranked) = memories
+    item(key = "explore-memory") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DiscoverySectionHeader(stringResource(R.string.home_music_memory))
+            // Mix and monthly memories share one RecordPlaylistCard geometry.
+            OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                item(key = "mix") {
+                    MixPlaylistCard(mixSongs.size, onOpenMix, pad,
+                        artworkUrls = memoryArtworkUrls(mixSongs))
+                }
+                items(rewind, key = { it.first }) { (month, tracks) ->
+                    MemoryFeatureCard(
+                        monthCoverTitle(month),
+                        Retrospective.coverColors(month, com.tokimusic.app.ui.theme.LocalDarkTheme.current),
+                        tracks.size, { onOpenPlaylist(Retrospective.playlistId(month)) },
+                        description = stringResource(R.string.msg_retrospective_name, Retrospective.monthOf(month)),
+                        cardWidth = if (pad) 200.dp else 174.dp,
+                        duration = tracks.takeIf { it.all { song -> song.durationMs > 0 } }?.sumOf { it.durationMs },
+                        artworkUrls = memoryArtworkUrls(tracks),
+                    )
+                }
+            }
+            if (rewind.isEmpty()) TokiText(stringResource(R.string.home_music_memory_empty),
+                Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    item(key = "explore-ranked-heading") {
+        DiscoverySectionHeader(stringResource(R.string.explore_rank_top10))
+    }
+    if (ranked.isEmpty()) item(key = "explore-rank-empty") {
+        RecentEmpty()
+    } else items(ranked, key = { (song, _) -> "${song.source}:${song.id}" }) { (song, count) ->
+        val label = stringResource(R.string.explore_rank_top10)
+        val index = ranked.indexOfFirst { it.first.source == song.source && it.first.id == song.id }
+        SongRow(song, index = index,
+            trailingText = stringResource(R.string.stats_play_times, count.plays),
+            showSourceBadge = bothEnabled,
+            onOpenArtistAt = { resolveArtistTapAt(song, it, onOpenArtist, onOpenQqArtist) },
+            onLongPress = { vm.openSongActions(it) }) {
+            if (index >= 0) vm.play(ranked.map { it.first }, index, label)
+        }
+    }
 }

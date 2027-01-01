@@ -643,5 +643,5 @@
     <string name="explore_music">Music</string>
     <string name="explore_rank_top10">Most played · Top 10</string>
     <string name="explore_music_empty">No music to display yet</string>
-    <string name="explore_recent_saved_playlists">Recently saved playlists</string>
+    <string name="explore_recent_saved_playlists">My playlists</string>
 </resources>

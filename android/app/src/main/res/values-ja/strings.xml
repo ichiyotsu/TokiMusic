@@ -642,5 +642,5 @@
     <string name="explore_music">音楽</string>
     <string name="explore_rank_top10">再生回数ランキング・トップ10</string>
     <string name="explore_music_empty">表示できる音楽がありません</string>
-    <string name="explore_recent_saved_playlists">最近保存したプレイリスト</string>
+    <string name="explore_recent_saved_playlists">マイプレイリスト</string>
 </resources>
