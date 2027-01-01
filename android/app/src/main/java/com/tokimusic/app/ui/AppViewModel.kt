@@ -420,6 +420,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun signInWithGoogle(activity: android.app.Activity): com.tokimusic.app.data.sync.GoogleSignInResult {
         val result = googleAuth.signIn(activity)
         if (result is com.tokimusic.app.data.sync.GoogleSignInResult.Success) {
+            if (_tokiProfile.value?.sub != result.profile.sub) {
+                clearDriveSession()
+                accountStore.driveGranted = false
+                _driveGranted.value = false
+            }
             accountStore.profile = result.profile
             _tokiProfile.value = result.profile
             // 登录后尝试静默拿 Drive 授权（此前授权过则直接回令牌），
@@ -429,21 +434,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return result
     }
 
+    private fun clearDriveSession() {
+        autoSyncJob?.cancel()
+        autoSyncJob = null
+        driveAccessToken = null
+        driveFileId = null
+        driveClient.cancelRequests()
+    }
+
     fun signOutGoogle() {
+        clearDriveSession()
+        accountStore.profile = null
+        _tokiProfile.value = null
+        _driveGranted.value = false
         viewModelScope.launch {
             googleAuth.signOut()
-            accountStore.profile = null
-            _tokiProfile.value = null
-            _driveGranted.value = false
-            driveAccessToken = null
-            driveFileId = null
             _userMessage.value = AppStrings.getOrFallback(R.string.msg_google_unbound, "已解绑 Google 账号")
         }
     }
 
     /** Drive 授权：页面点「授权」与登录后静默尝试共用。 */
     suspend fun authorizeDrive(activity: android.app.Activity) {
-        when (val result = googleAuth.authorizeDrive(activity)) {
+        val profile = _tokiProfile.value ?: return
+        val result = googleAuth.authorizeDrive(activity, profile.email)
+        if (_tokiProfile.value?.sub != profile.sub) return
+        when (result) {
             is com.tokimusic.app.data.sync.DriveAuthResult.Granted -> onDriveGranted(result.accessToken)
             is com.tokimusic.app.data.sync.DriveAuthResult.NeedsResolution -> {
                 val launcher = driveResolutionLauncher
@@ -476,13 +491,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (enabled) maybeAutoSync()
     }
 
+    private fun levelSyncSection(): com.tokimusic.app.data.sync.SyncSection {
+        val level = player.levelStore.exportStateJson()
+        return com.tokimusic.app.data.sync.SyncSection(level.optLong("lastGainMs", 0L), level)
+    }
+
     /** 构建本机同步包（各 section 的戳规则见 SyncBundle 注释）。 */
     fun buildSyncBundle(): com.tokimusic.app.data.sync.SyncBundle {
         val sections = LinkedHashMap<String, com.tokimusic.app.data.sync.SyncSection>()
         sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_SETTINGS] =
             com.tokimusic.app.data.sync.SyncSection(accountStore.settingsStampMs, store.syncSettingsSnapshot())
-        sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_LEVEL] =
-            com.tokimusic.app.data.sync.SyncSection(player.levelStore.lastGainMs(), player.levelStore.exportStateJson())
+        sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_LEVEL] = levelSyncSection()
         sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_TASTE] =
             com.tokimusic.app.data.sync.SyncSection(tasteSignals.lastRecordMs(), tasteSignals.exportCountsJson())
         val tracksByUri = localLibraryStore.all().associateBy { it.uri }
@@ -534,6 +553,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         bundle.sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_LEVEL]?.let {
             player.levelStore.importStateJson(it.data)
+            _localStats.value = storedLocalStats()
         }
         bundle.sections[com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_TASTE]?.let {
             tasteSignals.mergeCountsJson(it.data)
@@ -600,28 +620,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun syncNow(manual: Boolean): Boolean {
         if (!manual && isLocalModeNow()) return false
+        val profileId = _tokiProfile.value?.sub
         val token = driveAccessToken
-        if (_tokiProfile.value == null || token == null) {
+        if (profileId == null || token == null) {
             if (manual) _userMessage.value = AppStrings.getOrFallback(R.string.msg_sync_bind_first, "请先绑定 Google 并授权 Drive 同步")
             return false
         }
+        fun sameSession() = _tokiProfile.value?.sub == profileId && driveAccessToken == token
         return try {
-            if (driveFileId == null) driveFileId = driveClient.findFileId(token)
-            val remoteJson = driveFileId?.let { driveClient.download(token, it) }
+            // File identifiers and responses belong exclusively to this bound
+            // account/token. Discard results after sign-out or account switch.
+            val fileId = driveFileId ?: driveClient.findFileId(token)
+            if (!sameSession()) return false
+            val remoteJson = fileId?.let { driveClient.download(token, it) }
+            if (!sameSession()) return false
             val remote = com.tokimusic.app.data.sync.SyncBundleCodec.decode(remoteJson)
             val local = buildSyncBundle()
             val merged = if (remote != null) com.tokimusic.app.data.sync.SyncBundleCodec.merge(local, remote) else local
             if (remote != null) applySyncBundle(merged)
             val now = System.currentTimeMillis()
+            val latestLevel = merged.copy(sections = merged.sections +
+                (com.tokimusic.app.data.sync.SyncBundleCodec.SECTION_LEVEL to levelSyncSection()))
+            val uploaded = driveClient.upload(token, fileId, com.tokimusic.app.data.sync.SyncBundleCodec.encode(latestLevel))
+            if (!sameSession()) return false
+            driveFileId = uploaded
             accountStore.settingsStampMs = now
-            driveFileId = driveClient.upload(token, driveFileId, com.tokimusic.app.data.sync.SyncBundleCodec.encode(merged))
             accountStore.lastSyncAtMs = now
             accountStore.lastSyncStatus = AppStrings.getOrFallback(R.string.msg_sync_done, "同步完成")
             _lastSyncAt.value = now
             _syncStatus.value = AppStrings.getOrFallback(R.string.msg_sync_done, "同步完成")
             if (manual) _userMessage.value = AppStrings.getOrFallback(R.string.msg_sync_done, "同步完成")
             true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
+            if (!sameSession()) return false
             accountStore.lastSyncStatus = AppStrings.getOrFallback(R.string.msg_sync_failed, "同步失败")
             _syncStatus.value = AppStrings.getOrFallback(R.string.msg_sync_failed, "同步失败")
             if (manual) _userMessage.value = AppStrings.getOrFallback(R.string.msg_sync_failed_reason, "同步失败：%1\$s", e.message ?: AppStrings.getOrFallback(R.string.err_network, "网络错误"))
@@ -1553,14 +1586,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 0.1.13 第 23 项：本地的资料库统计——等级固定 Lv.1，时长读本地累计。
     // 0.1.17 第 14 项：QQ 统计（qqStats，等级固定 Lv.1、时长恒 null）已删——
     // QQ 那行换成了 tokimusic 行，QQ 统计再无用量。
-    private val _localStats = MutableStateFlow(SourceStats(level = 1, minutes = 0L)); val localStats: StateFlow<SourceStats> = _localStats
+    private fun storedLocalStats() = SourceStats(
+        level = player.levelStore.snapshot(System.currentTimeMillis()).level,
+        minutes = player.statsStore.totalMinutes(),
+    )
+
+    // Read the persisted values before the first composition, including in
+    // NetEase-only mode and the first cold launch after installing an update.
+    private val _localStats = MutableStateFlow(storedLocalStats())
+    val localStats: StateFlow<SourceStats> = _localStats
+
     fun refreshLocalStats() {
         maybeAutoSync()
-        // 本轮（0124）第 15 项：等级不再写死 Lv.1——取等级 store 的真实等级。
-        _localStats.value = SourceStats(
-            level = player.levelStore.snapshot(System.currentTimeMillis()).level,
-            minutes = player.statsStore.totalMinutes(),
-        )
+        _localStats.value = storedLocalStats()
     }
 
     /** 本轮（0124）第 15/15b 项：等级快照（资料库等级块与等级详情页共用）。 */

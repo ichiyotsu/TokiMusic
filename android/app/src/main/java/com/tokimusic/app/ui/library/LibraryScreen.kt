@@ -188,10 +188,9 @@ fun LibraryScreen(
     // 歌单 / 歌曲行显示源徽标。
     val effectiveStats = resolveLibraryStatsSource(neteaseEnabled, qqEnabled, LibraryStatsSource.BOTH)
     val showSourceBadge = effectiveStats == LibraryStatsSource.BOTH
-    // 0.1.13 第 23 项：本地模式下刷新本地时长。
-    // 0.1.17 第 14 项：QQ 那行改成 tokimusic 行后，BOTH / QQ 档位也显示
-    // 本地累计时长，刷新条件放宽到非网易云单源档位。
-    LaunchedEffect(effectiveStats) { if (effectiveStats != LibraryStatsSource.NETEASE) vm.refreshLocalStats() }
+    // All library modes show TokiMusic's local earned level and listening time.
+    // NetEase-only mode must not suppress the refresh after an app update.
+    LaunchedEffect(effectiveStats) { vm.refreshLocalStats() }
     // Loading follows the section (and the section's selected source —
     // see the LaunchedEffect(section, sectionSource) below, placed after
     // sectionSource is computed); back handling lives in TokiMusicApp (so

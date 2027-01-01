@@ -53,6 +53,15 @@ class SyncBundleCodecTest {
     }
 
     @Test
+    fun newerCloudLevelCannotReplaceHigherRealLocalTotal() {
+        val local = SyncBundle(sections = mapOf("level" to section(100L, JSONObject().put("total", 1234))))
+        val remote = SyncBundle(sections = mapOf("level" to section(900L, JSONObject().put("total", 0))))
+        assertEquals(1234, SyncBundleCodec.merge(local, remote).sections["level"]!!.data.getInt("total"))
+        val empty = SyncBundle(sections = mapOf("level" to section(1000L, JSONObject())))
+        assertEquals(1234, SyncBundleCodec.merge(local, empty).sections["level"]!!.data.getInt("total"))
+    }
+
+    @Test
     fun mergePlaylistsUnionsEntries() {
         fun item(source: String, id: String, name: String) = JSONObject()
             .put("source", source).put("playlistId", id).put("name", name)

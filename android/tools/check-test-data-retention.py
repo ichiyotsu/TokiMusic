@@ -80,6 +80,10 @@ account = {"google_sub": "synthetic-id", "google_name": "Synthetic User",
 local = {"tracks": json.dumps([{"originSource": "LOCAL", "originId": "1", "title": "Synthetic local track",
                                "artist": "Synthetic artist", "uri": "file:///data/local/tmp/retention-unavailable.wav"}],
                             separators=(",", ":"))}
+level = {"state": json.dumps({"total": 1234, "day": 20270102, "today": 40,
+                             "todayMinutes": 34, "todayCompletions": 3, "lastGainMs": 100},
+                            separators=(",", ":"))}
+playback_millis = {"day:2026-12-31": 3600000, "day:2027-01-01": 120000}
 stats_db_name = "tokimusic_play_events.db"
 
 with tempfile.TemporaryDirectory(prefix="test-upgrade-") as td:
@@ -106,11 +110,13 @@ with tempfile.TemporaryDirectory(prefix="test-upgrade-") as td:
                {"first_login_ms": 100, "play_log_last_compact_ms": int(time.time()*1000)})
     prefs_file("tokimusic_toki_account", account, {"drive_granted": True, "auto_sync": False})
     prefs_file("tokimusic_local_library", local)
+    prefs_file("tokimusic_music_level", level)
+    prefs_file("tokimusic_playback_stats", {}, longs=playback_millis)
     run_as("cat > databases/" + stats_db_name, path.read_bytes())
 
     def verify():
         for name, values in (("tokimusic_settings", settings), ("tokimusic_toki_account", account),
-                             ("tokimusic_local_library", local)):
+                             ("tokimusic_local_library", local), ("tokimusic_music_level", level)):
             current = read_prefs(name)
             for key, expected in values.items():
                 if current.get(key) != expected:
@@ -121,6 +127,13 @@ with tempfile.TemporaryDirectory(prefix="test-upgrade-") as td:
         assert current.get("first_login_ms") == "100"
         assert current.get("last_queue_index") == "0"
         assert read_prefs("tokimusic_toki_account").get("drive_granted") == "true"
+        earned = json.loads(read_prefs("tokimusic_music_level")["state"])
+        assert earned["total"] == 1234
+        # Level 4 requires 960; level 5 requires 1500. No reconstructed XP.
+        assert 60 * 4 * 4 <= earned["total"] < 60 * 5 * 5
+        retained_times = read_prefs("tokimusic_playback_stats")
+        assert all(int(retained_times[day]) == ms for day, ms in playback_millis.items())
+        assert sum(int(retained_times[day]) for day in playback_millis) // 60000 == 62
         check_path = pathlib.Path(td, "check.db")
         check_path.write_bytes(adb("exec-out", "run-as", PACKAGE, "cat", "databases/" + stats_db_name).stdout)
         with sqlite3.connect(check_path) as db:

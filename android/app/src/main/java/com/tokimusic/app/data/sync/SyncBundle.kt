@@ -1,6 +1,7 @@
 package com.tokimusic.app.data.sync
 
 import org.json.JSONObject
+import com.tokimusic.app.player.mergeMusicLevels
 
 /**
  * 本轮（0124）第 18 项：Drive 同步包（版本化 JSON，存用户自己 Drive 的
@@ -71,6 +72,7 @@ object SyncBundleCodec {
     /**
      * 合并规则（条 18 指定：下载优先、按 section 的 updatedAt 取新）：
      * - 一般 section：戳新的一方胜出；同戳保留 local。
+     * - "level"：累计积分取两份实得快照的最大值，不相加，防止更新/旧备份回退。
      * - "playlists"：在胜出一方的基础上并集另一方独有的歌单条目
      *   （键 = source + playlistId），避免一台设备下载的歌单被另一台
      *   的旧包覆盖丢失。
@@ -85,6 +87,7 @@ object SyncBundleCodec {
             merged[key] = when {
                 l == null -> r!!
                 r == null -> l
+                key == SECTION_LEVEL -> mergeLevelSection(l, r)
                 key == SECTION_PLAYLISTS -> mergePlaylistsSection(l, r)
                 key == SECTION_LIKED -> mergeLikedSection(l, r)
                 r.updatedAt > l.updatedAt -> r
@@ -92,6 +95,11 @@ object SyncBundleCodec {
             }
         }
         return SyncBundle(CURRENT_VERSION, merged)
+    }
+
+    private fun mergeLevelSection(l: SyncSection, r: SyncSection): SyncSection {
+        val data = mergeMusicLevels(l.data, r.data) ?: return l
+        return SyncSection(maxOf(l.updatedAt, r.updatedAt), data)
     }
 
     private fun mergePlaylistsSection(l: SyncSection, r: SyncSection): SyncSection {
