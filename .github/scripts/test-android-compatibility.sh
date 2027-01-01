@@ -45,6 +45,20 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put system screen_off_timeout 600000
 sha256sum apk/app-debug.apk | tee evidence/apk.sha256
+# Test real in-place upgrade from Test.45 on a clean, offline disposable emulator.
+# Both APKs were built on the same runner with the same debug signing key.
+if [[ "$API" = 36 ]]; then
+  test -f prior-debug/app-debug.apk
+  serial="$(adb devices | awk '$2=="device" {print $1}')"
+  [[ "$serial" =~ ^emulator-[0-9]+$ ]]
+  ANDROID_SERIAL="$serial" timeout 180s python3 android/tools/check-test-data-retention.py \
+    prior-debug/app-debug.apk apk/app-debug.apk | tee evidence/upgrade-retention.txt
+  cat evidence/upgrade-retention.txt >> "$GITHUB_STEP_SUMMARY"
+  # The upgrade gate refused any pre-existing install and only installed synthetic data.
+  # Remove this disposable fixture so the ordinary cold-launch smoke starts clean.
+  adb -s "$serial" uninstall com.tokimusic.test.next | tee evidence/upgrade-fixture-cleanup.txt
+  grep -Fx Success evidence/upgrade-fixture-cleanup.txt
+fi
 timeout 45s adb install apk/app-debug.apk
 pkg=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging apk/app-debug.apk | awk -F "\x27" '/^package:/ {print $2}')
 test "$pkg" = com.tokimusic.test.next
