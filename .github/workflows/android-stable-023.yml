@@ -1,0 +1,249 @@
+name: Android stable 0.2.3
+on:
+  push:
+    branches: [release/0.2.3-source]
+permissions:
+  contents: read
+concurrency:
+  group: android-stable-023
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Stable JVM, lint and APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.2 build-tools;37.0.0"
+      - name: Signer and synthetic bridge regressions
+        run: |
+          bash .github/scripts/test-android-signer-report.sh
+          python3 -B .github/scripts/test_decode_test_key.py
+          node android/app/src/test/js/lx_bridge_test.cjs
+      - name: JVM tests and API lint
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:lintDebug -PcompatApiLint=true --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stable-jvm-results
+          path: android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+      - name: Build debug and unsigned minified stable
+        working-directory: android
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+      - name: Verify APK identity
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          for apk in android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/release/app-release-unsigned.apk; do
+            "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.tokimusic.mobile' versionCode='37' versionName='0.2.3'"
+            "$tools/aapt" dump badging "$apk" | grep -Fx "sdkVersion:'31'"
+            "$tools/aapt" dump permissions "$apk" | grep -F 'android.permission.READ_MEDIA_AUDIO'
+            "$tools/aapt" dump permissions "$apk" | grep -F 'android.permission.READ_EXTERNAL_STORAGE'
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tokimusic-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-023-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  compatibility:
+    name: Offline API ${{ matrix.api }} UI regression
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 33, 36, 37]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tokimusic-debug
+          path: apk
+      - name: Isolated UI and refresh smoke
+        env:
+          API: ${{ matrix.api }}
+          STABLE_CANDIDATE: "1"
+          EXPECTED_PACKAGE: com.tokimusic.mobile
+        run: bash .github/scripts/test-android-compatibility.sh
+      - name: Stop disposable emulator
+        if: always()
+        run: |
+          mkdir -p evidence
+          timeout 8s adb logcat -d -t 300 > evidence/logcat.txt || true
+          timeout 8s adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stable-ui-api-${{ matrix.api }}
+          path: evidence
+          if-no-files-found: warn
+  sign:
+    name: Sign stable with verified 0.2.2 signer
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.event.head_commit.message == 'Publish verified 0.2.3 once'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: stable-023-unsigned
+          path: incoming
+      - name: Verify the public prior stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download 0.2.2 --pattern TokiMusic-0.2.2.apk --dir prior
+          printf '%s\n' '61258f497834b1f373ecf06da4db1d3f92d7348668b2e2cc36bf6d47656435cd  prior/TokiMusic-0.2.2.apk' | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose --print-certs prior/TokiMusic-0.2.2.apk | tee prior/cert.txt
+          awk -v expected=35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d -f .github/scripts/verify-android-signer-report.awk prior/cert.txt
+          "$tools/aapt" dump badging prior/TokiMusic-0.2.2.apk | grep -F "package: name='com.tokimusic.mobile' versionCode='36' versionName='0.2.2'"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "0.2.2"
+      - name: Sign and verify 0.2.3 using existing unified lineage
+        env:
+          TEST_P12_B64: ${{ secrets.TOKIMUSIC_TEST_NEXT_P12_B64_20261221 }}
+          TEST_P12_PASSWORD: ${{ secrets.TOKIMUSIC_TEST_NEXT_P12_PASSWORD_20261221 }}
+        run: |
+          set -euo pipefail
+          test -n "$TEST_P12_B64"
+          test -n "$TEST_P12_PASSWORD"
+          umask 077
+          key_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$key_dir"' EXIT
+          python3 -B .github/scripts/decode_test_key.py "$key_dir/unified.p12"
+          unset TEST_P12_B64
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p signed
+          "$tools/zipalign" -f -P 16 4 incoming/app-release-unsigned.apk "$key_dir/aligned.apk"
+          "$tools/apksigner" sign --ks "$key_dir/unified.p12" --ks-type PKCS12 --ks-pass env:TEST_P12_PASSWORD --key-pass env:TEST_P12_PASSWORD --out signed/TokiMusic-0.2.3.apk "$key_dir/aligned.apk"
+          unset TEST_P12_PASSWORD
+          bash .github/scripts/verify-android-stable-apk.sh signed/TokiMusic-0.2.3.apk 0.2.3 37
+          bash android/tools/check-stable-upgrade.sh prior/TokiMusic-0.2.2.apk signed/TokiMusic-0.2.3.apk
+          sha256sum signed/TokiMusic-0.2.3.apk | tee signed/sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-023-signed
+          path: signed/
+          if-no-files-found: error
+  signed_upgrade:
+    name: Real signed 0.2.2 to 0.2.3 offline upgrade
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: stable-023-signed
+          path: signed
+      - name: Download actual prior release and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download 0.2.2 --pattern TokiMusic-0.2.2.apk --dir prior
+          printf '%s\n' '61258f497834b1f373ecf06da4db1d3f92d7348668b2e2cc36bf6d47656435cd  prior/TokiMusic-0.2.2.apk' | sha256sum -c -
+          sha256sum -c signed/sha256.txt
+          bash android/tools/check-stable-upgrade.sh prior/TokiMusic-0.2.2.apk signed/TokiMusic-0.2.3.apk
+      - name: Actual signed app install and retained synthetic data
+        run: bash .github/scripts/test-stable-release-upgrade.sh
+      - name: Cleanup emulator
+        if: always()
+        run: |
+          mkdir -p evidence
+          timeout 8s adb logcat -d -t 300 > evidence/logcat.txt || true
+          timeout 8s adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stable-real-upgrade-evidence
+          path: evidence
+          if-no-files-found: warn
+  publish:
+    name: Publish signed 0.2.3 after verification
+    if: github.repository == 'ichiyotsu/TokiMusic' && github.event.head_commit.message == 'Publish verified 0.2.3 once'
+    needs: [compatibility, signed_upgrade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: stable-023-signed
+          path: signed
+      - name: Publish and verify public bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=0.2.3
+          asset=TokiMusic-0.2.3.apk
+          sha256sum -c signed/sha256.txt
+          if gh release view "$tag" >/dev/null 2>&1 || gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo 'Release/tag exists, refusing overwrite' >&2
+            exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "0.2.2"
+          test_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.47" --jq .id)"
+          [[ "$test_id" =~ ^[0-9]+$ ]]
+          digest="$(sha256sum "signed/$asset" | awk '{print $1}')"
+          size="$(stat -c %s "signed/$asset")"
+          gh release create "$tag" "signed/$asset" --target "$GITHUB_SHA" --title "$tag" --draft --latest=false --notes $'TokiMusic-VersionCode: 37\n\n0.2.3 正式版\n\n- 统一悬浮栏、设置与封面细节，优化 Ins 歌词及播放界面。\n- 主页最近内容与探索音乐、回忆及 Mix 设计更新。\n- 媒体库自定义背景，独立调节图片和栏位透明度、模糊。\n- 修复下拉刷新卡死，优化刷新状态与手势反馈。\n- 改善覆盖升级时的登录、音乐等级、播放记录和队列数据保留。\n\n支持 Android 12 及以上；Android 17 运行验证仍取决于镜像可用性。沿用 0.2.2 正式版包名和签名，可覆盖升级。测试版仍独立安装。'
+          gh release view "$tag" --json isDraft,isPrerelease,tagName,assets | jq -e --arg tag "$tag" --arg asset "$asset" --argjson size "$size" '.isDraft and (.isPrerelease|not) and .tagName == $tag and (.assets|length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'
+          gh release download "$tag" --pattern "$asset" --dir verify
+          printf '%s  %s\n' "$digest" "verify/$asset" | sha256sum -c -
+          gh release edit "$tag" --draft=false --prerelease=false --latest
+          gh release view "$tag" --json isDraft,isPrerelease,tagName,assets | jq -e --arg tag "$tag" --arg asset "$asset" --argjson size "$size" '(.isDraft|not) and (.isPrerelease|not) and .tagName == $tag and (.assets|length == 1 and .[0].name == $asset and .[0].size == $size and .[0].state == "uploaded")'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          curl -fsSL --retry 4 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" -o public.apk
+          printf '%s  %s\n' "$digest" public.apk | sha256sum -c -
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$tag"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/preview-Test.47" --jq .id)" = "$test_id"
+          gh release view 0.2.2 --json tagName,isPrerelease --jq 'select(.tagName=="0.2.2" and (.isPrerelease|not)).tagName' | grep -Fx 0.2.2
+          echo "Published stable verified bytes: $digest"

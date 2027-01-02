@@ -47,7 +47,7 @@ adb shell settings put system screen_off_timeout 600000
 sha256sum apk/app-debug.apk | tee evidence/apk.sha256
 # Test real in-place upgrade from Test.46 on a clean, offline disposable emulator.
 # Both APKs were built on the same runner with the same debug signing key.
-if [[ "$API" = 36 ]]; then
+if [[ "$API" = 36 && "${STABLE_CANDIDATE:-0}" != 1 ]]; then
   test -f prior-debug/app-debug.apk
   serial="$(adb devices | awk '$2=="device" {print $1}')"
   [[ "$serial" =~ ^emulator-[0-9]+$ ]]
@@ -61,7 +61,7 @@ if [[ "$API" = 36 ]]; then
 fi
 timeout 45s adb install apk/app-debug.apk
 pkg=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging apk/app-debug.apk | awk -F "\x27" '/^package:/ {print $2}')
-test "$pkg" = com.tokimusic.test.next
+test "$pkg" = "${EXPECTED_PACKAGE:-com.tokimusic.test.next}"
 if ((API < 33)); then
   adb shell pm grant "$pkg" android.permission.READ_EXTERNAL_STORAGE
 else

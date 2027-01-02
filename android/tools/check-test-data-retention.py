@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Run on a disposable Android emulator only, with two same-signed debuggable Test APKs.
-No real credentials, network music, uninstall or existing device data are used.
+"""Run on a disposable Android emulator only, with same-signed APKs.
+For the real signed stable upgrade use TOKIMUSIC_RETENTION_STABLE=1 on a rooted emulator.
+No real credentials, network music, uninstall or existing user device data are used.
 Usage: ANDROID_SERIAL=emulator-5554 python3 android/tools/check-test-data-retention.py old.apk new.apk
 """
 import json
@@ -14,7 +15,9 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "com.tokimusic.test.next"
+STABLE = os.environ.get("TOKIMUSIC_RETENTION_STABLE") == "1"
+PACKAGE = "com.tokimusic.mobile" if STABLE else "com.tokimusic.test.next"
+DATA_DIR = "/data/user/0/" + PACKAGE
 SERIAL = os.environ.get("ANDROID_SERIAL")
 if len(sys.argv) != 3 or not SERIAL or not SERIAL.startswith("emulator-"):
     sys.exit(__doc__)
@@ -31,11 +34,20 @@ def shell(command, data=None, check=True):
 
 if shell("getprop ro.kernel.qemu").stdout.strip() != b"1":
     sys.exit("Requires a disposable emulator")
+if STABLE and shell("id -u").stdout.strip() != b"0":
+    sys.exit("Signed stable fixture requires root on the disposable emulator")
 if b"package:" in shell("pm path " + PACKAGE, check=False).stdout:
     sys.exit("Refusing to touch an existing installation")
 
 def run_as(command, data=None):
+    if STABLE:
+        return shell("cd " + DATA_DIR + " && " + command, data=data)
     return shell("run-as " + PACKAGE + " sh -c '" + command + "'", data=data)
+
+def read_data(path):
+    if STABLE:
+        return adb("exec-out", "cat", DATA_DIR + "/" + path).stdout
+    return adb("exec-out", "run-as", PACKAGE, "cat", path).stdout
 
 def prefs_file(name, strings, booleans=None, ints=None, longs=None):
     root = ET.Element("map")
@@ -47,7 +59,7 @@ def prefs_file(name, strings, booleans=None, ints=None, longs=None):
     run_as("cat > shared_prefs/" + name + ".xml", ET.tostring(root, encoding="utf-8", xml_declaration=True))
 
 def read_prefs(name):
-    raw = adb("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/" + name + ".xml").stdout
+    raw = read_data("shared_prefs/" + name + ".xml")
     return {item.attrib["name"]: item.get("value", item.text or "") for item in ET.fromstring(raw)}
 
 def version():
@@ -102,6 +114,10 @@ with tempfile.TemporaryDirectory(prefix="test-upgrade-") as td:
                    (int(time.time()*1000),))
     adb("install", sys.argv[1])
     before = version()
+    if STABLE:
+        assert before == 36, "Expected actual 0.2.2 stable base"
+        shell("pm grant " + PACKAGE + " android.permission.READ_MEDIA_AUDIO")
+        launch_stop()
     shell("am force-stop " + PACKAGE)
     run_as("mkdir -p shared_prefs databases")
     prefs_file("tokimusic_settings", settings,
@@ -112,7 +128,18 @@ with tempfile.TemporaryDirectory(prefix="test-upgrade-") as td:
     prefs_file("tokimusic_local_library", local)
     prefs_file("tokimusic_music_level", level)
     prefs_file("tokimusic_playback_stats", {}, longs=playback_millis)
+    if STABLE:
+        # Drop stale SQLite sidecars only for this synthetic DB in a fresh emulator.
+        run_as("rm -f databases/" + stats_db_name + "-wal databases/" + stats_db_name + "-shm databases/" + stats_db_name + "-journal")
     run_as("cat > databases/" + stats_db_name, path.read_bytes())
+    if STABLE:
+        # We own this fresh disposable emulator and just installed/launched the
+        # old signed APK. Restore its UID and SELinux context on synthetic files.
+        uid = shell("stat -c %u " + DATA_DIR).stdout.decode().strip()
+        assert uid.isdigit() and int(uid) >= 10000
+        shell("chown -R " + uid + ":" + uid + " " + DATA_DIR + "/shared_prefs " + DATA_DIR + "/databases")
+        shell("restorecon -RF " + DATA_DIR + "/shared_prefs " + DATA_DIR + "/databases")
+
 
     def verify():
         for name, values in (("tokimusic_settings", settings), ("tokimusic_toki_account", account),
@@ -135,14 +162,17 @@ with tempfile.TemporaryDirectory(prefix="test-upgrade-") as td:
         assert all(int(retained_times[day]) == ms for day, ms in playback_millis.items())
         assert sum(int(retained_times[day]) for day in playback_millis) // 60000 == 62
         check_path = pathlib.Path(td, "check.db")
-        check_path.write_bytes(adb("exec-out", "run-as", PACKAGE, "cat", "databases/" + stats_db_name).stdout)
+        check_path.write_bytes(read_data("databases/" + stats_db_name))
         with sqlite3.connect(check_path) as db:
             assert db.execute("SELECT COUNT(*) FROM play_events WHERE song_id=123456 AND played_seconds=42").fetchone()[0] == 1
         check_path.unlink()
-    launch_stop()
+    if not STABLE:
+        launch_stop()
     verify()
     adb("install", "-r", sys.argv[2])
     after = version()
+    if STABLE:
+        assert after == 37, "Expected actual 0.2.3 signed candidate"
     if after <= before:
         raise RuntimeError("Test requires candidate versionCode > baseline")
     launch_stop()

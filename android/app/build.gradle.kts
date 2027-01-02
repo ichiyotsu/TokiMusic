@@ -49,13 +49,13 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
-        applicationId = "com.tokimusic.test.next"
-        // Android 12–17 Test line; API-specific features have explicit fallbacks.
+        applicationId = "com.tokimusic.mobile"
+        // Android 12+; API-specific features have explicit fallbacks.
         minSdk = 31
         targetSdk = 36
-        // Independent Android identity for the new Test signing lineage.
-        versionCode = 261250
-        versionName = "Test.47"
+        // Stable identity and unified signing lineage from 0.2.2.
+        versionCode = 37
+        versionName = "0.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或

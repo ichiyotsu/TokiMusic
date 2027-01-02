@@ -11,7 +11,7 @@ sdk_bin="${ANDROID_BUILD_TOOLS:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-too
 aapt="$sdk_bin/aapt"
 signer="$sdk_bin/apksigner"
 app_id=com.tokimusic.mobile
-expected_cert=ea9080351caa69b965a75f515c824654b8947e0d57574950e0e5516d8186ffec
+expected_cert=35b8557fc6cd6bbea2314826a04b4bd9c9806d75f8f42be077b74c6387873d0d
 die() { printf 'BLOCKED: %s\n' "$*" >&2; exit 1; }
 
 [[ -x "$aapt" && -x "$signer" ]] || die "Android build-tools unavailable: $sdk_bin"
