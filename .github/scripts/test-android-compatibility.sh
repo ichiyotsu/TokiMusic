@@ -200,6 +200,10 @@ assert base>100, 'Missing synthetic stripes'
 assert top<base*.8, 'Top chrome did not sufficiently blur'
 assert outside>base*.60, 'Unexpected full-width bottom veil'
 PY
+# Production library wallpaper smoke uses a synthetic image only.
+if [[ "$API" = 36 ]]; then
+  source .github/scripts/test-library-wallpaper.sh
+fi
 adb logcat -d -v threadtime > evidence/full-logcat.txt
 # Fatal java errors from this package (including missing API methods/classes) are a failure.
 python3 - <<'PY'

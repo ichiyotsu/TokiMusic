@@ -168,6 +168,7 @@ fun LibraryScreen(
     // 入口、右歌单 + 听歌排行 2 列）。分区页与本地页不分栏。
     pad: Boolean = false,
 ) {
+    LibraryWallpaper(vm.store.libraryBackground) {
     val profile by vm.profile.collectAsState()
     val playerState by vm.player.state.collectAsState()
     val mine by vm.mine.collectAsState()
@@ -180,7 +181,7 @@ fun LibraryScreen(
     val qqEnabled by vm.qqEnabled.collectAsState()
     if (!neteaseEnabled && !qqEnabled) {
         LocalLibraryPage(vm, topPadding, bottomPadding, onOpenPlaylist)
-        return
+        return@LibraryWallpaper
     }
     val qqLoggedIn by vm.qqLoggedIn.collectAsState()
     val localStats by vm.localStats.collectAsState()
@@ -361,6 +362,7 @@ fun LibraryScreen(
                 Brush.verticalGradient(listOf(Color.Transparent, tokiPageColor())),
             ),
         )
+    }
     }
 }
 
@@ -646,7 +648,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistsSection(
             val rowInteraction = remember { MutableInteractionSource() }
             Row(
                 Modifier.detailListRowFrame(positionOf(segmentIndex, segmentSize))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .libraryGlassSurface(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable(interactionSource = rowInteraction, indication = null) { if (artist.mid.isNotBlank()) onOpenQqArtist(artist.mid) else onOpenArtist(artist.id) }
                     .pressDim(rowInteraction)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -698,7 +700,7 @@ private fun AlbumRow(album: Album, position: SegmentPosition, onClick: () -> Uni
     val rowInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier.detailListRowFrame(position)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .libraryGlassSurface(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
             .pressDim(rowInteraction)
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -864,6 +866,11 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
                         if (treePicked.isNotBlank()) stringResource(R.string.library_download_dir_set) else stringResource(R.string.library_download_dir_unset),
                         Modifier
                             .fillMaxWidth()
+                            .then(if (LocalLibraryGlass.current != null) {
+                                Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .libraryGlassSurface(MaterialTheme.colorScheme.surfaceContainer)
+                            } else Modifier)
                             .clickable {
                                 pendingTreeBucket = bucket
                                 treeLauncher.launch(null)
@@ -943,6 +950,12 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
                 val allSongs = vm.localTrackSongs()
                 val songIndex = tracks.indexOf(track)
                 val song = allSongs.getOrNull(songIndex) ?: return@itemsIndexed
+                val customSurface = if (LocalLibraryGlass.current != null) {
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .libraryGlassSurface(MaterialTheme.colorScheme.surfaceContainer)
+                } else Modifier
+                Box(Modifier.fillMaxWidth().then(customSurface)) {
                 SongRow(
                     song,
                     trailingText = track.format.uppercase(),
@@ -958,6 +971,7 @@ private fun LocalLibraryPage(vm: AppViewModel, topPadding: Dp, bottomPadding: Dp
                     val playableDevice = deviceTracks.mapNotNull { t -> allSongs.getOrNull(tracks.indexOf(t)) }
                     val idx = playableDevice.indexOf(song)
                     if (idx >= 0) vm.play(playableDevice, idx, "Device")
+                }
                 }
             }
         }
@@ -1013,7 +1027,7 @@ private fun LocalBucketImportRow(
         Modifier.fillMaxWidth()
             .padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .libraryGlassSurface(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
             .pressCard(rowInteraction)
             .heightIn(min = 64.dp)
@@ -1126,7 +1140,13 @@ private fun StatCard(
     labelBadge: String? = null,
 ) {
     val click = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    Column(modifier.then(click)) {
+    val glass = LocalLibraryGlass.current != null
+    val surface = if (glass) {
+        modifier.clip(RoundedCornerShape(20.dp))
+            .libraryGlassSurface(MaterialTheme.colorScheme.surfaceContainer)
+            .then(click).padding(16.dp)
+    } else modifier.then(click)
+    Column(surface) {
         TokiText(value, style = MaterialTheme.typography.headlineLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TokiText(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

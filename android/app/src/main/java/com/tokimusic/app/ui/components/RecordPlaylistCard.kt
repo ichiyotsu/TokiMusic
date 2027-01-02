@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.ui.theme.DetailCoverTheme
+import com.tokimusic.app.ui.library.LocalLibraryGlass
+import com.tokimusic.app.ui.library.libraryGlassSurface
 
 /** Shared Codesign playlist artwork: left square sleeve, partially visible record and
  * left-aligned metadata. The record is decorative; only the whole card is actionable. */
@@ -44,8 +46,15 @@ internal fun RecordPlaylistCard(
     artwork: @Composable () -> Unit,
     onOpen: () -> Unit,
 ) {
-    Card(onClick = onOpen, modifier = modifier, shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = palette.containerStrong, contentColor = palette.onContainer)) {
+    val libraryGlass = LocalLibraryGlass.current != null
+    val shape = RoundedCornerShape(24.dp)
+    val cardInk = if (libraryGlass) MaterialTheme.colorScheme.onSurface else palette.onContainer
+    val surfaceModifier = if (libraryGlass) modifier.clip(shape).libraryGlassSurface(palette.containerStrong, shape) else modifier
+    Card(onClick = onOpen, modifier = surfaceModifier, shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (libraryGlass) Color.Transparent else palette.containerStrong,
+            contentColor = cardInk,
+        )) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(1.32f)) {
                 Canvas(Modifier.align(Alignment.CenterEnd).fillMaxHeight(.84f).aspectRatio(1f)) {
@@ -67,7 +76,7 @@ internal fun RecordPlaylistCard(
                 val bodyStyle = MaterialTheme.typography.bodySmall
                 // Display the actual author label, never a numeric account ID.
                 TokiText(creator.trim().takeIf { it.isNotEmpty() && !it.all(Char::isDigit) } ?: "—", style = bodyStyle,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onContainer.copy(alpha = .8f))
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = cardInk.copy(alpha = if (libraryGlass) 1f else .8f))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     var titleOverflow by remember(title) { mutableStateOf(false) }
@@ -82,7 +91,7 @@ internal fun RecordPlaylistCard(
                             } else Modifier,
                         ),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, color = palette.onContainer,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, color = cardInk,
                         onTextLayout = { layout ->
                             titleOverflow = layout.didOverflowWidth
                             titleWidthPx = layout.size.width

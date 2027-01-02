@@ -644,4 +644,19 @@
     <string name="explore_rank_top10">Most played · Top 10</string>
     <string name="explore_music_empty">No music to display yet</string>
     <string name="explore_recent_saved_playlists">My playlists</string>
+    <string name="library_background_title">Library background</string>
+    <string name="library_background_hint">Only affects the media library. The image stays on this device. Image and card opacity and blur are independently adjustable, with a contrast scrim for readability.</string>
+    <string name="library_background_choose">Choose background image</string>
+    <string name="library_background_replace">Replace background image</string>
+    <string name="library_background_remove">Restore default background</string>
+    <string name="library_background_import_failed">Cannot read the background image. Choose a different photo.</string>
+    <string name="library_background_preview">Preview</string>
+    <string name="library_background_image_opacity">Image opacity</string>
+    <string name="library_background_image_blur">Blur image</string>
+    <string name="library_background_image_blur_amount">Image blur amount</string>
+    <string name="library_background_row_opacity">Card opacity</string>
+    <string name="library_background_row_blur">Card blur amount</string>
+    <string name="library_background_reset_values">Reset adjustments</string>
+    <string name="library_background_percent">%1$d%%</string>
+    <string name="library_background_dp">%1$d dp</string>
 </resources>

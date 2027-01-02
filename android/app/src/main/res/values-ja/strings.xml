@@ -643,4 +643,19 @@
     <string name="explore_rank_top10">再生回数ランキング・トップ10</string>
     <string name="explore_music_empty">表示できる音楽がありません</string>
     <string name="explore_recent_saved_playlists">マイプレイリスト</string>
+    <string name="library_background_title">ライブラリの背景</string>
+    <string name="library_background_hint">ライブラリのみ適用されます。画像は端末内に保存されます。画像とカードの不透明度・ぼかしを個別に調整でき、文字の読みやすさを保ちます。</string>
+    <string name="library_background_choose">背景画像を選択</string>
+    <string name="library_background_replace">背景画像を変更</string>
+    <string name="library_background_remove">既定の背景に戻す</string>
+    <string name="library_background_import_failed">背景画像を読み込めません。別の画像を選択してください。</string>
+    <string name="library_background_preview">プレビュー</string>
+    <string name="library_background_image_opacity">画像の不透明度</string>
+    <string name="library_background_image_blur">画像のぼかし</string>
+    <string name="library_background_image_blur_amount">画像のぼかし量</string>
+    <string name="library_background_row_opacity">カードの不透明度</string>
+    <string name="library_background_row_blur">カードのぼかし量</string>
+    <string name="library_background_reset_values">調整をリセット</string>
+    <string name="library_background_percent">%1$d%%</string>
+    <string name="library_background_dp">%1$d dp</string>
 </resources>
