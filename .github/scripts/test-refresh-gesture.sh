@@ -39,15 +39,26 @@ dump_refresh busy
 python3 - "$dir/idle.xml" "$dir/busy.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as E
 def bounds(path,label):
-    matches=[n for n in E.parse(path).iter('node') if n.get('text')==label]
+    matches=[n for n in E.parse(path).iter('node')
+             if n.get('text')==label or n.get('content-desc')==label]
     assert matches, f'Missing "{label}" in {path}'
     return tuple(map(int,re.findall(r'\d+',matches[0].get('bounds'))))
 idle,busy=sys.argv[1:3]
 assert bounds(idle,'Fixture fixed chrome')==bounds(busy,'Fixture fixed chrome'), 'Floating chrome moved with the list'
 assert bounds(busy,'Fixture row 1')[1]>bounds(idle,'Fixture row 1')[1], 'Body did not move for refresh header'
 assert bounds(busy,'Fixture refreshing')[1]>bounds(busy,'Fixture fixed chrome')[3], 'Refresh caption behind chrome'
-print('Threshold gesture invoked the real shared component, fixed chrome stayed put and busy caption cleared it.')
+print('Threshold gesture invoked the real shared component, fixed chrome stayed put and its live status cleared it.')
 PY
+# Verify the *rendered* caption independently from the accessibility proxy.
+# The pinned Miuix library draws the real text even on APIs where the original
+# offset header's descendants are clipped from UIAutomator's accessibility XML.
+python3 .github/scripts/check-refresh-caption.py "$dir/idle.xml" "$dir/busy.png" "$dir/caption.pgm"
+if ! command -v tesseract >/dev/null; then
+  sudo apt-get update -qq
+  sudo apt-get install -y --no-install-recommends tesseract-ocr
+fi
+tesseract "$dir/caption.pgm" stdout --psm 7 2>"$dir/ocr.log" | tee "$dir/caption.txt"
+grep -Fx 'Fixture refreshing' "$dir/caption.txt"
 for i in $(seq 1 24); do
   adb logcat -d -s CodesignRefreshFixture:I '*:S' > "$dir/finished-log.txt"
   if grep -Fq 'finished=1' "$dir/finished-log.txt"; then break; fi
@@ -61,7 +72,8 @@ dump_refresh restored
 python3 - "$dir/idle.xml" "$dir/restored.xml" <<'PY'
 import sys,xml.etree.ElementTree as E
 def lookup(path,label):
-    return next((n.get('bounds') for n in E.parse(path).iter('node') if n.get('text')==label),None)
+    return next((n.get('bounds') for n in E.parse(path).iter('node')
+                 if n.get('text')==label or n.get('content-desc')==label),None)
 idle,restored=sys.argv[1:3]
 assert lookup(idle,'Fixture row 1')==lookup(restored,'Fixture row 1')
 assert lookup(idle,'Fixture fixed chrome')==lookup(restored,'Fixture fixed chrome')

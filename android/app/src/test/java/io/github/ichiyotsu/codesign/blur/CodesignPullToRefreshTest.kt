@@ -2,6 +2,8 @@ package io.github.ichiyotsu.codesign.blur
 
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import top.yukonga.miuix.kmp.basic.RefreshState
 import org.junit.Test
 
 class CodesignPullToRefreshTest {
@@ -25,5 +27,17 @@ class CodesignPullToRefreshTest {
             listOf("Pull", "Release", "Working", "Complete"),
             CodesignRefreshLabels("Pull", "Release", "Working", "Complete").asList(),
         )
+    }
+
+    @Test fun accessibleCaptionFollowsActualVisibleMiuixPhase() {
+        val labels = CodesignRefreshLabels("Pull", "Release", "Working", "Complete")
+        assertNull(codesignVisibleRefreshCaption(RefreshState.Idle, 0f, labels))
+        assertNull(codesignVisibleRefreshCaption(RefreshState.Pulling, 0.4f, labels))
+        assertEquals("Pull", codesignVisibleRefreshCaption(RefreshState.Pulling, 0.8f, labels))
+        assertEquals("Release", codesignVisibleRefreshCaption(RefreshState.ThresholdReached, 1f, labels))
+        assertNull(codesignVisibleRefreshCaption(RefreshState.Refreshing, 0.4f, labels))
+        assertEquals("Working", codesignVisibleRefreshCaption(RefreshState.Refreshing, 1f, labels))
+        assertEquals("Complete", codesignVisibleRefreshCaption(RefreshState.RefreshComplete, 0.8f, labels))
+        assertNull(codesignVisibleRefreshCaption(RefreshState.RefreshComplete, 0.2f, labels))
     }
 }
