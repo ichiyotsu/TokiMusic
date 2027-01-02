@@ -643,4 +643,8 @@
     <string name="explore_rank_top10">再生回数ランキング・トップ10</string>
     <string name="explore_music_empty">表示できる音楽がありません</string>
     <string name="explore_recent_saved_playlists">マイプレイリスト</string>
+    <string name="refresh_pull">引いて更新</string>
+    <string name="refresh_release">離して更新</string>
+    <string name="refresh_busy">更新中…</string>
+    <string name="refresh_complete">更新完了</string>
 </resources>

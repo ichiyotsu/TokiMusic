@@ -644,4 +644,8 @@
     <string name="explore_rank_top10">Most played · Top 10</string>
     <string name="explore_music_empty">No music to display yet</string>
     <string name="explore_recent_saved_playlists">My playlists</string>
+    <string name="refresh_pull">Pull to refresh</string>
+    <string name="refresh_release">Release to refresh</string>
+    <string name="refresh_busy">Refreshing…</string>
+    <string name="refresh_complete">Refresh complete</string>
 </resources>

@@ -592,4 +592,8 @@
     <string name="explore_rank_top10">聽歌排行 · Top 10</string>
     <string name="explore_music_empty">暫時沒有可顯示的音樂</string>
     <string name="explore_recent_saved_playlists">我的歌單</string>
+    <string name="refresh_pull">下拉重新整理</string>
+    <string name="refresh_release">放開以重新整理</string>
+    <string name="refresh_busy">重新整理中…</string>
+    <string name="refresh_complete">重新整理完成</string>
 </resources>
