@@ -237,8 +237,6 @@ fun HomeScreen(
     val recent = rememberHomeRecentSections(vm, recentRefresh)
     val localMemories = if (!neteaseEnabled && !qqEnabled) rememberMemorySections(vm, true, recentRefresh) else null
     val hasContent = home.localMode || (!neteaseEnabled && !qqEnabled) || visibleBlocks.isNotEmpty()
-    val refreshScope = rememberCoroutineScope()
-    var refreshPending by remember { mutableStateOf(false) }
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
     // The launcher lives here (not in the section) because the local song
     // rows are LazyColumn items, not a nested composable.
@@ -266,20 +264,18 @@ fun HomeScreen(
     // cold start; the indicator only shows on a user pull (home.loading
     // is the cold-start spinner, home.isPullRefreshing is the pull one).
     CodesignPullToRefresh(
-        isRefreshing = refreshPending || home.isPullRefreshing || localMemories?.rankingRefreshing == true,
+        isRefreshing = home.isPullRefreshing || localMemories?.rankingRefreshing == true,
         onRefresh = {
-            if (!refreshPending && !home.isPullRefreshing) {
-                refreshPending = true
+            if (!vm.home.value.isPullRefreshing && localMemories?.rankingRefreshing != true) {
+                // Use actual VM state, not an extra screen-local Job.join latch.
                 recentRefresh++
-                val refreshJob = vm.refreshHome()
-                refreshScope.launch {
-                    try { refreshJob.join() } finally { refreshPending = false }
-                }
+                vm.refreshHome()
             }
         },
         labels = tokiRefreshLabels(),
         bodyContentTop = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp,
         chromeBottom = topPadding,
+        reduceMotion = reduceMotion,
         modifier = Modifier.fillMaxSize(),
     ) {
     // 第三轮第 14 项：列表上下边缘 32dp 淡出（内容滑到悬浮标题 / 底栏

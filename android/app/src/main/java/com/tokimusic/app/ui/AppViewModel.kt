@@ -56,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.tokimusic.app.ui.search.SearchFilter
 import com.tokimusic.app.ui.search.SearchBatchGuard
@@ -277,6 +278,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val oldNe = _neteaseEnabled.value
         val oldQq = _qqEnabled.value
         if (oldNe == netease && oldQq == qq) return
+        homeRefreshCoordinator.cancelForContextChange()
         store.neteaseEnabled = netease
         store.qqEnabled = qq
         _neteaseEnabled.value = netease
@@ -741,11 +743,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun verifyLocalLibrary() {
+    private suspend fun verifyLocalLibrary(expectedHomeGeneration: Long? = null) {
         val tracks = withContext(Dispatchers.IO) {
             localLibraryStore.all().filter { localImporter.exists(it.uri) }
         }
-        if (isLocalModeNow()) publishLocalTracks(tracks)
+        currentCoroutineContext().ensureActive()
+        if (isLocalModeNow() &&
+            (expectedHomeGeneration == null || expectedHomeGeneration == homeLoadGeneration)) {
+            publishLocalTracks(tracks)
+        }
     }
 
     /** 某首歌是否有本地文件（置灰判断；不查文件存在性，播放以 localFirstUrl 的存在性检查为准）。 */
@@ -986,8 +992,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Explore ranking uses the same on-device raw + compacted history as
      * monthly memories. It resolves only existing metadata, never fetches a
      * provider chart or asks a disabled source to fill in missing tracks. */
+    private val lifetimeRankingRequests = Semaphore(1)
     internal suspend fun cachedLifetimeRanking(limit: Int = 10): List<Pair<Song, com.tokimusic.app.player.Retrospective.PlayCount>> =
-        withContext(Dispatchers.IO) {
+        lifetimeRankingRequests.withPermit { withContext(Dispatchers.IO) {
             val (events, aggregates) = player.playEventLog.monthlyMemorySnapshot()
             val counts = com.tokimusic.app.player.Retrospective.lifetimePlayCounts(events, aggregates)
             val cachedByKey = songCache.all().associateBy { it.source to it.id }
@@ -1001,7 +1008,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } else cachedByKey[source to count.songId]
                 song?.takeIf { songBlockedLabel(it) == null }?.let { it to count }
             }.take(limit.coerceAtLeast(0)).toList()
-        }
+        } }
 
     /**
      * 本轮（0124）第 22 项：本地最近播放（资料库「歌曲」与主页「最近
@@ -1489,6 +1496,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val playlists = rankPlaylists(raw?.playlists ?: home.playlists)
         val playlistsFull = rankPlaylists(raw?.playlistsFull ?: home.playlistsFull)
         val qqPlaylists = rankPlaylists(raw?.qqPlaylists ?: home.qqPlaylists)
+        currentCoroutineContext().ensureActive()
         // A user may turn this off during metadata I/O. Keep the restored source order.
         if (!_algorithmRecommendEnabled.value || _home.value.localMode || raw !== homeRawRecommend) return
         _home.value = _home.value.copy(
@@ -1716,6 +1724,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // Guard the feed against stale completions when a refresh follows a source/account switch.
     private var homeLoadGeneration = 0L
 
+    // Single owner for visible refresh status: no screen-local join or
+    // network branch can strand it. Timeout invalidates the old data commit
+    // before attempting cancellation, even if an IO driver is slow to unwind.
+    private val homeRefreshCoordinator = HomeRefreshCoordinator(
+        scope = viewModelScope,
+        timeoutMs = 20_000,
+        busy = { refreshing ->
+            _home.update { it.copy(isPullRefreshing = refreshing,
+                error = if (refreshing) false else it.error) }
+        },
+        invalidate = { ++homeLoadGeneration; ++localScanGeneration },
+        finished = { outcome ->
+            when (outcome) {
+                HomeRefreshOutcome.Succeeded, HomeRefreshOutcome.Cancelled -> Unit
+                else -> {
+                    _home.update { current ->
+                        val hasContent = current.localMode || current.daily.isNotEmpty() ||
+                            current.radar.isNotEmpty() || current.qqDaily.isNotEmpty() ||
+                            current.qqRadar.isNotEmpty() || current.playlists.isNotEmpty() ||
+                            current.newSongs.isNotEmpty() || current.qqPlaylists.isNotEmpty() ||
+                            current.qqNewSongs.isNotEmpty() || current.qqToplist.isNotEmpty()
+                        current.copy(loading = false, radarLoading = false,
+                            radarStale = current.radarStale || current.radar.isNotEmpty(),
+                            error = !hasContent)
+                    }
+                    _userMessage.value = AppStrings.getOrFallback(R.string.msg_refresh_failed, "刷新失败，请重试")
+                }
+            }
+        },
+    )
+
     private var homeNeteaseAccount: Long? = null
     private var homeQqAccount: String? = null
 
@@ -1901,20 +1940,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshSession() = viewModelScope.launch { loadSession() }
-    /** Sixth round, batch 2, item 34: pull-to-refresh shares loadHome with cold start; a failed refresh keeps the old content and toasts (no content → the error page shows instead). */
-    fun refreshHome() = viewModelScope.launch {
+    /** Share one bounded refresh across Home and Explore. UI remains
+     * scrollable even on a slow source; the real terminal outcome clears busy.
+     */
+    fun refreshHome(): Job = homeRefreshCoordinator.start {
         officialQqRecommendations.refresh(force = true)
-        val hadContent = _home.value.let {
-            it.playlists.isNotEmpty() || it.newSongs.isNotEmpty() ||
-                it.qqPlaylists.isNotEmpty() || it.qqNewSongs.isNotEmpty() ||
-                it.qqToplist.isNotEmpty()
-        }
         val ok = loadHome(refresh = true)
-        // A successful QQ-only Home fetch also supplies Library's identical chart request.
-        if (_neteaseEnabled.value) loadToplist(force = true)
-        // 2026-12-11 第 5 项：下拉刷新同样重算回顾（纯本地，廉价）。
+        currentCoroutineContext().ensureActive()
+        // Library's chart and local memory rebuilds are independent work, not
+        // a reason to keep the pull gesture alive after the Home feed returns.
+        if (_neteaseEnabled.value && ok) loadToplist(force = true)
         refreshRetrospectives()
-        if (!ok && hadContent) _userMessage.value = AppStrings.getOrFallback(R.string.msg_refresh_failed, "刷新失败，请重试")
+        ok
     }
 
     private var qqSessionCheckJob: Job? = null
@@ -2068,28 +2105,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refresh: Boolean = false,
         startupSession: Deferred<UserProfile?>? = null,
     ): Boolean {
+        // Login/session replacement supersedes a pull made under the old
+        // account. The new cold/session load does not own the pull busy flag.
+        if (!refresh) homeRefreshCoordinator.cancelForContextChange()
         if (isLocalModeNow()) {
             val generation = ++homeLoadGeneration
-            _home.update { it.copy(localMode = true, loading = false, error = false, isPullRefreshing = refresh, loggedIn = false,
+            _home.update { it.copy(localMode = true, loading = false, error = false, loggedIn = false,
                 radar = emptyList(), radarAccountUid = null, radarLoading = false, radarStale = false) }
-            try {
-                verifyLocalLibrary()
-                // A user pull must also refresh device MediaStore tracks, not just the
-                // imported registry. A permission check inside the scan keeps it local
-                // and never opens a new permission prompt on refresh.
-                if (refresh && generation == homeLoadGeneration && isLocalModeNow()) scanLocalSongsNow()
-            } finally {
-                if (generation == homeLoadGeneration && isLocalModeNow()) {
-                    _home.update { it.copy(isPullRefreshing = false) }
-                }
-            }
-            return true
+            verifyLocalLibrary(generation)
+            currentCoroutineContext().ensureActive()
+            // Keep local refresh local and retain previous songs on IO failure.
+            return if (refresh && generation == homeLoadGeneration && isLocalModeNow()) {
+                scanLocalSongsNow()
+            } else true
         }
         val generation = ++homeLoadGeneration
         if (refresh) {
             // 本轮（0127）第 19 条：手动刷新推进推荐窗口（见下方 copy）。
             recommendRotation++
-            _home.value = _home.value.copy(isPullRefreshing = true, error = false)
+            _home.value = _home.value.copy(error = false)
         } else {
             _home.value = _home.value.copy(loading = true, error = false)
         }
@@ -2117,8 +2151,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // 本轮（0127）第 19 条：推荐歌单拉满池（limit 30，原 12），
             // 可见窗口在下方 copy 时按 recommendRotation 滚动——服务
             // 端推荐池同一请求恒返回同一有序集，只取前 12 时刷新无感。
-            val plsD = async { if (neEnabled) runCatching { api.personalized(30) }.getOrNull() else emptyList() }
-            val newsD = async { if (neEnabled) runCatching { api.newSongs() }.getOrNull() else emptyList() }
+            val plsD = async { if (neEnabled) homeSectionOrNull { api.personalized(30) } else emptyList() }
+            val newsD = async { if (neEnabled) homeSectionOrNull { api.newSongs() } else emptyList() }
             fun homeRequestIsCurrent() =
                 generation == homeLoadGeneration && neEnabled == _neteaseEnabled.value &&
                     qqEnabledNow == _qqEnabled.value
@@ -2132,13 +2166,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val neDailyD = async {
                 val account = nePersonalAccountD.await() ?: return@async null
                 if (!homeRequestIsCurrent() || account.uid != _profile.value?.uid) return@async null
-                val daily = try {
-                    api.dailySongs()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }
+                val daily = homeSectionOrNull { api.dailySongs() } ?: return@async null
                 ensureActive()
                 account.uid to daily
             }
@@ -2186,13 +2214,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             // 本轮（0127）第 17 条：主页最近播放已删，loadHome 不再
             // 算 recentD；resolveLocalRecent 只剩资料库（loadMine）在用。
-            val qqTopD = async { if (qqEnabledNow) runCatching { qqClient.toplist() }.getOrNull() else emptyList() }
-            val qqPlsD = async { if (qqEnabledNow) runCatching { qqClient.recommendPlaylists() }.getOrNull() else emptyList() }
-            val qqNewsD = async { if (qqEnabledNow) runCatching { qqClient.recommendNewSongs() }.getOrNull() else emptyList() }
+            val qqTopD = async { if (qqEnabledNow) homeSectionOrNull { qqClient.toplist() } else emptyList() }
+            val qqPlsD = async { if (qqEnabledNow) homeSectionOrNull { qqClient.recommendPlaylists() } else emptyList() }
+            val qqNewsD = async { if (qqEnabledNow) homeSectionOrNull { qqClient.recommendNewSongs() } else emptyList() }
             // 0.1.15 第 15 项：QQ 每日推荐（需登录，未登录为空）与私人雷达
             // （匿名可用）并行加入；失败只留空，不影响其他区。
-            val qqDailyD = async { if (qqEnabledNow) runCatching { qqClient.recommendDaily() }.getOrDefault(emptyList()) else emptyList() }
-            val qqRadarD = async { if (qqEnabledNow) runCatching { qqClient.recommendRadar() }.getOrDefault(emptyList()) else emptyList() }
+            val qqDailyD = async { if (qqEnabledNow) homeSectionOrNull { qqClient.recommendDaily() } else emptyList() }
+            val qqRadarD = async { if (qqEnabledNow) homeSectionOrNull { qqClient.recommendRadar() } else emptyList() }
             if (startupSession != null) {
                 // Release the initial loading state on the first usable section;
                 // a slow companion endpoint should not hide faster content.
@@ -2238,15 +2266,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _toplist.value = emptyList()
                 toplistLoaded = false
             }
-            val failed = neEnabled && pls == null && news == null
+            // Null means failed request, not a valid empty feed. Preserve
+            // already visible same-source data and report partial failures too.
+            val failed = (neEnabled && (pls == null || news == null)) ||
+                (qqEnabledNow && (qqTop == null || qqPls == null || qqNews == null))
+            val allCoreFailed = (!neEnabled || (pls == null && news == null)) &&
+                (!qqEnabledNow || (qqTop == null && qqPls == null && qqNews == null))
+            val oldHome = _home.value
             val keepNetease = neAccount != null && neAccount == homeNeteaseAccount
             val keepQq = qqAccount != null && qqAccount == homeQqAccount
             homeNeteaseAccount = neAccount
             homeQqAccount = qqAccount
             _home.value = _home.value.copy(
                 loading = false,
-                isPullRefreshing = false,
-                error = failed,
+                error = allCoreFailed,
                 loggedIn = neEnabled && _profile.value != null,
                 daily = _home.value.daily.takeIf { keepNetease } ?: emptyList(),
                 qqDaily = _home.value.qqDaily.takeIf { keepQq } ?: emptyList(),
@@ -2254,15 +2287,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 localMode = !neEnabled && !qqEnabledNow,
                 // 本轮（0127）第 19 条：网易云取池的第 recommendRotation
                 // 个 12 张窗口；QQ 整表左旋（步长 6），每次刷新起点不同。
-                playlists = com.tokimusic.app.ui.home.rotateRecommendWindow(pls ?: emptyList(), recommendRotation, 12),
+                playlists = refreshedSourceSection(neEnabled, oldHome.playlists, pls) {
+                    com.tokimusic.app.ui.home.rotateRecommendWindow(it, recommendRotation, 12)
+                },
                 // 本轮（0134）第 5 条：全池另存整表旋转版（与窗口同起点），
                 // 供 Pad 网格按宽度取数——否则 Pad 上一行永远只有
                 // 12 ÷ 2 行 = 6 列（窗口截断就是「6 个」的实际来源）。
-                playlistsFull = com.tokimusic.app.ui.home.rotateRecommendList(pls ?: emptyList(), recommendRotation, 12),
-                newSongs = news ?: emptyList(),
-                qqToplist = qqTop ?: emptyList(),
-                qqPlaylists = com.tokimusic.app.ui.home.rotateRecommendList(qqPls ?: emptyList(), recommendRotation, 6),
-                qqNewSongs = qqNews ?: emptyList(),
+                playlistsFull = refreshedSourceSection(neEnabled, oldHome.playlistsFull, pls) {
+                    com.tokimusic.app.ui.home.rotateRecommendList(it, recommendRotation, 12)
+                },
+                newSongs = refreshedSourceSection(neEnabled, oldHome.newSongs, news),
+                qqToplist = refreshedSourceSection(qqEnabledNow, oldHome.qqToplist, qqTop),
+                qqPlaylists = refreshedSourceSection(qqEnabledNow, oldHome.qqPlaylists, qqPls) {
+                    com.tokimusic.app.ui.home.rotateRecommendList(it, recommendRotation, 6)
+                },
+                qqNewSongs = refreshedSourceSection(qqEnabledNow, oldHome.qqNewSongs, qqNews),
             )
             // 推荐四组先存源原始顺序（开关还原 / 重排的底），再按算法
             // 推荐开关决定是否画像重排（本地模式无推荐流，天然跳过）。
@@ -2289,11 +2328,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (generation == homeLoadGeneration && qqEnabledNow == _qqEnabled.value &&
                     qqAccount == store.qqMusicId.takeIf { qqEnabledNow }
                 ) {
-                    _home.update { it.copy(qqDaily = qqDaily, qqRadar = qqRadar) }
+                    _home.update {
+                        it.copy(
+                            qqDaily = refreshedSourceSection(qqEnabledNow, it.qqDaily, qqDaily),
+                            qqRadar = refreshedSourceSection(qqEnabledNow, it.qqRadar, qqRadar),
+                        )
+                    }
                 }
             }
             if ((neEnabled || qqEnabledNow) && _algorithmRecommendEnabled.value) {
-                runCatching { rerankHomeByTaste() }
+                homeSectionOrNull { rerankHomeByTaste() }
             }
             !failed
         }
@@ -2302,7 +2346,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Sixth round, batch 2, item 20: scans on-device audio files (after the permission grant) for the local player. */
     fun scanLocalSongs() = viewModelScope.launch { scanLocalSongsNow() }
 
-    private suspend fun scanLocalSongsNow() {
+    private suspend fun scanLocalSongsNow(): Boolean {
         val generation = ++localScanGeneration
         val songs = withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
@@ -2310,14 +2354,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 emptyList()
             } else {
-                runCatching { LocalMusicScanner.scan(app).filter { localImporter.exists(it.sourceId) } }.getOrDefault(emptyList())
+                homeSectionOrNull { LocalMusicScanner.scan(app).filter { localImporter.exists(it.sourceId) } }
             }
         }
-        // Older scan results must never overwrite a newer one, e.g. the permission
-        // grant and an immediately following pull-to-refresh.
-        if (generation != localScanGeneration) return
+        currentCoroutineContext().ensureActive()
+        // IO failure/cancellation is not evidence of vanished local music.
+        if (songs == null) return false
+        if (generation != localScanGeneration) return true
         scannedLocalSongs = songs
         _home.update { it.copy(localSongs = mergedLocalPool()) }
+        return true
     }
 
     private data class DurationKey(val source: MusicSource, val id: Long, val count: Int)
@@ -3379,6 +3425,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** Authentication does not change the source setting; the user chooses it in Mine. */
     private fun onQqLoginSuccess() {
+        homeRefreshCoordinator.cancelForContextChange()
         _qqPlaybackDiagnostic.value = null
         qqLibraryLoadJob?.cancel()
         _qqLibrary.value = null
