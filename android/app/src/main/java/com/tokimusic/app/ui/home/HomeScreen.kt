@@ -120,7 +120,12 @@ import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.SourceBadge
 import com.tokimusic.app.ui.components.resolveArtistTapAt
 import com.tokimusic.app.ui.theme.tokiPageColor
-import com.tokimusic.app.ui.theme.tokiGlassFade
+import com.tokimusic.app.ui.theme.TokiBlurCapability
+import io.github.ichiyotsu.codesign.blur.CodesignChromeEdge
+import io.github.ichiyotsu.codesign.blur.CodesignGaussianPreset
+import io.github.ichiyotsu.codesign.blur.CodesignProgressiveBar
+import io.github.ichiyotsu.codesign.blur.codesignBackdropSource
+import io.github.ichiyotsu.codesign.blur.rememberCodesignBackdrop
 import com.tokimusic.app.ui.components.TokiText
 import com.tokimusic.app.ui.components.DiscoveryArtwork
 import com.tokimusic.app.ui.components.FloatingHeaderGeometry
@@ -399,7 +404,6 @@ fun HomeScreen(
                             canOpen = true,
                             onLogin = onOpenLogin,
                             onOpen = { onOpenPlaylist(if (showDaily) -1L else PUBLIC_RECOMMEND_PLAYLIST_ID) },
-                            hazeState = hazeState,
                             showSourceBadge = bothEnabled,
                             compact = false,
                             modifier = Modifier.fillMaxWidth(),
@@ -419,7 +423,6 @@ fun HomeScreen(
                                 if (radarTracks.isNotEmpty()) onOpenPlaylist(PRIVATE_RADAR_VIRTUAL_ID)
                                 else if (!radarLoading) vm.refreshHome()
                             },
-                            hazeState = hazeState,
                             showSourceBadge = bothEnabled,
                             compact = false,
                             modifier = Modifier.fillMaxWidth(),
@@ -434,7 +437,6 @@ fun HomeScreen(
                             canOpen = true,
                             onLogin = onOpenLogin,
                             onOpen = { if (officialDaily.isNotEmpty()) showOfficialDaily = true else onOpenPlaylist(-3L) },
-                            hazeState = hazeState,
                             showSourceBadge = true,
                             source = MusicSource.QQ,
                             compact = false,
@@ -446,7 +448,6 @@ fun HomeScreen(
                             canOpen = true,
                             onLogin = onOpenLogin,
                             onOpen = { onOpenPlaylist(-4L) },
-                            hazeState = hazeState,
                             showSourceBadge = true,
                             source = MusicSource.QQ,
                             compact = false,
@@ -592,12 +593,9 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
     }
 }
 
-/** Tall recommendation card: cover art full-bleed with a scrim, label + artists at the bottom.
- *
- * 第二轮第 7 项：圆角 28dp → 20dp；标题与介绍文字读封面取色自适应
- * （亮封面深字、暗封面白字）；文字背景用淡出的模糊层（底部渐进磨砂，
- * 与底栏同配方），黑罩只留少量兜底；图片仍全幅铺满。
- */
+/** Full-bleed artwork with a card-local, bottom-only blurred caption,
+ * inspired by TokiCanvas's reflected artwork band. The artwork, caption mask,
+ * readable foreground and badge are separate siblings; the badge and title share an inset. */
 @Composable
 private fun RecommendCard(
     title: String,
@@ -605,7 +603,6 @@ private fun RecommendCard(
     canOpen: Boolean,
     onLogin: () -> Unit,
     onOpen: () -> Unit,
-    hazeState: dev.chrisbanes.haze.HazeState,
     showSourceBadge: Boolean = false,
     // 大排查 B2：徽标按卡片来源画——QQ 每日/雷达传 QQ，之前这里写死
     // 网易云，QQ 卡片顶着网易云徽标。
@@ -617,76 +614,77 @@ private fun RecommendCard(
     metadataSubtitle: String? = null,
 ) {
     val hasCover = canOpen && songs.isNotEmpty()
-    val coverColors = if (hasCover) com.tokimusic.app.ui.theme.rememberCoverColors(songs.first().id, songs.first().picUrl)
-        else null
-    val textColor = coverColors?.onCoverText() ?: Color.White
-    val dimColor = coverColors?.onCoverTextDim() ?: Color.White.copy(alpha = 0.8f)
-    // 0.1.21 第 4 项：玻璃固定开启，模糊只看设备采样能力。
-    val blurOn = com.tokimusic.app.ui.theme.TokiBlurCapability.canSampleInWindow
+    val captionInset = if (compact) 10.dp else 12.dp
+    val density = LocalDensity.current
+    val coverBackdrop = rememberCodesignBackdrop()
+    val canSample = TokiBlurCapability.canSampleInWindow
+    var captionHeight by remember { mutableStateOf(0.dp) }
     Card(
         onClick = if (canOpen) onOpen else onLogin,
         modifier = modifier.fillMaxWidth().aspectRatio(200f / 260f),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
             if (hasCover) {
-                AsyncImage(
-                    songs.first().picUrl,
-                    title,
-                    Modifier.matchParentSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                // 淡出的模糊层：只盖底部文字区，自下而上渐弱；玻璃关闭时不画。
-                if (blurOn) {
-                    Box(
-                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(132.dp)
-                            .tokiGlassFade(hazeState, fadeFromTop = false, artworkSurface = true),
+                // Record only the actual artwork. Never sample the page, metadata,
+                // or a neighbouring card; no second image request or bitmap allocation.
+                Box(Modifier.matchParentSize().then(
+                    if (canSample) Modifier.codesignBackdropSource(coverBackdrop) else Modifier
+                )) {
+                    AsyncImage(
+                        songs.first().picUrl,
+                        title,
+                        Modifier.matchParentSize(),
+                        contentScale = ContentScale.Crop,
                     )
                 }
+                val captionFadeExtension = if (compact) 28.dp else 44.dp
+                val bandHeight = maxOf(maxHeight * .60f, captionHeight + captionFadeExtension).coerceAtMost(maxHeight)
+                val scrim = Color(0xFF151820)
+                if (canSample) {
+                    CodesignProgressiveBar(
+                        backdrop = coverBackdrop,
+                        height = bandHeight,
+                        tint = scrim,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        edge = CodesignChromeEdge.Bottom,
+                        preset = CodesignGaussianPreset(22, .12f),
+                        coverage = .48f,
+                        tintIntensity = .12f,
+                    )
+                }
+                // The same local caption gradient provides a readable fallback
+                // when the hardware effect is unavailable. The upper cover stays clear.
                 Box(
-                    Modifier.matchParentSize().background(
-                        // 本轮（0124）第 24 项：有封面主题色时，下半改走
-                        // 主题色淡出（每张卡自己的封面色，下缘最浓、
-                        // 中部渐隐），压住封面让底部文字读得清；无封面色
-                        // 时回退原中性黑 scrim（行为不变）。
-                        if (coverColors != null) {
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.5f to Color.Transparent,
-                                    1f to com.tokimusic.app.ui.theme.coverBottomFadeColor(
-                                        coverColors.top, coverColors.bottom,
-                                        lightMode = !com.tokimusic.app.ui.theme.LocalDarkTheme.current,
-                                    ),
-                                ),
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                if (blurOn) listOf(Color.Transparent, Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.32f))
-                                else listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.8f)),
-                            )
-                        },
-                    ),
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bandHeight)
+                        .background(Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            .35f to scrim.copy(alpha = .58f),
+                            .67f to scrim.copy(alpha = .68f),
+                            1f to scrim.copy(alpha = .80f),
+                        )),
                 )
                 // 批次 D Pad 3：卡内标题/副文恒居左（原状即
                 // BottomStart + 默认 Start，手机/Pad 同；此处显式
                 // 写死防后续改动漂移）。
                 Column(
-                    Modifier.padding(if (compact) 10.dp else 24.dp),
+                    Modifier.onSizeChanged { captionHeight = with(density) { it.height.toDp() } }
+                        .padding(captionInset),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
                     horizontalAlignment = Alignment.Start,
                 ) {
                     TokiText(
                         title,
                         style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
-                        color = textColor,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     TokiText(
                         metadataSubtitle ?: artistLine(songs),
                         style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                        color = dimColor,
+                        color = Color.White.copy(alpha = .82f),
                         maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -704,7 +702,7 @@ private fun RecommendCard(
                 // BottomStart + 默认 Start，手机/Pad 同；此处显式
                 // 写死防后续改动漂移）。
                 Column(
-                    Modifier.padding(if (compact) 10.dp else 24.dp),
+                    Modifier.padding(captionInset),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
                     horizontalAlignment = Alignment.Start,
                 ) {
@@ -727,7 +725,7 @@ private fun RecommendCard(
             // 0.1.16 第 1 项起徽标底色是品牌色（网易云 #ff5757、QQ #879101），
             // 不再是莫奈色系；来源由 source 参数定（B2）。
             if (showSourceBadge) {
-                SourceBadge(source, size = if (compact) 20 else 28, modifier = Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 12.dp))
+                SourceBadge(source, size = if (compact) 20 else 28, modifier = Modifier.align(Alignment.TopStart).padding(captionInset))
             }
         }
     }
