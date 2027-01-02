@@ -188,9 +188,10 @@ internal fun DiscoveryPlaylistRow(playlists: List<Playlist>, pad: Boolean, recor
 @Composable
 internal fun DiscoveryPlaylistRows(
     playlists: List<Playlist>, pad: Boolean, rows: Int = 2, showSourceBadge: Boolean = false,
+    fadeEdge: Dp = 16.dp,
     durationProvider: (suspend (Playlist) -> Long?)? = null, onOpen: (Long) -> Unit,
 ) {
-    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    OverflowFadeRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), fadeEdge = fadeEdge) {
         itemsIndexed(playlists.chunked(rows)) { _, column ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 column.forEach { playlist ->

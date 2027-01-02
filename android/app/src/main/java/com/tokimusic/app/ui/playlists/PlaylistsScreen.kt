@@ -93,6 +93,7 @@ import com.tokimusic.app.ui.home.MonthlyMemoryDetailCover
     onCoverColors: (com.tokimusic.app.ui.theme.CoverColors?) -> Unit = {},
     // 批次 A 第 4 项：列表离顶状态上报（顶栏悬浮件淡阴影）。
     onScrolledChange: (Boolean) -> Unit = {},
+    onTopBlurScrolledChange: ((Boolean) -> Unit)? = null,
     onShowDownloadStatus: (Playlist, Int) -> Unit,
 ) {
     var fetchedDetail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
@@ -265,6 +266,7 @@ import com.tokimusic.app.ui.home.MonthlyMemoryDetailCover
         bottomPadding = bottomPadding,
         onHeaderVisible = onHeaderVisible,
         onScrolledChange = onScrolledChange,
+        onTopBlurScrolledChange = onTopBlurScrolledChange,
         onListScrolling = { expandedIndex = null },
         loadError = loadError && detail == null,
         errorContent = {

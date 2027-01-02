@@ -284,6 +284,7 @@ internal fun MixPlaylistScreen(
     onHeaderVisible: (Boolean) -> Unit,
     onCoverColors: (CoverColors) -> Unit,
     onScrolledChange: (Boolean) -> Unit,
+    onTopBlurScrolledChange: ((Boolean) -> Unit)? = null,
     onOpenArtist: (Long) -> Unit,
     onOpenQqArtist: (String) -> Unit,
 ) {
@@ -320,6 +321,7 @@ internal fun MixPlaylistScreen(
             bottomPadding = bottomPadding,
             onHeaderVisible = onHeaderVisible,
             onScrolledChange = onScrolledChange,
+            onTopBlurScrolledChange = onTopBlurScrolledChange,
             showFloatingTitleOnPad = true,
             onListScrolling = { expandedIndex = null },
             loadError = false,

@@ -263,12 +263,12 @@ fun ExploreScreen(
                                 } else {
                                     if (neteaseRecommendations.isNotEmpty()) {
                                         NewSongsSourceLabel("NeteaseMusic")
-                                        DiscoveryPlaylistRows(neteaseRecommendations, pad, rows = 4,
+                                        DiscoveryPlaylistRows(neteaseRecommendations, pad, rows = 5, fadeEdge = 24.dp,
                                             durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
                                     }
                                     if (qqRecommendations.isNotEmpty()) {
                                         NewSongsSourceLabel("QQMusic")
-                                        DiscoveryPlaylistRows(qqRecommendations, pad, rows = 4,
+                                        DiscoveryPlaylistRows(qqRecommendations, pad, rows = 5, fadeEdge = 24.dp,
                                             durationProvider = { vm.recommendedPlaylistDurationMs(it) }, onOpen = onOpenPlaylist)
                                     }
                                 }

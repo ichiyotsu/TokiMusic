@@ -744,6 +744,18 @@ fun TokiMusicApp(
         }
 
         val activeChromePage by rememberUpdatedState(pageKey)
+        val playlistTopMask = (pageKey as? String)?.startsWith("playlist:") == true ||
+            pageKey == MIX_PLAYLIST_ROUTE
+        // Each route starts with a clear hero; outgoing AnimatedContent reports
+        // must not activate the new page's mask. The back/like capsules stay mounted.
+        var playlistTopBlurScrolled by remember(pageKey) { mutableStateOf(false) }
+        val playlistTopBlurAlpha by androidx.compose.runtime.key(pageKey) {
+            animateFloatAsState(
+                targetValue = if (!playlistTopMask || playlistTopBlurScrolled) 1f else 0f,
+                animationSpec = if (reduceMotion) snap() else TokiMotion.fade(),
+                label = "playlistTopBlur",
+            )
+        }
         var categoryBottom by remember(pageKey) { mutableStateOf(0.dp) }
         val occupiedTopChrome = maxOf(topPadding, categoryBottom)
         // Categories are themselves in the page; their real mask belongs BELOW them.
@@ -1315,6 +1327,7 @@ fun TokiMusicApp(
                                                         onFavoriteAction = { playlistFavAction = it },
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
                                                             onScrolledChange = { detailScrolled = it },
+                                                            onTopBlurScrolledChange = { if (activeChromePage == key) playlistTopBlurScrolled = it },
                                                         pad = false,
                                                         onShowDownloadStatus = { playlist, count -> downloadStatus = playlist to count },
                                                     )
@@ -1331,6 +1344,7 @@ fun TokiMusicApp(
                                                     onFavoriteAction = { playlistFavAction = it },
                                                             onCoverColors = { detailCoverReport = (key as String) to it },
                                                             onScrolledChange = { detailScrolled = it },
+                                                            onTopBlurScrolledChange = { if (activeChromePage == key) playlistTopBlurScrolled = it },
                                                     pad = pad,
                                                     onShowDownloadStatus = { playlist, count -> downloadStatus = playlist to count },
                                                 )
@@ -1414,6 +1428,7 @@ fun TokiMusicApp(
                                             onHeaderVisible = { mixHeaderVisible = it },
                                             onCoverColors = { detailCoverReport = MIX_PLAYLIST_ROUTE to it },
                                             onScrolledChange = { detailScrolled = it },
+                                            onTopBlurScrolledChange = { if (activeChromePage == key) playlistTopBlurScrolled = it },
                                             onOpenArtist = { artistId = it; qqArtistMid = null },
                                             onOpenQqArtist = { qqArtistMid = it; artistId = null },
                                         )
@@ -1453,12 +1468,12 @@ fun TokiMusicApp(
                                     },
                                 )
                             }
-                            if (headerVisible && !localCategoryMaskActive) {
+                            if (headerVisible && !localCategoryMaskActive && playlistTopBlurAlpha > 0f) {
                                 TokiChromeProgressiveTopBar(
                                     state = hazeState,
                                     occupiedHeight = occupiedTopChrome,
                                     modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
-                                        alpha = if (pad) 1f else 1f - playerSheetProgress.value
+                                        alpha = playlistTopBlurAlpha * (if (pad) 1f else 1f - playerSheetProgress.value)
                                     },
                                     veil = detailTheme?.container ?: MaterialTheme.colorScheme.surfaceContainer,
                                 )

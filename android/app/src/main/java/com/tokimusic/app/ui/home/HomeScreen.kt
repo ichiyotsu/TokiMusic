@@ -579,12 +579,13 @@ internal fun NewSongsGrid(songs: List<Song>, vm: AppViewModel, onOpenArtist: (Lo
         // 单源列表内 id 唯一（网易云真实 id / QQ 合成 id 各自不重复），key 用下标保险。
         items(count = songs.size, key = { it }) { index ->
             val song = songs[index]
-            Box(Modifier.width(rowWidthDp.dp)) {
+            Box(Modifier.width(rowWidthDp.dp).clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.48f))) {
                 SongRow(
                     song,
                     onOpenArtistAt = { artistIndex -> resolveArtistTapAt(song, artistIndex, onOpenArtist, onOpenQqArtist) },
                     onLongPress = { vm.openSongActions(it) },
-                    horizontalPadding = 0.dp,
+                    horizontalPadding = 10.dp,
                 ) { vm.play(songs, index, recommendPlayContext) }
             }
         }

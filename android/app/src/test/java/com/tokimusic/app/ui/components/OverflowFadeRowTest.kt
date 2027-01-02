@@ -16,5 +16,7 @@ class OverflowFadeRowTest {
         assertEquals(0f, overflowFadeFraction(0f, 16f), 0f)
         assertEquals(0.22f, overflowFadeFraction(40f, 16f), 0f)
         assertEquals(0.05f, overflowFadeFraction(320f, 16f), 0.0001f)
+        assertEquals(0.075f, overflowFadeFraction(320f, 24f), 0.0001f)
+        assertEquals(0.22f, overflowFadeFraction(40f, 24f), 0f)
     }
 }

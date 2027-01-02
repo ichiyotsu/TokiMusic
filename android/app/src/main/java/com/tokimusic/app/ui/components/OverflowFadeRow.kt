@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal fun overflowFadeSides(backward: Boolean, forward: Boolean, rtl: Boolean): Pair<Boolean, Boolean> =
@@ -37,6 +38,7 @@ internal fun OverflowFadeRow(
     horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
     verticalAlignment: Alignment.Vertical = Alignment.Top,
     userScrollEnabled: Boolean = true,
+    fadeEdge: Dp = 16.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val edges by remember(state) {
@@ -47,7 +49,7 @@ internal fun OverflowFadeRow(
         .drawWithContent {
             drawContent()
             val (left, right) = overflowFadeSides(edges.first, edges.second, layoutDirection == LayoutDirection.Rtl)
-            val fraction = overflowFadeFraction(size.width, 16.dp.toPx())
+            val fraction = overflowFadeFraction(size.width, fadeEdge.toPx())
             if (fraction > 0f) {
                 drawRect(
                     Brush.horizontalGradient(

@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,6 +142,7 @@ fun DetailScaffold(
     // 偏移 > 24dp）——根层据此给顶栏悬浮件淡入淡阴影边缘；回到
     // 顶部即报 false，阴影平滑收掉。Pad 右列列表同口径。
     onScrolledChange: (Boolean) -> Unit = {},
+    onTopBlurScrolledChange: ((Boolean) -> Unit)? = null,
     // Mix exchanges its top selector for the floating title on both form factors.
     showFloatingTitleOnPad: Boolean = false,
     coverArtwork: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
@@ -192,6 +194,17 @@ fun DetailScaffold(
         }
     }
     LaunchedEffect(scrolledFromTop) { onScrolledChange(scrolledFromTop) }
+    // Playlist hero artwork stays clear at rest. Unlike the shadow threshold,
+    // any actual list offset should reveal the full-width progressive top mask.
+    if (onTopBlurScrolledChange != null) {
+        val topBlurScrolled by remember(listState) {
+            derivedStateOf {
+                playlistTopBlurScrolled(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+        }
+        val reportTopBlur by rememberUpdatedState(onTopBlurScrolledChange)
+        LaunchedEffect(topBlurScrolled) { reportTopBlur(topBlurScrolled) }
+    }
     // Register the flat canvas as a haze source; tablet controls can also sample the artwork.
     val pageBackground = palette.background
     val detailHaze = remember { dev.chrisbanes.haze.HazeState() }
@@ -982,3 +995,7 @@ private class PadDetailPanelClipShape(
         ),
     )
 }
+
+/** Real scroll offset, not pointer travel or overscroll. */
+internal fun playlistTopBlurScrolled(firstVisibleIndex: Int, firstVisibleOffsetPx: Int): Boolean =
+    firstVisibleIndex > 0 || firstVisibleOffsetPx > 0
