@@ -14,6 +14,7 @@ interface ApiSettings {
 /** Persists the login cookie and the anonymous device id. (Swap SharedPreferences for EncryptedSharedPreferences before release.) */
 class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.QqSettings {
     private val prefs = context.getSharedPreferences("tokimusic_settings", Context.MODE_PRIVATE)
+    internal val libraryBackground = LibraryBackgroundStore(context)
     init {
         // Turn off existing enabled installations too, without clearing credentials or library data.
         if (QqSourceAvailability.underMaintenance && prefs.getBoolean("qq_enabled", false)) {

@@ -1297,6 +1297,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
             }
         }
     }
+    item { DesignHeading(stringResource(R.string.library_background_title)) }
+    item(key = "library-background-customization") {
+        SettingsSubCard {
+            LibraryBackgroundSettings(store.libraryBackground)
+        }
+    }
     item { DesignHeading(stringResource(R.string.design_effects_group)) }
     item {
         Column(verticalArrangement = Arrangement.spacedBy(SegmentedRowSpacing)) {

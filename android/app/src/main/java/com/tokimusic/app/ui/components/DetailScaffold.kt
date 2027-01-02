@@ -1,5 +1,7 @@
 package com.tokimusic.app.ui.components
 
+import com.tokimusic.app.ui.library.libraryGlassSurface
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -647,7 +649,7 @@ fun DetailSongRow(
                     theme != null && detailHaze != null ->
                         com.tokimusic.app.ui.theme.tokiChromeGlassModifier(detailHaze, theme.container, veilAlpha = 0.26f)
                     theme != null -> Modifier.background(theme.container.copy(alpha = 0.26f))
-                    else -> Modifier.background(rowBackground)
+                    else -> Modifier.libraryGlassSurface(rowBackground)
                 },
             ),
     ) {

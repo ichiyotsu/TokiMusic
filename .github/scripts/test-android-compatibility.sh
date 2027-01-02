@@ -45,7 +45,7 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put system screen_off_timeout 600000
 sha256sum apk/app-debug.apk | tee evidence/apk.sha256
-# Test real in-place upgrade from Test.45 on a clean, offline disposable emulator.
+# Test real in-place upgrade from Test.46 on a clean, offline disposable emulator.
 # Both APKs were built on the same runner with the same debug signing key.
 if [[ "$API" = 36 ]]; then
   test -f prior-debug/app-debug.apk
@@ -200,6 +200,12 @@ assert base>100, 'Missing synthetic stripes'
 assert top<base*.8, 'Top chrome did not sufficiently blur'
 assert outside>base*.60, 'Unexpected full-width bottom veil'
 PY
+# Exercise real Miuix pull/refresh/completion through the production adapter.
+bash .github/scripts/test-refresh-gesture.sh "$pkg"
+# Production library wallpaper smoke uses a synthetic image only.
+if [[ "$API" = 36 ]]; then
+  source .github/scripts/test-library-wallpaper.sh
+fi
 adb logcat -d -v threadtime > evidence/full-logcat.txt
 # Fatal java errors from this package (including missing API methods/classes) are a failure.
 python3 - <<'PY'

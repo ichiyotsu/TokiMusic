@@ -55,8 +55,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import io.github.ichiyotsu.codesign.blur.CodesignPullToRefresh
+import com.tokimusic.app.ui.components.tokiRefreshLabels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -149,7 +149,7 @@ import com.tokimusic.app.ui.theme.rememberCoverColors
  * 第 13 项：排行榜分区已从主页删除）；推荐歌单 3 行横向网格（网易云 +
  * QQ 同一网格，卡片带源角标）；推荐新歌 0.1.19 第 1 项起分网易云 / QQ
  * 两个板块，每块 3 行横向网格，来源 icon 在歌名之后；下拉刷新
- * （PullToRefreshBox）与冷启动共用 loadHome；
+ * （CodesignPullToRefresh）与冷启动共用 loadHome；
  * 两源都关时只留本地音乐区（MediaStore 扫描 + 本地播放）。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -237,7 +237,8 @@ fun HomeScreen(
     val recent = rememberHomeRecentSections(vm, recentRefresh)
     val localMemories = if (!neteaseEnabled && !qqEnabled) rememberMemorySections(vm, true, recentRefresh) else null
     val hasContent = home.localMode || (!neteaseEnabled && !qqEnabled) || visibleBlocks.isNotEmpty()
-    val pullState = rememberPullToRefreshState()
+    val refreshScope = rememberCoroutineScope()
+    var refreshPending by remember { mutableStateOf(false) }
     // Sixth round, batch 2, item 20: local-mode audio permission + scan.
     // The launcher lives here (not in the section) because the local song
     // rows are LazyColumn items, not a nested composable.
@@ -264,17 +265,28 @@ fun HomeScreen(
     // Sixth round, batch 2, item 34: pull-to-refresh shares loadHome with
     // cold start; the indicator only shows on a user pull (home.loading
     // is the cold-start spinner, home.isPullRefreshing is the pull one).
-    PullToRefreshBox(
-        isRefreshing = home.isPullRefreshing,
-        onRefresh = { recentRefresh++; vm.refreshHome() },
-        state = pullState,
+    CodesignPullToRefresh(
+        isRefreshing = refreshPending || home.isPullRefreshing || localMemories?.rankingRefreshing == true,
+        onRefresh = {
+            if (!refreshPending && !home.isPullRefreshing) {
+                refreshPending = true
+                recentRefresh++
+                val refreshJob = vm.refreshHome()
+                refreshScope.launch {
+                    try { refreshJob.join() } finally { refreshPending = false }
+                }
+            }
+        },
+        labels = tokiRefreshLabels(),
+        bodyContentTop = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp,
+        chromeBottom = topPadding,
         modifier = Modifier.fillMaxSize(),
     ) {
     // 第三轮第 14 项：列表上下边缘 32dp 淡出（内容滑到悬浮标题 / 底栏
     // 下方时柔和消失，与歌单详情同款；淡出层不处理触摸，不挡滚动）。
     Box(Modifier.fillMaxSize()) {
     // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll
-    // （主页顶部仍有下拉刷新 PullToRefreshBox，互不影响）。
+    // （主页顶部仍有下拉刷新 CodesignPullToRefresh，互不影响）。
     LazyColumn(
         Modifier.fillMaxSize().graphicsLayer { alpha = if (reduceMotion) 1f else enterAlpha },
         contentPadding = PaddingValues(top = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp, bottom = bottomPadding),

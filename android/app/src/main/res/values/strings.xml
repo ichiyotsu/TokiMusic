@@ -647,4 +647,23 @@
     <string name="explore_rank_top10">听歌排行 · Top 10</string>
     <string name="explore_music_empty">暂时没有可展示的音乐</string>
     <string name="explore_recent_saved_playlists">我的歌单</string>
+    <string name="refresh_pull">下拉刷新</string>
+    <string name="refresh_release">松手刷新</string>
+    <string name="refresh_busy">刷新中…</string>
+    <string name="refresh_complete">刷新完成</string>
+    <string name="library_background_title">媒体库背景</string>
+    <string name="library_background_hint">仅影响媒体库。图片保存在本机；图片与栏位的模糊、透明度可独立调整，底色保留少量对比保护。</string>
+    <string name="library_background_choose">选择背景图片</string>
+    <string name="library_background_replace">更换背景图片</string>
+    <string name="library_background_remove">恢复默认背景</string>
+    <string name="library_background_import_failed">背景图片无法读取，请选择其他图片。</string>
+    <string name="library_background_preview">效果预览</string>
+    <string name="library_background_image_opacity">图片不透明度</string>
+    <string name="library_background_image_blur">图片模糊</string>
+    <string name="library_background_image_blur_amount">图片模糊程度</string>
+    <string name="library_background_row_opacity">栏位不透明度</string>
+    <string name="library_background_row_blur">栏位模糊程度</string>
+    <string name="library_background_reset_values">重置调节参数</string>
+    <string name="library_background_percent">%1$d%%</string>
+    <string name="library_background_dp">%1$d dp</string>
 </resources>

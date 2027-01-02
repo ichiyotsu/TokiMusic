@@ -1,4 +1,6 @@
 package com.tokimusic.app.ui.components
+
+import com.tokimusic.app.ui.library.libraryGlassSurface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
@@ -876,7 +878,7 @@ fun TokiCardRow(
         Modifier.fillMaxWidth()
             .padding(horizontal = horizontalPadding)
             .clip(listPosition?.let(::detailListRowShape) ?: RoundedCornerShape(20.dp))
-            .background(backgroundColor ?: MaterialTheme.colorScheme.surfaceContainer)
+            .libraryGlassSurface(backgroundColor ?: MaterialTheme.colorScheme.surfaceContainer)
             .let {
                 if (onClick != null) it.clickable(
                     interactionSource = cardInteraction,

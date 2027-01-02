@@ -54,8 +54,8 @@ android {
         minSdk = 31
         targetSdk = 36
         // Independent Android identity for the new Test signing lineage.
-        versionCode = 261249
-        versionName = "Test.46"
+        versionCode = 261250
+        versionName = "Test.47"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 本轮（0124）第 18 项：Google 登录用的 Web OAuth 客户端 ID，
         // 唯一配置点——gradle 属性 TOKIMUSIC_GOOGLE_WEB_CLIENT_ID 或
@@ -105,6 +105,14 @@ dependencies {
     implementation(libs.androidx.compose.foundation); implementation(libs.androidx.compose.animation); implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.material.color.utilities)
+    // Canvas Test.12's Apache-2.0 refresh engine only. The shared adapter
+    // supplies Music colors and typography; never install a MiuixTheme.
+    implementation(libs.miuix.ui) {
+        // Keep Music's existing MaterialKolor palette implementation. The
+        // refresh-only adapter does not use the Miuix dynamic-color module.
+        exclude(group = "com.materialkolor", module = "material-color-utilities")
+        exclude(group = "com.materialkolor", module = "material-color-utilities-android")
+    }
     implementation(libs.haze); implementation(libs.haze.blur)
     // Exact Canvas renderer composite from Codesign; pinned native Nexio top bar.
     implementation("com.github.HaoZai000.NexioUI:nexioui:0.2.2")

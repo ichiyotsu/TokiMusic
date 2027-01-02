@@ -20,6 +20,7 @@ import com.tokimusic.app.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
@@ -33,8 +34,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import io.github.ichiyotsu.codesign.blur.CodesignPullToRefresh
+import com.tokimusic.app.ui.components.tokiRefreshLabels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
@@ -43,6 +44,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -166,13 +168,9 @@ fun ExploreScreen(
     var rankRefresh by remember { mutableStateOf(0) }
     val memorySelected = selection == "memory"
     val memories = rememberMemorySections(vm, memorySelected, rankRefresh)
-    val pullState = rememberPullToRefreshState()
-    PullToRefreshBox(
-        isRefreshing = !memorySelected && home.isPullRefreshing,
-        onRefresh = { if (memorySelected) rankRefresh++ else vm.refreshHome() }, state = pullState,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Box(Modifier.fillMaxSize()) {
+    val refreshScope = rememberCoroutineScope()
+    var networkRefreshPending by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
             // The filters occupy a stable floating band under the existing safe-area title.
             // Reserve their measured height only at the top of the scrolling list; subsequent
             // content is allowed to travel beneath the individual Codesign glass capsules.
@@ -199,10 +197,34 @@ fun ExploreScreen(
                     filterVisible = true
                 }
             }
+            val occupied = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp + filterHeight
+            val bodyTop = occupied + 26.dp
+            // Miuix moves the body while pulling. Keep the fixed filter
+            // chrome and its mask outside this container so neither moves
+            // over the ring/caption. Memory refresh is local-only.
+            CodesignPullToRefresh(
+                isRefreshing = if (memorySelected) memories.rankingRefreshing
+                    else networkRefreshPending || home.isPullRefreshing,
+                onRefresh = {
+                    if (memorySelected) {
+                        if (!memories.rankingRefreshing) rankRefresh++
+                    } else if (!networkRefreshPending && !home.isPullRefreshing) {
+                        networkRefreshPending = true
+                        val refreshJob = vm.refreshHome()
+                        refreshScope.launch {
+                            try { refreshJob.join() } finally { networkRefreshPending = false }
+                        }
+                    }
+                },
+                labels = tokiRefreshLabels(),
+                bodyContentTop = bodyTop,
+                chromeBottom = occupied,
+                modifier = Modifier.fillMaxSize(),
+            ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().hazeSource(filterHaze).recordCodesignPage(filterBackdrop).background(tokiPageColor()),
                 state = listState,
-                contentPadding = PaddingValues(top = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp + filterHeight + 26.dp, bottom = bottomPadding),
+                contentPadding = PaddingValues(top = bodyTop, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
             ) {
                     val hasContent = quickTracks.isNotEmpty() || allPlaylists.isNotEmpty()
@@ -290,8 +312,8 @@ fun ExploreScreen(
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
             }
+            }
             // Frost only the scrolling body, below the readable floating filter controls.
-            val occupied = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp + filterHeight
             TokiChromeProgressiveTopBar(
                 state = filterHaze, occupiedHeight = occupied,
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -324,7 +346,6 @@ fun ExploreScreen(
             }
             }
         }
-    }
 }
 
 @Composable
@@ -337,6 +358,7 @@ internal data class MemorySections(
     val rewind: List<Pair<Int, List<Song>>>,
     val mixSongs: List<Song>,
     val ranked: List<Pair<Song, Retrospective.PlayCount>>,
+    val rankingRefreshing: Boolean = false,
 )
 
 /** Local-only users retain the same memory and Mix controls without any
@@ -355,16 +377,18 @@ internal fun rememberMemorySections(vm: AppViewModel, active: Boolean, rankRefre
 
     val historyVersion by vm.player.playEventLog.changeCount.collectAsState()
     val localTracks by vm.localTracks.collectAsState()
-    val rankedRaw by produceState<List<Pair<Song, Retrospective.PlayCount>>>(emptyList(),
+    val rankedResult by produceState<Pair<Int, List<Pair<Song, Retrospective.PlayCount>>>>(-1 to emptyList(),
         historyVersion, localTracks, rankRefresh, active, neteaseEnabled, qqEnabled) {
-        value = if (active) try { vm.cachedLifetimeRanking() }
+        val ranked = if (active) try { vm.cachedLifetimeRanking() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { emptyList() } else emptyList()
+        value = rankRefresh to ranked
     }
-    val ranked = rankedRaw.filter { (song, _) ->
+    val ranked = rankedResult.second.filter { (song, _) ->
         recentSourceVisible(song.source, neteaseEnabled, qqEnabled) && vm.songBlockedLabel(song) == null
     }
-    return MemorySections(rewind, mixSongs, ranked)
+    return MemorySections(rewind, mixSongs, ranked,
+        rankingRefreshing = active && rankRefresh > 0 && rankedResult.first != rankRefresh)
 }
 
 internal fun LazyListScope.memoryItems(
