@@ -49,6 +49,16 @@ class TokiUiThemeTest {
                     if (file.extension != "kt" && file.extension != "xml") continue
                     val text = file.readText()
                     for (needle in banned) {
+                        // Intentional exception: the user-selected bitmap itself may
+                        // be blurred, never text, cards, or global chrome. Keep the
+                        // renderer guard for all other files and all other uses.
+                        if (needle == "Modifier.blur" &&
+                            file.invariantSeparatorsPath.endsWith("/ui/library/LibraryWallpaper.kt")) {
+                            assertEquals(1, text.split(needle).size - 1)
+                            assertTrue(text.contains("if (preferences.imageBlurEnabled && preferences.imageBlurDp > 0)"))
+                            assertTrue(text.contains("Modifier.blur(preferences.imageBlurDp.dp)"))
+                            continue
+                        }
                         if (text.contains(needle)) add("${file.path}: $needle")
                     }
                 }
