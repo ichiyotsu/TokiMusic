@@ -6,7 +6,6 @@ activityCompose = "1.13.1"
 lifecycle = "2.11.1"
 composeUi = "1.13.0"
 material3 = "1.5.0-beta02"
-miuix = "0.9.5-beta03"
 materialIcons = "1.7.8"
 haze = "2.0.1"
 junit = "4.13.2"
@@ -45,7 +44,6 @@ media3-session = { group = "androidx.media3", name = "media3-session", version.r
 media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
 androidx-javascriptengine = { group = "androidx.javascriptengine", name = "javascriptengine", version.ref = "javascriptengine" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
-miuix-ui = { group = "top.yukonga.miuix.kmp", name = "miuix-ui-android", version.ref = "miuix" }
 material-color-utilities = { group = "com.materialkolor", name = "material-color-utilities", version.ref = "materialColorUtilities" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 org-json = { group = "org.json", name = "json", version.ref = "json" }

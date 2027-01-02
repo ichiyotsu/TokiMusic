@@ -3,7 +3,6 @@ package io.github.ichiyotsu.codesign.blur
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import top.yukonga.miuix.kmp.basic.RefreshState
 import org.junit.Test
 
 class CodesignPullToRefreshTest {
@@ -29,15 +28,23 @@ class CodesignPullToRefreshTest {
         )
     }
 
-    @Test fun accessibleCaptionFollowsActualVisibleMiuixPhase() {
+    @Test fun accessibleCaptionFollowsActualVisibleNativePhase() {
         val labels = CodesignRefreshLabels("Pull", "Release", "Working", "Complete")
-        assertNull(codesignVisibleRefreshCaption(RefreshState.Idle, 0f, labels))
-        assertNull(codesignVisibleRefreshCaption(RefreshState.Pulling, 0.4f, labels))
-        assertEquals("Pull", codesignVisibleRefreshCaption(RefreshState.Pulling, 0.8f, labels))
-        assertEquals("Release", codesignVisibleRefreshCaption(RefreshState.ThresholdReached, 1f, labels))
-        assertNull(codesignVisibleRefreshCaption(RefreshState.Refreshing, 0.4f, labels))
-        assertEquals("Working", codesignVisibleRefreshCaption(RefreshState.Refreshing, 1f, labels))
-        assertEquals("Complete", codesignVisibleRefreshCaption(RefreshState.RefreshComplete, 0.8f, labels))
-        assertNull(codesignVisibleRefreshCaption(RefreshState.RefreshComplete, 0.2f, labels))
+        assertNull(codesignVisibleRefreshCaption(CodesignRefreshPhase.Idle, 0f, labels))
+        assertNull(codesignVisibleRefreshCaption(CodesignRefreshPhase.Pulling, 0.4f, labels))
+        assertEquals("Pull", codesignVisibleRefreshCaption(CodesignRefreshPhase.Pulling, 0.8f, labels))
+        assertEquals("Release", codesignVisibleRefreshCaption(CodesignRefreshPhase.Threshold, 1f, labels))
+        assertNull(codesignVisibleRefreshCaption(CodesignRefreshPhase.Refreshing, 0.4f, labels))
+        assertEquals("Working", codesignVisibleRefreshCaption(CodesignRefreshPhase.Refreshing, 1f, labels))
+        assertEquals("Complete", codesignVisibleRefreshCaption(CodesignRefreshPhase.Complete, 0.8f, labels))
+        assertNull(codesignVisibleRefreshCaption(CodesignRefreshPhase.Complete, 0.2f, labels))
+    }
+    @Test fun releasedAndInterruptedPresentationReturnsIdle() {
+        assertEquals(CodesignRefreshPhase.Threshold, codesignRefreshPhase(1f, false, false))
+        assertEquals(CodesignRefreshPhase.Refreshing, codesignRefreshPhase(1f, true, false))
+        assertEquals(CodesignRefreshPhase.Complete, codesignRefreshPhase(0.8f, false, true))
+        assertEquals(CodesignRefreshPhase.Idle, codesignRefreshPhase(0f, false, true))
+        assertEquals(CodesignRefreshPhase.Idle, codesignRefreshPhase(0f, false, false))
+        assertEquals(CodesignRefreshPhase.Pulling, codesignRefreshPhase(0.5f, false, false))
     }
 }

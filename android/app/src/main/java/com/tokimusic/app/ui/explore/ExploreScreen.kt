@@ -19,8 +19,9 @@ import androidx.compose.runtime.snapshotFlow
 import com.tokimusic.app.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
@@ -44,7 +45,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,8 +168,6 @@ fun ExploreScreen(
     var rankRefresh by remember { mutableStateOf(0) }
     val memorySelected = selection == "memory"
     val memories = rememberMemorySections(vm, memorySelected, rankRefresh)
-    val refreshScope = rememberCoroutineScope()
-    var networkRefreshPending by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
             // The filters occupy a stable floating band under the existing safe-area title.
             // Reserve their measured height only at the top of the scrolling list; subsequent
@@ -199,26 +197,24 @@ fun ExploreScreen(
             }
             val occupied = topPadding + FloatingHeaderGeometry.secondaryGapDp.dp + filterHeight
             val bodyTop = occupied + 26.dp
-            // Miuix moves the body while pulling. Keep the fixed filter
-            // chrome and its mask outside this container so neither moves
-            // over the ring/caption. Memory refresh is local-only.
+            // Only the scrolling body moves. Native refresh gestures never
+            // consume normal list scroll while an operation is in flight.
+            // Memory and music use distinct gesture instances across a tab change.
+            androidx.compose.runtime.key(memorySelected) {
             CodesignPullToRefresh(
                 isRefreshing = if (memorySelected) memories.rankingRefreshing
-                    else networkRefreshPending || home.isPullRefreshing,
+                    else home.isPullRefreshing,
                 onRefresh = {
                     if (memorySelected) {
                         if (!memories.rankingRefreshing) rankRefresh++
-                    } else if (!networkRefreshPending && !home.isPullRefreshing) {
-                        networkRefreshPending = true
-                        val refreshJob = vm.refreshHome()
-                        refreshScope.launch {
-                            try { refreshJob.join() } finally { networkRefreshPending = false }
-                        }
+                    } else if (!vm.home.value.isPullRefreshing) {
+                        vm.refreshHome()
                     }
                 },
                 labels = tokiRefreshLabels(),
                 bodyContentTop = bodyTop,
                 chromeBottom = occupied,
+                reduceMotion = reduceMotion,
                 modifier = Modifier.fillMaxSize(),
             ) {
             LazyColumn(
@@ -313,6 +309,7 @@ fun ExploreScreen(
                     }
             }
             }
+            }
             // Frost only the scrolling body, below the readable floating filter controls.
             TokiChromeProgressiveTopBar(
                 state = filterHaze, occupiedHeight = occupied,
@@ -377,18 +374,43 @@ internal fun rememberMemorySections(vm: AppViewModel, active: Boolean, rankRefre
 
     val historyVersion by vm.player.playEventLog.changeCount.collectAsState()
     val localTracks by vm.localTracks.collectAsState()
+    var timedOutRankRefresh by remember { mutableStateOf(-1) }
     val rankedResult by produceState<Pair<Int, List<Pair<Song, Retrospective.PlayCount>>>>(-1 to emptyList(),
         historyVersion, localTracks, rankRefresh, active, neteaseEnabled, qqEnabled) {
-        val ranked = if (active) try { vm.cachedLifetimeRanking() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { emptyList() } else emptyList()
-        value = rankRefresh to ranked
+        if (!active) {
+            value = rankRefresh to emptyList()
+        } else try {
+            value = rankRefresh to vm.cachedLifetimeRanking()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A query error does not prove the user's playback history vanished.
+            if (rankRefresh > 0 && value.first != rankRefresh && timedOutRankRefresh != rankRefresh) {
+                vm.showMessage(com.tokimusic.app.data.AppStrings.getOrFallback(R.string.msg_refresh_failed, "刷新失败，请重试"))
+            }
+            value = rankRefresh to value.second
+        }
+    }
+    // Independent UI deadline: a blocked local database/ContentResolver must
+    // not trap the pull indicator. A later generation cancels its predecessor.
+    LaunchedEffect(active, rankRefresh) {
+        if (active && rankRefresh > 0 && timedOutRankRefresh != rankRefresh) {
+            val completed = withTimeoutOrNull(8_000) {
+                snapshotFlow { rankedResult.first }.first { it == rankRefresh }
+                true
+            } ?: false
+            if (!completed) {
+                timedOutRankRefresh = rankRefresh
+                vm.showMessage(com.tokimusic.app.data.AppStrings.getOrFallback(R.string.msg_refresh_failed, "刷新失败，请重试"))
+            }
+        }
     }
     val ranked = rankedResult.second.filter { (song, _) ->
         recentSourceVisible(song.source, neteaseEnabled, qqEnabled) && vm.songBlockedLabel(song) == null
     }
     return MemorySections(rewind, mixSongs, ranked,
-        rankingRefreshing = active && rankRefresh > 0 && rankedResult.first != rankRefresh)
+        rankingRefreshing = active && rankRefresh > 0 &&
+            rankedResult.first != rankRefresh && timedOutRankRefresh != rankRefresh)
 }
 
 internal fun LazyListScope.memoryItems(
